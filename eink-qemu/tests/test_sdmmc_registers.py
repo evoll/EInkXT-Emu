@@ -67,7 +67,12 @@ class SdmmcRegistersWithCard(SdmmcRegisterBase):
         self.extra_qemu_args = [
             '-drive', f'file={self.card.name},if=sd,format=raw,{access}',
         ]
-        super().setUp()
+        try:
+            super().setUp()
+        except AssertionError as exc:
+            self.err.seek(0)
+            stderr = self.err.read().decode(errors='replace')
+            raise AssertionError(f'{exc}; QEMU stderr: {stderr}') from exc
 
 
 class SdmmcRegistersWithWritableCard(SdmmcRegistersWithCard):
