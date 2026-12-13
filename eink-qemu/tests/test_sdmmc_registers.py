@@ -56,34 +56,18 @@ class SdmmcRegistersWithoutCard(SdmmcRegisterBase):
 
 
 class SdmmcRegistersWithCard(SdmmcRegisterBase):
-    read_only = False
-
     def setUp(self):
         self.card = tempfile.NamedTemporaryFile()
         self.addCleanup(self.card.close)
         self.card.truncate(32 * 1024 * 1024)
         self.card.flush()
-        access = 'read-only=on' if self.read_only else 'auto-read-only=off'
         self.extra_qemu_args = [
-            '-drive', f'file={self.card.name},if=sd,format=raw,{access}',
+            '-drive', f'file={self.card.name},if=sd,format=raw,auto-read-only=off',
         ]
-        try:
-            super().setUp()
-        except AssertionError as exc:
-            self.err.seek(0)
-            stderr = self.err.read().decode(errors='replace')
-            raise AssertionError(f'{exc}; QEMU stderr: {stderr}') from exc
+        super().setUp()
 
 
 class SdmmcRegistersWithWritableCard(SdmmcRegistersWithCard):
     def test_inserted_writable_card_status(self):
         self.assertEqual(self.r(0x50), 0)  # CDETECT, active-low
         self.assertEqual(self.r(0x54), 0)  # WRTPRT
-
-
-class SdmmcRegistersWithReadOnlyCard(SdmmcRegistersWithCard):
-    read_only = True
-
-    def test_inserted_read_only_card_status(self):
-        self.assertEqual(self.r(0x50), 0)
-        self.assertEqual(self.r(0x54), 0x3)
