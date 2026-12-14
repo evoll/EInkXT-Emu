@@ -43,8 +43,15 @@ Use a separate writable copy of each image and run:
 
     qemu-system-xtensa -machine x4classic,sd-spi=on -icount shift=0,sleep=on -drive file=flash.bin,if=mtd,format=raw -drive file=card.img,if=sd,format=raw
 
-The default remains SDMMC for CrossPoint. The new SPI3 path is experimental.
-Check first language selection, then Right and Confirm from Home, verify
-Folder lists real files and open a book. Capture CS and response bytes if
-mounting fails. The previous first-run reset workaround remains unverified
-on SPI3. No firmware or private image is included.
+## Stock reader validation
+
+Linux Xtensa build 233 (35186a6), explicit sd-spi=on, writable snapshots:
+after English confirmation and a manual system_reset, Home > Right >
+Confirm displayed 2.0 GB and an empty directory on the original FAT32 card.
+A copy with READER.TXT showed 1/1 and opened the expected text. First-run
+language transition without reset remains unresolved.
+
+Automatic selection recognizes the ESP32-S3 app header and SdSpi marker
+in the first 4096 bytes at 0x10000. Other images default to SDMMC. Use
+sd-spi=off or sd-spi=on for a different active OTA slot or layout.
+Verify automatic selection and CrossPoint on the next build.

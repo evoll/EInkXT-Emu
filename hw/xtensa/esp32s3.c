@@ -365,6 +365,7 @@ struct Esp32s3MachineState {
     bool uc8279_68;
     bool ssd1677;
     bool sd_spi;
+    bool sd_spi_explicit;
     uint64_t gpio_trace_mask;
 };
 #define TYPE_ESP32S3_MACHINE MACHINE_TYPE_NAME("esp32s3")
@@ -1135,6 +1136,25 @@ static void esp32s3_machine_init(MachineState *machine)
     esp32s3_soc_add_unimp_device(sys_mem, "esp32s3.iomux", DR_REG_IO_MUX_BASE, 0x2000);
 
 
+    /* Recognize the SdSpi driver in the first app page of composed Classic
+     * images. Do not scan filesystems or fall back to matching a bootloader.
+     * Explicit selection takes precedence for other layouts and OTA slots. */
+    if (blk && !ms->sd_spi_explicit &&
+        object_dynamic_cast(OBJECT(machine), TYPE_X4CLASSIC_MACHINE)) {
+        static const char marker[] = "[SdSpi] busWedged";
+        uint8_t page[4096];
+
+        if (blk_pread(blk, 0x10000, sizeof(page), page, 0) == 0 &&
+            page[0] == 0xe9 && page[12] == 9 && page[13] == 0) {
+            for (size_t i = 0; i + sizeof(marker) - 1 <= sizeof(page); i++) {
+                if (!memcmp(page + i, marker, sizeof(marker) - 1)) {
+                    ms->sd_spi = true;
+                    break;
+                }
+            }
+        }
+    }
+
     DeviceState *spi_sd = NULL;
     if (ms->sd_spi) {
         /* X4 Classic Stock uses SPI3 with software CS on GPIO45.
@@ -1452,6 +1472,7 @@ static bool x4classic_get_sd_spi(Object *obj, Error **errp)
 
 static void x4classic_set_sd_spi(Object *obj, bool value, Error **errp)
 {
+    ESP32S3_MACHINE(obj)->sd_spi_explicit = true;
     ESP32S3_MACHINE(obj)->sd_spi = value;
 }
 
@@ -1511,7 +1532,7 @@ static void x4classic_machine_class_init(ObjectClass *oc, const void *data)
     object_class_property_add_bool(oc, "sd-spi", x4classic_get_sd_spi,
                                    x4classic_set_sd_spi);
     object_class_property_set_description(oc, "sd-spi",
-        "Connect the X4 Classic card to SPI3 instead of SDMMC (default off)");
+        "Connect the X4 Classic card to SPI3 instead of SDMMC (default auto)");
     object_class_property_add_str(oc, "gpio-trace-mask",
                                   x4classic_get_gpio_trace_mask,
                                   x4classic_set_gpio_trace_mask);
