@@ -27,7 +27,9 @@ Date: 2026-12-14
   `-icount shift=0,sleep=on` setting.
 - This confirms the OTA-record change prevents the observed first-boot failure
   in this emulator run. It does not establish Stock SD-card detection: the
-  tested interaction sequence did not yet issue SDMMC commands.
+  subsequent Folder interaction displayed `No Micro SD Card` and still issued
+  no DWC SDMMC commands. The controller therefore has not yet reached the
+  command/response path in this test.
 
 ## Validation
 
@@ -39,7 +41,10 @@ Date: 2026-12-14
 
 ## Follow-up
 
-- Continue the Stock UI flow into Folder/Library and compare the first SDMMC
-  commands with CrossPoint under the same image and emulator build.
+- Find why the Stock Folder flow reports no card before issuing any DWC SDMMC
+  command. Check the stock card-presence and GPIO6 power-enable path against
+  the emulated board behavior before changing command/response handling.
+- Once Stock submits commands, compare them with CrossPoint under the same SD
+  image and emulator build.
 - Keep flash-command warnings separate from the observed OTA-data correlation;
   this change does not add unsupported SPI flash opcodes.
