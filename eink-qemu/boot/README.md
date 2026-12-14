@@ -64,7 +64,11 @@ entry, Arduino-ESP32's `tools/partitions/default_16MB.csv`; firmware with
 another layout passes its own table with `--partitions`.
 
 The composer adds the ESP-IDF MD5 record and erased padding itself. It preserves
-the app bytes and leaves OTA metadata erased so the bootloader selects app0.
+the app bytes. OTA metadata stays erased for ordinary factory-app images. When
+`mkflash.py` is explicitly given `--machine x4classic` and detects the Stock
+X4 Classic LittleFS registration string, it writes the valid app0 selection
+record required by that stock image's first boot. Other X4 Classic apps keep
+erased OTA metadata.
 For a CrossPoint X3 app (one that carries its `cphw` and `dev_det` strings,
 per `eink-qemu/profiles/crosspoint.json`), `mknvs.py` seeds `cphw/dev_det=2`
 into the NVS partition: this represents an X3 whose hardware type is already
@@ -93,7 +97,8 @@ at `0x15000` (8 KiB), `safeboot` at `0x20000` (768 KiB), and OTA app at
 selects it instead of the erased recovery slot; recovery firmware is not
 included or synthesized.
 
-The firmware mounts LittleFS using the label `spiffs`. The composer provisions
+The firmware mounts LittleFS using the label `spiffs`. The desktop/browser
+composer provisions
 the remaining `0xB0000` bytes at `0xF50000` for it. This is a simulator choice;
 the original filesystem partition bounds are not present in the supplied app.
 Picco NVS is initially erased, and the bundled ESP32-S3 bootloader is reused.
