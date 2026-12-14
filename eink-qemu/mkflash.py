@@ -217,6 +217,11 @@ def is_crosspoint(app):
     return all(s.encode() + b"\0" in app for s in CROSSPOINT["detect"]["image_strings"])
 
 
+def is_x4classic_stock(app):
+    """Whether an X4 Classic app contains the stock LittleFS registration call."""
+    return b"esp_vfs_littlefs_register\0" in app
+
+
 def compose(app, boot, table, machine=None):
     chip = detect_chip(app, machine)
     if detect_chip(boot) != chip:
@@ -235,13 +240,16 @@ def compose(app, boot, table, machine=None):
     flash[:len(boot)] = boot
     flash[TABLE_OFFSET:TABLE_OFFSET + len(table)] = table
     flash[app_offset:app_offset + len(app)] = app
-    if 0x10 <= subtype < 0x20 and any(p[0] == 0 and p[1] == 0 for p in entries):
+    stock_x4classic = machine == "x4classic" and is_x4classic_stock(app)
+    if (0x10 <= subtype < 0x20 and any(p[0] == 0 and p[1] == 0 for p in entries)) or stock_x4classic:
         # Boot the OTA slot, not the factory app: an ESP-IDF select entry with
-        # sequence n+1, erased label, VALID state and the sequence CRC.
+        # sequence n+1, erased label, VALID state and the sequence CRC. Stock
+        # X4 Classic also needs an initialized OTA record on first boot even
+        # though its app is stored in the factory partition.
         ota = next((p for p in entries if p[0] == 1 and p[1] == 0), None)
         if ota is None:
-            raise ValueError("the app goes to an OTA slot beside a factory app, but there is no OTA data partition")
-        sequence = subtype - 0x10 + 1
+            raise ValueError("the app requires an initial OTA selection, but there is no OTA data partition")
+        sequence = subtype - 0x10 + 1 if subtype >= 0x10 else 1
         struct.pack_into("<I", flash, ota[2], sequence)
         struct.pack_into("<II", flash, ota[2] + 24, 2, zlib.crc32(struct.pack("<I", sequence), 0xFFFFFFFF))
     seed = CROSSPOINT["nvs_seed"]
