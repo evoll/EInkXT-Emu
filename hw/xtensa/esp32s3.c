@@ -1143,7 +1143,7 @@ static void esp32s3_machine_init(MachineState *machine)
         object_property_add_child(OBJECT(ss), "spi3", OBJECT(spi3));
         object_property_set_link(OBJECT(spi3), "gdma", OBJECT(&ss->gdma),
                                  &error_abort);
-        qdev_prop_set_bool(spi3, "spi3", true);
+        object_property_set_bool(OBJECT(spi3), "spi3", true, &error_abort);
         sysbus_realize_and_unref(SYS_BUS_DEVICE(spi3), &error_fatal);
         memory_region_add_subregion_overlap(sys_mem, 0x60025000,
             sysbus_mmio_get_region(SYS_BUS_DEVICE(spi3), 0), 1);
