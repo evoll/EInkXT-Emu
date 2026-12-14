@@ -99,3 +99,9 @@ Repeated the full application picker/running-card/Stop/reload assertions with tu
 A subsequent power-button replay remained on First Use in all three screenshots. This does not validate sleep or wake and requires a replay starting from confirmed Home with guest-state observation. No power-model change was made from this inconclusive run.
 
 CI 249 for 1ff2869 passed WASM, Windows Xtensa/RISC-V, Linux x86_64 and AArch64 builds at inspection. macOS jobs were queued.
+
+## Power investigation from restored Home
+
+Packaged WASM 241 under Node, icount shift=0,sleep=on, reused writable native-tested flash/card. Home showed READER and 14.3 percent progress. Power was driven via /machine/x4classic-keys QOM, first short, then 3 seconds, then held for 25 host seconds. GPIO_IN at 0x6000403c read 0xffdfcfb7 while held, and 0xffdfefbf after release (GPIO3 low/high). Home remained visible. No new ROM reset message appeared. CPU snapshots showed the idle address 0x4037f13e after release.
+
+This confirms the Power input reaches GPIO3. It does not establish a successful deep-sleep/wake cycle. Follow the guest's button handling and RTC sleep requests next. Do not equate an unchanged e-paper image or CPU idle PC with deep sleep.
