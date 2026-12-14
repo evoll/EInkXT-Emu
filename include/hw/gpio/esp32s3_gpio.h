@@ -27,8 +27,9 @@ typedef struct ESP32S3State {
     qemu_irq out[ESP32S3_GPIO_COUNT];
     qemu_irq wake;          /* a pin with wakeup enabled is at its trigger level */
     qemu_irq rtc_pad[ESP32S3_GPIO_RTC_PAD_COUNT];
-    uint32_t last_pad;      /* last level sent on rtc-pad lines */
+    uint32_t last_pad;      /* last level sent on rtc-pad */
     uint32_t strap_mode;
+    uint64_t trace_mask;    /* pins whose level transitions are logged */
     uint64_t out_reg;
     uint64_t enable;
     uint64_t status;
