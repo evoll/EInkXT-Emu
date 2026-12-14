@@ -27,15 +27,16 @@ into this QEMU tree.
 - `QEMU_XTENSA=/tmp/eink-qemu-ci-xtensa/qemu/bin/qemu-system-xtensa LD_LIBRARY_PATH=local-libs/usr/lib/x86_64-linux-gnu python3 -m unittest eink-qemu.tests.test_x4classic_boot -v` — 9 tests passed on QEMU built from commit `1c763be`, including inserted-card detect, configuration-register readback, GPIO mapping, and shake-control absence.
 - `node --test eink-qemu/wasm/web/flash-image.test.mjs` — 14 passed.
 - `python3 -m unittest eink-qemu.tests.test_mkflash` — 18 passed; 2 optional reference-image tests skipped.
-- The same full Stock X4 Classic flash image and SD image were booted in the rebuilt QEMU. The Folder flow still displayed `No SD Card`.
-- At the sample point, GPIO1 was configured high and GPIO6 was configured low (the board's active-low SD power enable); `CDETECT` read `0` and `WRTPRT` read `0`.
-- Ran the same Folder interaction with `dwc_sdmmc.trace=true`. No `DWC_SDMMC: CMD...` entries appeared, and sampled `CTRL`, `CMD`, `RINTSTS`, `STATUS`, and `BYTCNT` were zero after the interaction. The UI rejection happens before any observed DWC command; the evidence does not yet identify which firmware-side precheck rejects the card.
+- The exact Stock X4 Classic flash and the same writable 2.1 GB SD image were booted with the rebuilt QEMU. After the first language confirmation the panel stalled; a machine reset completed startup. Navigating to Folder then displayed `No Micro SD Card`.
+- Read before and after the Folder selection: DWC `CDETECT=0`, `WRTPRT=0`; QMP `query-block` reported the SD image inserted and writable. The optional `gpio-trace-mask=0x42` trace showed the Stock GPIO6 low/high/low power sequence at startup and again on the Folder attempt.
+- With `-d guest_errors -global dwc_sdmmc.trace=on`, the Stock Folder attempt produced zero `DWC_SDMMC: CMD...` entries. The reference CrossPoint control used the same X4 Classic machine and SD image, logged `SDMMC card mounted`, and produced 72 DWC command/response lines. Both firmwares use the GPIO6 power cycle; the divergence is before the first observed SDMMC command. The current evidence does not identify which Stock-side precheck rejects the card.
 
 ## Follow-up
 
-- Trace the Stock firmware's GPIO reads and SD host/slot initialization against
-  the reference emulator before changing command/response behavior or adding
-  power gating.
+- Instrument the Stock firmware's SD-card presence decision and identify the
+  exact precheck that rejects the card before the first SDMMC command. Keep
+  command/response behavior and power gating unchanged until that divergence is
+  understood.
 - Use the exact same flash and SD images for the next comparison.
 - Preserve the standard firmware path as the compatibility target. Keep the
   shake controls absent until directly requested.
