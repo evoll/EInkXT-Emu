@@ -69,6 +69,7 @@ struct Esp32s3GpspiState {
     uint32_t transaction_overhead_ns;
     uint32_t transaction_overhead_clocks;
     uint32_t buffer_overhead_ns;
+    bool spi3;
     bool zero_wire_time;
     uint32_t transfer_bytes;
     uint8_t transfer_buf[MAX_TRANSFER_BYTES];
@@ -91,7 +92,8 @@ static void gpspi_transfer(void *opaque)
      */
     if ((dma_conf & DMA_TX_ENA) && (s->regs[R_USER / 4] & USER_MOSI)) {
         if (!s->gdma ||
-            !esp_gdma_get_channel_periph(s->gdma, GDMA_SPI2,
+            !esp_gdma_get_channel_periph(s->gdma,
+                                         s->spi3 ? GDMA_SPI3 : GDMA_SPI2,
                                          ESP_GDMA_OUT_IDX, &chan) ||
             !esp_gdma_read_channel(s->gdma, chan, s->transfer_buf,
                                    s->transfer_bytes)) {
@@ -105,7 +107,8 @@ static void gpspi_transfer(void *opaque)
     }
     if ((dma_conf & DMA_RX_ENA) && (s->regs[R_USER / 4] & USER_MISO)) {
         if (!s->gdma ||
-            !esp_gdma_get_channel_periph(s->gdma, GDMA_SPI2,
+            !esp_gdma_get_channel_periph(s->gdma,
+                                         s->spi3 ? GDMA_SPI3 : GDMA_SPI2,
                                          ESP_GDMA_IN_IDX, &chan) ||
             !esp_gdma_write_channel(s->gdma, chan, s->transfer_buf,
                                     s->transfer_bytes)) {
@@ -250,6 +253,7 @@ static void gpspi_reset(DeviceState *dev)
 }
 
 static const Property gpspi_properties[] = {
+    DEFINE_PROP_BOOL("spi3", Esp32s3GpspiState, spi3, false),
     DEFINE_PROP_LINK("gdma", Esp32s3GpspiState, gdma, TYPE_ESP_GDMA,
                      ESPGdmaState *),
     DEFINE_PROP_UINT32("transaction-overhead-us", Esp32s3GpspiState,
