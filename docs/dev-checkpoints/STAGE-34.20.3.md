@@ -33,6 +33,10 @@ Latest observed Actions run for the checkpoint commit:
 - Generic ESP32-S3 bootloader is selected for OTA composition; the factory bootloader resource remains in the tree and should be treated as an unused diagnostic artifact until explicitly audited/removed.
 - TypeScript declaration for `normalizeX4ClassicLittlefs` is present in `eink-qemu/desktop/src/web.d.ts`.
 
+**Superseded by Stage 34.27:** full and merged device dumps now preserve the
+factory `spiffs` subtype (`0x82`) byte-for-byte; the import-time subtype
+normalization and its TypeScript declaration were removed.
+
 ### X4 Classic and SDMMC
 - X4 Classic and X4 Pro share the ESP32-S3 DWC SDMMC controller model and the common SD-card bus setup.
 - X4 Pro has a positive user test: CrossPoint firmware on X4 Classic also detects and mounts the SD card using the current emulator build.

@@ -57,24 +57,28 @@ class MkflashTest(unittest.TestCase):
         path.write_bytes(data)
         return path
 
-    def test_x4classic_full_dump_normalizes_littlefs_subtype_without_touching_payload(self):
+    def test_x4classic_full_and_merged_dumps_preserve_factory_flash_bytes(self):
         image = bytearray(b'\xff' * mkflash.FLASH_SIZE)
+        boot = (mkflash.BOOT_DIR / 'bootloader-esp32s3.bin').read_bytes()
+        image[:len(boot)] = boot
         table = bytearray(mkflash.partition_table(mkflash.BOOT_DIR / 'partitions-x4classic.csv'))
         # Recreate the original ROM dump's SPIFFS subtype and valid MD5 record.
         table[4 * mkflash.ENTRY.size + 3] = 0x82
         marker = 6 * mkflash.ENTRY.size
         table[marker + 16:marker + 32] = hashlib.md5(table[:marker]).digest()
         image[mkflash.TABLE_OFFSET:mkflash.TABLE_OFFSET + mkflash.TABLE_SIZE] = table
+        app = self.app(9)
+        image[0x10000:0x10000 + len(app)] = app
         image[0xFD0000:0xFE4000] = b'\x5a' * 0x14000
-        original_fs = bytes(image[0xFD0000:0xFE4000])
-        normalized, changed = mkflash.normalize_x4classic_littlefs(image)
-        self.assertTrue(changed)
-        self.assertEqual(normalized[0x8083], 0x83)
-        self.assertEqual(normalized[0xFD0000:0xFE4000], original_fs)
-        self.assertEqual(image[0x8083], 0x82)
-        again, changed_again = mkflash.normalize_x4classic_littlefs(normalized)
-        self.assertFalse(changed_again)
-        self.assertEqual(again, normalized)
+        original = bytes(image)
+        full_path = self.write('x4classic-full.bin', original)
+        self.assertEqual(mkflash.make_flash(full_path, machine='x4classic'), original)
+
+        merged_path = self.write('x4classic-merged.bin', original[:0x10100])
+        expanded = mkflash.make_flash(merged_path, machine='x4classic')
+        self.assertEqual(expanded[:0x10100], original[:0x10100])
+        self.assertTrue(all(value == 0xff for value in expanded[0x10100:]))
+        self.assertEqual(expanded[0x8083], 0x82)
 
     def test_partition_reference(self):
         # SHA256 of CrossPoint 1.6.5 .pio/build/default/partitions.bin, which
