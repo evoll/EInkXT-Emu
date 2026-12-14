@@ -24,11 +24,11 @@ into this QEMU tree.
 
 ## Validation
 
-- `QEMU_XTENSA=/tmp/eink-qemu-ci-xtensa/qemu/bin/qemu-system-xtensa LD_LIBRARY_PATH=local-libs/usr/lib/x86_64-linux-gnu python3 -m unittest eink-qemu.tests.test_x4classic_boot -v` — 9 tests passed on QEMU built from commit `1c763be`, including inserted-card detect, configuration-register readback, GPIO mapping, and shake-control absence.
+- `QEMU_XTENSA=/tmp/qemu-trace-mask-linux/root/qemu/bin/qemu-system-xtensa LD_LIBRARY_PATH=local-libs/usr/lib/x86_64-linux-gnu python3 -m unittest eink-qemu.tests.test_x4classic_boot -v` — 9 tests passed on QEMU built from commit `da22850`, including inserted-card detect, configuration-register readback, GPIO mapping, and shake-control absence.
 - `node --test eink-qemu/wasm/web/flash-image.test.mjs` — 14 passed.
 - `python3 -m unittest eink-qemu.tests.test_mkflash` — 18 passed; 2 optional reference-image tests skipped.
 - The exact Stock X4 Classic flash and the same writable 2.1 GB SD image were booted with the rebuilt QEMU. After the first language confirmation the panel stalled; a machine reset completed startup. Navigating to Folder then displayed `No Micro SD Card`.
-- Read before and after the Folder selection: DWC `CDETECT=0`, `WRTPRT=0`; QMP `query-block` reported the SD image inserted and writable. The optional `gpio-trace-mask=0x42` trace showed the Stock GPIO6 low/high/low power sequence at startup and again on the Folder attempt.
+- Read before and after the Folder selection: DWC `CDETECT=0`, `WRTPRT=0`; QMP `query-block` reported the SD image inserted and writable. The optional `gpio-trace-mask=0x42` trace showed the Stock GPIO6 low/high/low power sequence at startup and again on the Folder attempt; this option is disabled by default.
 - With `-d guest_errors -global dwc_sdmmc.trace=on`, the Stock Folder attempt produced zero `DWC_SDMMC: CMD...` entries. The reference CrossPoint control used the same X4 Classic machine and SD image, logged `SDMMC card mounted`, and produced 72 DWC command/response lines. Both firmwares use the GPIO6 power cycle; the divergence is before the first observed SDMMC command. The current evidence does not identify which Stock-side precheck rejects the card.
 
 ## Follow-up
