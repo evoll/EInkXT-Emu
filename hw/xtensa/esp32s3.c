@@ -1028,8 +1028,15 @@ static void esp32s3_machine_init(MachineState *machine)
         } stubs[] = {
             /* Wi-Fi MAC: hal_init waits for bit 0 after a reset write */
             { 0x60033000, 0x1000, { 0xD14 }, { 1u << 0 }, 1 },
+            /* Classic Stock programs 0x00/04/0c, then polls bit 15 at
+             * 0x00 after language selection. Only model this small window. */
+            { 0x60042000, 0x10, { 0 }, { BIT(15) }, 1 },
         };
         for (int i = 0; i < ARRAY_SIZE(stubs); i++) {
+            if (stubs[i].base == 0x60042000 &&
+                !object_dynamic_cast(OBJECT(machine), TYPE_X4CLASSIC_MACHINE)) {
+                continue;
+            }
             DeviceState *d = qdev_new("misc.esp32s3.regstub");
             QList *offs = qlist_new(), *masks = qlist_new();
             for (int j = 0; j < stubs[i].n; j++) {
