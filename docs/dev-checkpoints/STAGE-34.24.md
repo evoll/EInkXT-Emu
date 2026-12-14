@@ -36,12 +36,15 @@ Date: 2026-12-14
   dependent on order option) and `0x7a` as Program/Erase Resume. This makes
   flash command coverage worth investigating, but does not establish that
   either unsupported-command warning caused the startup assertion.
+- The CrossPoint control emitted the same `0x5a` and `0x7a` warnings, then
+  continued with `0xbb` reads and the SDMMC initialization/read sequence.
+  Those warnings alone therefore do not explain the Stock failure.
 
 ## Follow-up
 
 - Investigate the Stock first-boot flash assertion separately from SDMMC.
-- Compare the Stock flash command responses against the supported IS25LP128
-  model behavior before changing generic SPI flash emulation.
+- Avoid changing generic SPI flash emulation from the `0x5a`/`0x7a` warnings
+  alone; the CrossPoint control produces the same warnings and continues.
 - Resume paired SDMMC trace comparison once Stock reaches the SD-backed UI;
   do not change DWC SDMMC response behavior without a first divergent command.
 
