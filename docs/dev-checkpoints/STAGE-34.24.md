@@ -29,9 +29,22 @@ Date: 2026-12-14
   commands, so it did not reach card initialization in this run.
 - The run also logged unsupported M25P80 commands `0x5a` and `0x7a`; this is
   recorded as a correlation only, not as the proven cause of the assertion.
+- A separate M25P80 trace of the same freshly composed image shows the order
+  `0xab`, `0x9f`, `0x5a`, `0x7a`, followed by status reads and later `0xeb`
+  quad reads. The emulator selects its `is25lp128` flash model for a 16 MiB
+  drive. The ISSI datasheet defines `0x5a` as Read SFDP (with SFDP support
+  dependent on order option) and `0x7a` as Program/Erase Resume. This makes
+  flash command coverage worth investigating, but does not establish that
+  either unsupported-command warning caused the startup assertion.
 
 ## Follow-up
 
 - Investigate the Stock first-boot flash assertion separately from SDMMC.
+- Compare the Stock flash command responses against the supported IS25LP128
+  model behavior before changing generic SPI flash emulation.
 - Resume paired SDMMC trace comparison once Stock reaches the SD-backed UI;
   do not change DWC SDMMC response behavior without a first divergent command.
+
+## Reference
+
+- [ISSI IS25LP128 datasheet, Read SFDP and Program/Erase Resume](https://www.issi.com/WW/pdf/IS25LP128.pdf)
