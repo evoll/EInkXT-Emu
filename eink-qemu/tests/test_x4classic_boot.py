@@ -24,6 +24,9 @@ class X4ClassicBoard(unittest.TestCase):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
         flash = Path(self.directory.name) / 'flash.bin'
+        sdcard = Path(self.directory.name) / 'sd.img'
+        with sdcard.open('wb') as card:
+            card.truncate(1024 * 1024)
         data = bytearray(b'\xff' * 0x1000000)
         data[0x10000:0x10008] = bytes.fromhex('123456789abcdef0')
         flash.write_bytes(data)
@@ -42,6 +45,7 @@ class X4ClassicBoard(unittest.TestCase):
             '-nic', 'none', '-qtest', 'stdio',
             '-chardev', f'pipe,id=qmp,path={monitor}', '-mon', 'chardev=qmp,mode=control',
             '-drive', f'file={flash},if=mtd,format=raw',
+            '-drive', f'file={sdcard},if=sd,format=raw',
         ], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.err,
             text=True, bufsize=1)
         self.addCleanup(self.stop)
@@ -156,6 +160,19 @@ class X4ClassicBoard(unittest.TestCase):
         self.assertEqual(levels & (1 << 21), 0, 'GPIO21 charger status must idle low')
         self.assertNotEqual(levels & (1 << 4), 0, 'unused GPIO4 must remain pulled high')
 
+    def test_sdmmc_reports_inserted_card_and_retains_idf_configuration(self):
+        sdmmc = 0x60028000
+        self.assertEqual(self.read(sdmmc + 0x50) & 0x3, 0,
+                         'DWC card-detect bits are active low for the inserted SD card')
+        self.assertEqual(self.read(sdmmc + 0x54) & 0x3, 0,
+                         'a writable SD image must not report write protection')
+        for offset, value in [(0x14, 0x12345678), (0x74, 0x00000005),
+                              (0x80, 0x00000030), (0x100, 0x00010001),
+                              (0x10c, 0x00000002)]:
+            with self.subTest(register=offset):
+                self.write(sdmmc + offset, value)
+                self.assertEqual(self.read(sdmmc + offset), value)
+
 
 class X4ClassicPanelDefaults(unittest.TestCase):
     def test_stock_firmware_power_hold_and_verified_key_pinout(self):
@@ -184,7 +201,7 @@ class X4ClassicPanelDefaults(unittest.TestCase):
         self.assertIn('selectOta: xota || x4ClassicStockOtaSeed', firmware)
         self.assertIn("machine === 'x4classic' && FlashImage.hasCStrings(bytes, [\n    'esp_vfs_littlefs_register',\n  ])", firmware)
 
-    def test_shake_controls_are_temporarily_removed_from_frontends(self):
+    def test_shake_controls_remain_absent_until_requested(self):
         paths = [
             ROOT / 'eink-qemu/desktop/index.html',
             ROOT / 'eink-qemu/desktop/src/app.ts',

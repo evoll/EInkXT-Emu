@@ -137,7 +137,9 @@ REG32(SDMMC_RINTSTS, 0x44)
 REG32(SDMMC_STATUS, 0x48)
 REG32(SDMMC_FIFOTH, 0x4c)
 REG32(SDMMC_CDETECT, 0x50)
+    FIELD(SDMMC_CDETECT, CARDS, 0, 2);
 REG32(SDMMC_WRTPRT, 0x54)
+    FIELD(SDMMC_WRTPRT, CARDS, 0, 2);
 REG32(SDMMC_GPIO, 0x58)
 REG32(SDMMC_TCBCNT, 0x5c)
 REG32(SDMMC_TBBCNT, 0x60)
@@ -148,6 +150,7 @@ REG32(SDMMC_HCON, 0x70)
 REG32(SDMMC_UHS_REG, 0x74)
 REG32(SDMMC_RST_N, 0x78)
 REG32(SDMMC_BMOD, 0x80)
+    FIELD(SDMMC_BMOD, SWR, 0, 1);
 REG32(SDMMC_PLDMND, 0x84)
 REG32(SDMMC_DBADDR, 0x88)
 REG32(SDMMC_DBADDRU, 0x8c)
@@ -551,6 +554,22 @@ static void dwc_sdmmc_write(void *opaque, hwaddr offset,
         case A_SDMMC_CTYPE:
             s->ctype = value;
             break;
+        case A_SDMMC_TMOUT:
+            s->tmout = value;
+            break;
+        case A_SDMMC_UHS_REG:
+            s->uhs = value;
+            break;
+        case A_SDMMC_BMOD:
+            /* The IDMAC software-reset bit is self-clearing. */
+            s->bmod = FIELD_DP32(value, SDMMC_BMOD, SWR, 0);
+            break;
+        case A_SDMMC_CARDTHRCTL:
+            s->cardthrctl = value;
+            break;
+        case A_SDMMC_EMMC_DDR_REG:
+            s->emmc_ddr = value;
+            break;
         case A_SDMMC_CLOCK:
             s->clock = value;
             break;
@@ -668,6 +687,21 @@ static uint64_t dwc_sdmmc_read(void *opaque, hwaddr offset,
             return s->clkena;
         case A_SDMMC_CTYPE:
             return s->ctype;
+        case A_SDMMC_CDETECT:
+            /* Card detect is active low: zero means that the slot is occupied. */
+            return sdbus_get_inserted(&s->sdbus) ? 0 : R_SDMMC_CDETECT_CARDS_MASK;
+        case A_SDMMC_WRTPRT:
+            return sdbus_get_readonly(&s->sdbus) ? R_SDMMC_WRTPRT_CARDS_MASK : 0;
+        case A_SDMMC_TMOUT:
+            return s->tmout;
+        case A_SDMMC_UHS_REG:
+            return s->uhs;
+        case A_SDMMC_BMOD:
+            return s->bmod;
+        case A_SDMMC_CARDTHRCTL:
+            return s->cardthrctl;
+        case A_SDMMC_EMMC_DDR_REG:
+            return s->emmc_ddr;
         case A_SDMMC_CLOCK:
             return s->clock;
         case A_SDMMC_STATUS:
@@ -736,6 +770,8 @@ static void dwc_sdmmc_reset(DeviceState *dev)
     timer_del(&s->transfer_timer);
     s->pending = s->data_phase = s->waiting_dma = false;
     s->clkdiv = s->clksrc = s->clkena = s->ctype = s->clock = 0;
+    s->tmout = 0xffffff40;
+    s->uhs = s->bmod = s->cardthrctl = s->emmc_ddr = 0;
     s->cmd = 0;
     s->cmdarg = 0;
     s->intmask = 0;
