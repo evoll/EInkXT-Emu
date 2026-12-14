@@ -5,11 +5,14 @@ Date: 2026-12-14
 ## Changes
 
 - Newly composed Stock X4 Classic app images now include a valid `otadata`
-  record selecting `app0`.
+  record selecting `app0` in the desktop app, browser and `mkflash.py` CLI.
 - The behavior is limited to the existing Stock X4 Classic detector
   (`esp_vfs_littlefs_register`) and does not change the generic OTA path or
   other X4 Classic application images.
 - The composition status identifies the Stock OTA selection seed.
+- `mkflash.py` only enables the seed when `--machine x4classic` is selected and
+  the Stock LittleFS registration string is present. Generic X4 Classic CLI
+  images still leave `otadata` erased.
 
 ## Controlled boot comparison
 
@@ -38,6 +41,7 @@ Date: 2026-12-14
 ## Validation
 
 - `QEMU_XTENSA=test-build/qemu/bin/qemu-system-xtensa LD_LIBRARY_PATH=local-libs/usr/lib/x86_64-linux-gnu python3 -m unittest eink-qemu.tests.test_x4classic_boot` — 8 tests passed.
+- `python3 -m unittest eink-qemu.tests.test_mkflash` — 18 tests passed, 2 optional reference-image tests skipped.
 - The paired boot experiment was repeated from fresh copies of each image:
   unseeded asserted; seeded did not.
 - The X4 Classic Up/Down GPIO mapping remains Up=GPIO0, Down=GPIO7.
