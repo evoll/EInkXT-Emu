@@ -29,10 +29,7 @@ Date: 2026-12-14
   in this emulator run. It does not establish Stock SD-card detection: the
   subsequent Folder interaction displayed `No Micro SD Card` and still issued
   no DWC SDMMC commands. The controller therefore has not yet reached the
-  command/response path in this test. At that point GPIO6 was configured as
-  an output and its output bit was low (the board's active-low SD power-enable
-  state); the DWC host's CTRL, PWREN, CLKDIV and CLKENA registers were still
-  zero.
+  command/response path in this test.
 
 ## Validation
 
@@ -45,9 +42,8 @@ Date: 2026-12-14
 ## Follow-up
 
 - Find why the Stock Folder flow reports no card before issuing any DWC SDMMC
-  command. GPIO6 is already configured low, so next inspect the firmware's
-  pre-host-init card check and SDMMC slot configuration before changing
-  command/response handling.
+  command. Inspect the firmware's card-presence check and host/slot setup
+  before changing command/response handling.
 - Once Stock submits commands, compare them with CrossPoint under the same SD
   image and emulator build.
 - Keep flash-command warnings separate from the observed OTA-data correlation;
