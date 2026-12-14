@@ -1,8 +1,8 @@
 # Stage 34.26 — upstream stock firmware support review
 
-Date: 2026-12-14  
-Repository: https://github.com/evoll/eink-qemu  
-Branch: `fix/sdmmc-register-compat`  
+Date: 2026-12-14
+Repository: https://github.com/evoll/eink-qemu
+Branch: `fix/sdmmc-register-compat`
 Previous checkpoint: Stage 34.25
 
 ## Upstream comparison
