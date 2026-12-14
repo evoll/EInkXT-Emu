@@ -91,6 +91,10 @@ export async function prepareFlash(input: Uint8Array, device: string, panel: Set
   const x4ClassicStockLittlefs = machine === 'x4classic' && FlashImage.hasCStrings(bytes, [
     'esp_vfs_littlefs_register',
   ]);
+  // Stock X4 Classic's first boot asserts while initializing flash if otadata
+  // is erased. Seed the boot-default app0 record for this stock-only path; do
+  // not change OTA selection for other X4 Classic apps or generic ESP images.
+  const x4ClassicStockOtaSeed = x4ClassicStockLittlefs;
   const seedAsset = x3Seed ? 'nvs-crosspoint.bin'
     : x4PanelSeed ? `nvs-${machine}-${panel}.bin` : null;
   // Keep the standard ESP32-S3 bootloader for all composed application
@@ -102,8 +106,9 @@ export async function prepareFlash(input: Uint8Array, device: string, panel: Set
   ]);
   const composition = `Composed 16 MiB flash from the ${xota ? 'XOTA update' : 'app'} with ${layout.partitionTable}` +
     (seedAsset ? ` and ${x4PanelSeed ? `${machine === 'x4pro' ? 'X4 Pro' : 'X4 Classic'} ${panel} screenType` : `${crosspoint.title}'s NVS entry`}` : '') +
-    (littlefs ? ' and factory X4 Classic LittleFS seed' : '');
-  return { flash: FlashImage.composeApp(bytes, { machine, boot, partitions, nvs, littlefs, selectOta: xota }), machine, panel, composed: true, composition };
+    (littlefs ? ' and factory X4 Classic LittleFS seed' : '') +
+    (x4ClassicStockOtaSeed ? ' and valid Stock X4 Classic OTA selection' : '');
+  return { flash: FlashImage.composeApp(bytes, { machine, boot, partitions, nvs, littlefs, selectOta: xota || x4ClassicStockOtaSeed }), machine, panel, composed: true, composition };
 }
 
 async function validateApp(bytes: Uint8Array): Promise<void> {
