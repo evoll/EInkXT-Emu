@@ -74,3 +74,9 @@ These checks do not cover the browser UI or its file persistence.
 
 The 25 ms virtual BLE wake models the startup path approximately. Radio
 traffic and phone pairing are outside this model.
+
+## Chromium validation
+
+Debian Chromium Headless 156.0.8078.79 ran packaged build 241 with crossOriginIsolated=true. Stock reached language selection, First Use and Home using forwarded keyboard events. Folder showed the 62 MB FAT32 volume and BROWSER.TXT. Opening displayed the expected text and Indexing Completed. No manual reset was used.
+
+The Playwright harness served runtime.html and unchanged packaged runtime, WASM and ROM. This covers browser execution and keyboard forwarding. Full application import, Stop and IndexedDB persistence require separate validation. Wait for partial display refreshes to finish before inspecting screenshots.
