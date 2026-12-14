@@ -80,3 +80,14 @@ traffic and phone pairing are outside this model.
 Debian Chromium Headless 156.0.8078.79 ran packaged build 241 with crossOriginIsolated=true. Stock reached language selection, First Use and Home using forwarded keyboard events. Folder showed the 62 MB FAT32 volume and BROWSER.TXT. Opening displayed the expected text and Indexing Completed. No manual reset was used.
 
 The Playwright harness served runtime.html and unchanged packaged runtime, WASM and ROM. This covers browser execution and keyboard forwarding. Full application import, Stop and IndexedDB persistence require separate validation. Wait for partial display refreshes to finish before inspecting screenshots.
+
+## Full application persistence validation
+
+Chromium Headless 156, packaged build 241, isolated browser context:
+- Write saved.txt through the SD explorer, reload, verify exact contents.
+- Import classic-stock.bin through the actual filechooser event. The application identified X4 Classic and reached Ready (Turbo enabled in this harness).
+- Write running.txt through sdCall while the emulator owns the card.
+- Click Stop, wait for the iframe to disappear and Safe to refresh.
+- Reload and verify running.txt contains Running save.
+
+All assertions passed. Earlier picker attempts timed out because the harness set the hidden input after the headless chooser had cancelled. Using Playwright expect_file_chooser resolved this. The earlier hypothesis about the .run extension was not established. These checks cover full application import and SD persistence. They do not measure timing accuracy.
