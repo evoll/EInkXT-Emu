@@ -10,6 +10,8 @@
 #include "qemu/module.h"
 #include "qemu/timer.h"
 #include "hw/core/sysbus.h"
+#include "hw/core/irq.h"
+#include "hw/core/qdev-properties.h"
 
 #define TYPE_ESP32S3_BLE "misc.esp32s3.ble"
 OBJECT_DECLARE_SIMPLE_TYPE(Esp32s3BleState, ESP32S3_BLE)
@@ -19,6 +21,18 @@ OBJECT_DECLARE_SIMPLE_TYPE(Esp32s3BleState, ESP32S3_BLE)
 #define R_VERSION 0x04
 #define R_BASETIMECNT 0x1c
 #define R_FINETIMECNT 0x20
+#define R_INT_ENABLE 0x0c
+#define R_INT_STATUS 0x10
+#define R_INT_RAW 0x14
+#define R_INT_ACK 0x18
+#define R_CLOCK_CORR 0x44
+#define R_SLEEP_CTRL 0x48
+#define R_EVENT_FIFO 0x2d8
+#define IRQ_WAKE BIT(3)
+#define IRQ_CLOCK BIT(0)
+#define FIFO_ENABLE BIT(31)
+#define FIFO_COUNT BIT(5)
+#define FIFO_POP BIT(0)
 #define SAMPLE_CLOCK BIT(31)
 #define SOFT_RESET BIT(31)
 
@@ -26,7 +40,41 @@ struct Esp32s3BleState {
     SysBusDevice parent_obj;
     MemoryRegion iomem;
     uint32_t regs[REG_SIZE / 4];
+    bool wake_events;
+    qemu_irq irq;
+    QEMUTimer timer;
+    uint32_t pending;
+    uint32_t event;
+    uint32_t scheduled;
 };
+
+static void ble_update_irq(Esp32s3BleState *s)
+{
+    uint32_t enabled = s->pending & s->regs[R_INT_ENABLE / 4];
+
+    if (!s->event && enabled && (s->regs[R_EVENT_FIFO / 4] & FIFO_ENABLE)) {
+        s->event = enabled;
+    }
+    qemu_set_irq(s->irq, enabled != 0);
+}
+
+static void ble_event(void *opaque)
+{
+    Esp32s3BleState *s = opaque;
+
+    s->pending |= s->scheduled;
+    s->scheduled = 0;
+    ble_update_irq(s);
+}
+
+static void ble_schedule(Esp32s3BleState *s, uint32_t event)
+{
+    /* Complete on the next half-slot boundary in virtual time. */
+    int64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+
+    s->scheduled |= event;
+    timer_mod_ns(&s->timer, (now / 312500 + 1) * 312500);
+}
 
 static uint64_t ble_read(void *opaque, hwaddr addr, unsigned size)
 {
@@ -34,6 +82,17 @@ static uint64_t ble_read(void *opaque, hwaddr addr, unsigned size)
 
     if (addr == R_VERSION) {
         return 0x09001b00;
+    }
+    if (s->wake_events) {
+        switch (addr) {
+        case R_INT_RAW:
+            return s->pending;
+        case R_INT_STATUS:
+            return s->pending & s->regs[R_INT_ENABLE / 4];
+        case R_EVENT_FIFO:
+            return s->regs[addr / 4] |
+                (s->event ? FIFO_COUNT | (s->event << 10) : 0);
+        }
     }
     return s->regs[addr / 4];
 }
@@ -44,6 +103,43 @@ static void ble_write(void *opaque, hwaddr addr, uint64_t value, unsigned size)
 
     if (addr == R_VERSION) {
         return;
+    }
+    if (s->wake_events) {
+        switch (addr) {
+        case R_CONTROL:
+            if (value & SOFT_RESET) {
+                timer_del(&s->timer);
+                s->pending = s->scheduled = s->event = 0;
+                ble_update_irq(s);
+            }
+            break;
+        case R_INT_ENABLE:
+            s->regs[addr / 4] = value;
+            ble_update_irq(s);
+            return;
+        case R_INT_ACK:
+            s->pending &= ~value;
+            ble_update_irq(s);
+            return;
+        case R_EVENT_FIFO:
+            s->regs[addr / 4] = value & (FIFO_ENABLE | 0x1e);
+            if (value & FIFO_POP) {
+                s->event = 0;
+            }
+            return;
+        case R_SLEEP_CTRL:
+            if ((value & BIT(4)) && (s->regs[R_INT_ENABLE / 4] & IRQ_WAKE)) {
+                ble_schedule(s, IRQ_WAKE);
+                value &= ~BIT(4);
+            }
+            break;
+        case R_CLOCK_CORR:
+            if (value & BIT(31)) {
+                ble_schedule(s, IRQ_CLOCK);
+                value &= ~BIT(31);
+            }
+            break;
+        }
     }
     if (addr == R_CONTROL) {
         /* The controller's software-reset request completes synchronously. */
@@ -68,7 +164,12 @@ static const MemoryRegionOps ble_ops = {
 
 static void ble_reset(DeviceState *dev)
 {
-    memset(ESP32S3_BLE(dev)->regs, 0, sizeof(ESP32S3_BLE(dev)->regs));
+    Esp32s3BleState *s = ESP32S3_BLE(dev);
+
+    timer_del(&s->timer);
+    s->pending = s->scheduled = s->event = 0;
+    memset(s->regs, 0, sizeof(s->regs));
+    qemu_irq_lower(s->irq);
 }
 
 static void ble_init(Object *obj)
@@ -76,11 +177,18 @@ static void ble_init(Object *obj)
     Esp32s3BleState *s = ESP32S3_BLE(obj);
 
     memory_region_init_io(&s->iomem, obj, &ble_ops, s, TYPE_ESP32S3_BLE, REG_SIZE);
+    timer_init_ns(&s->timer, QEMU_CLOCK_VIRTUAL, ble_event, s);
+    sysbus_init_irq(SYS_BUS_DEVICE(obj), &s->irq);
     sysbus_init_mmio(SYS_BUS_DEVICE(obj), &s->iomem);
 }
 
+static const Property ble_properties[] = {
+    DEFINE_PROP_BOOL("wake-events", Esp32s3BleState, wake_events, false),
+};
+
 static void ble_class_init(ObjectClass *klass, const void *data)
 {
+    device_class_set_props(DEVICE_CLASS(klass), ble_properties);
     device_class_set_legacy_reset(DEVICE_CLASS(klass), ble_reset);
 }
 

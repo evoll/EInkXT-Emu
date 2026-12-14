@@ -1055,7 +1055,14 @@ static void esp32s3_machine_init(MachineState *machine)
     {
         DeviceState *ble = qdev_new("misc.esp32s3.ble");
         object_property_add_child(OBJECT(ss), "ble", OBJECT(ble));
+        bool classic = object_dynamic_cast(OBJECT(machine),
+                                           TYPE_X4CLASSIC_MACHINE) != NULL;
+        object_property_set_bool(OBJECT(ble), "wake-events", classic, &error_abort);
         sysbus_realize_and_unref(SYS_BUS_DEVICE(ble), &error_fatal);
+        if (classic) {
+            sysbus_connect_irq(SYS_BUS_DEVICE(ble), 0,
+                               qdev_get_gpio_in(intmatrix_dev, ETS_RWBLE_INTR_SOURCE));
+        }
         memory_region_add_subregion_overlap(sys_mem, 0x60031000,
                                             sysbus_mmio_get_region(SYS_BUS_DEVICE(ble), 0), 1);
     }
