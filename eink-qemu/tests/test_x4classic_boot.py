@@ -178,6 +178,12 @@ class X4ClassicPanelDefaults(unittest.TestCase):
         self.assertIn("('uc8179', 1), ('uc8279-68', 2), ('ssd1677', 3)", resources)
         self.assertIn('`nvs-${machine}-${panel}.bin`', firmware)
 
+    def test_only_stock_x4classic_seeds_a_valid_initial_ota_selection(self):
+        firmware = (ROOT / 'eink-qemu/desktop/src/firmware.ts').read_text()
+        self.assertIn("const x4ClassicStockOtaSeed = x4ClassicStockLittlefs;", firmware)
+        self.assertIn('selectOta: xota || x4ClassicStockOtaSeed', firmware)
+        self.assertIn("machine === 'x4classic' && FlashImage.hasCStrings(bytes, [\n    'esp_vfs_littlefs_register',\n  ])", firmware)
+
     def test_shake_controls_are_temporarily_removed_from_frontends(self):
         paths = [
             ROOT / 'eink-qemu/desktop/index.html',
