@@ -43,6 +43,7 @@ struct Esp32s3BleState {
     bool wake_events;
     qemu_irq irq;
     QEMUTimer timer;
+    QEMUTimer sleep_timer;
     uint32_t pending;
     uint32_t event;
     uint32_t scheduled;
@@ -67,11 +68,22 @@ static void ble_event(void *opaque)
     ble_update_irq(s);
 }
 
+static void ble_sleep_expired(void *opaque)
+{
+    Esp32s3BleState *s = opaque;
+
+    if (s->regs[R_INT_ENABLE / 4] == IRQ_WAKE) {
+        s->pending |= IRQ_WAKE;
+        ble_update_irq(s);
+    }
+}
+
 static void ble_schedule(Esp32s3BleState *s, uint32_t event)
 {
     /* Complete on the next half-slot boundary in virtual time. */
     int64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
 
+    timer_del(&s->sleep_timer);
     s->scheduled |= event;
     timer_mod_ns(&s->timer, (now / 312500 + 1) * 312500);
 }
@@ -109,11 +121,20 @@ static void ble_write(void *opaque, hwaddr addr, uint64_t value, unsigned size)
         case R_CONTROL:
             if (value & SOFT_RESET) {
                 timer_del(&s->timer);
+                timer_del(&s->sleep_timer);
                 s->pending = s->scheduled = s->event = 0;
                 ble_update_irq(s);
             }
             break;
         case R_INT_ENABLE:
+            /* The low-power counter is not modeled. When the driver enters
+             * wake-only mode from a disabled mask, bound sleep to 25 ms of
+             * virtual time. A software wake or clock correction cancels it. */
+            timer_del(&s->sleep_timer);
+            if (value == IRQ_WAKE && !s->regs[R_INT_ENABLE / 4]) {
+                timer_mod_ns(&s->sleep_timer,
+                             qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + 25000000);
+            }
             s->regs[addr / 4] = value;
             ble_update_irq(s);
             return;
@@ -167,6 +188,7 @@ static void ble_reset(DeviceState *dev)
     Esp32s3BleState *s = ESP32S3_BLE(dev);
 
     timer_del(&s->timer);
+    timer_del(&s->sleep_timer);
     s->pending = s->scheduled = s->event = 0;
     memset(s->regs, 0, sizeof(s->regs));
     qemu_irq_lower(s->irq);
@@ -178,6 +200,7 @@ static void ble_init(Object *obj)
 
     memory_region_init_io(&s->iomem, obj, &ble_ops, s, TYPE_ESP32S3_BLE, REG_SIZE);
     timer_init_ns(&s->timer, QEMU_CLOCK_VIRTUAL, ble_event, s);
+    timer_init_ns(&s->sleep_timer, QEMU_CLOCK_VIRTUAL, ble_sleep_expired, s);
     sysbus_init_irq(SYS_BUS_DEVICE(obj), &s->irq);
     sysbus_init_mmio(SYS_BUS_DEVICE(obj), &s->iomem);
 }
