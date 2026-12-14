@@ -12,6 +12,7 @@
 #include "qemu/wasm-boot-diagnostics.h"
 #include "qemu/log.h"
 #include "qemu/error-report.h"
+#include "qemu/cutils.h"
 #include "qemu/units.h"
 #include "qapi/error.h"
 #include "qemu/memalign.h"
@@ -363,6 +364,7 @@ struct Esp32s3MachineState {
     DeviceState *flash_dev;
     bool uc8279_68;
     bool ssd1677;
+    uint64_t gpio_trace_mask;
 };
 #define TYPE_ESP32S3_MACHINE MACHINE_TYPE_NAME("esp32s3")
 #define TYPE_X4PRO_MACHINE MACHINE_TYPE_NAME("x4pro")
@@ -747,6 +749,7 @@ static void esp32s3_machine_init(MachineState *machine)
     ss->jtag = qdev_new("misc.esp32s3.usb_serial_jtag");
     object_property_add_child(OBJECT(ss), "jtag", OBJECT(ss->jtag));
     object_initialize_child(OBJECT(ss), "gpio", &ss->gpio, TYPE_ESP32S3_GPIO);
+    ss->gpio.trace_mask = ESP32S3_MACHINE(qdev_get_machine())->gpio_trace_mask;
     object_initialize_child(OBJECT(ss), "rng", &ss->rng, TYPE_ESP32S3_RNG);
 
     object_initialize_child(OBJECT(ss), "clock", &ss->clock, TYPE_ESP32S3_CLOCK);
@@ -1420,6 +1423,26 @@ static void x4classic_set_panel(Object *obj, const char *value, Error **errp)
     s->uc8279_68 = !strcmp(value, "uc8279-68");
 }
 
+static char *x4classic_get_gpio_trace_mask(Object *obj, Error **errp)
+{
+    Esp32s3MachineState *s = ESP32S3_MACHINE(obj);
+
+    return g_strdup_printf("0x%" PRIx64, s->gpio_trace_mask);
+}
+
+static void x4classic_set_gpio_trace_mask(Object *obj, const char *value,
+                                          Error **errp)
+{
+    Esp32s3MachineState *s = ESP32S3_MACHINE(obj);
+    uint64_t mask;
+
+    if (qemu_strtou64(value, NULL, 0, &mask) < 0) {
+        error_setg(errp, "X4 Classic GPIO trace mask must be an unsigned integer");
+        return;
+    }
+    s->gpio_trace_mask = mask;
+}
+
 static void x4classic_machine_class_init(ObjectClass *oc, const void *data)
 {
     static GlobalProperty globals[] = {
@@ -1453,6 +1476,9 @@ static void x4classic_machine_class_init(ObjectClass *oc, const void *data)
     mc->default_ram_size = 8 * MiB;
     compat_props_add(mc->compat_props, globals, ARRAY_SIZE(globals));
     object_class_property_add_str(oc, "panel", x4classic_get_panel, x4classic_set_panel);
+    object_class_property_add_str(oc, "gpio-trace-mask",
+                                  x4classic_get_gpio_trace_mask,
+                                  x4classic_set_gpio_trace_mask);
     object_class_property_set_description(oc, "panel", "Panel: uc8279-68 (default), uc8179 or ssd1677");
 }
 
