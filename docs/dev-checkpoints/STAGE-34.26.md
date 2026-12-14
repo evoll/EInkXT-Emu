@@ -28,14 +28,14 @@ into this QEMU tree.
 - `node --test eink-qemu/wasm/web/flash-image.test.mjs` — 14 passed.
 - `python3 -m unittest eink-qemu.tests.test_mkflash` — 18 passed; 2 optional reference-image tests skipped.
 - The same full Stock X4 Classic flash image and SD image were booted in the rebuilt QEMU. The Folder flow still displayed `No SD Card`.
-- At the sample point, GPIO1 was configured high and GPIO6 was configured low (the board's active-low SD power enable); `CDETECT` read `0` and `WRTPRT` read `0`. After the Folder interaction, sampled SDMMC command/status registers were idle. This confirms the card-present status and power outputs are visible, but does not yet explain why the Stock UI rejects the card or prove a mount.
+- At the sample point, GPIO1 was configured high and GPIO6 was configured low (the board's active-low SD power enable); `CDETECT` read `0` and `WRTPRT` read `0`.
+- Ran the same Folder interaction with `dwc_sdmmc.trace=true`. No `DWC_SDMMC: CMD...` entries appeared, and sampled `CTRL`, `CMD`, `RINTSTS`, `STATUS`, and `BYTCNT` were zero after the interaction. The UI rejection happens before any observed DWC command; the evidence does not yet identify which firmware-side precheck rejects the card.
 
 ## Follow-up
 
 - Trace the Stock firmware's GPIO reads and SD host/slot initialization against
   the reference emulator before changing command/response behavior or adding
   power gating.
-- Use the exact same flash and SD images for the next comparison, and record
-  whether SDMMC register writes/commands occur during the Folder interaction.
+- Use the exact same flash and SD images for the next comparison.
 - Preserve the standard firmware path as the compatibility target. Keep the
   shake controls absent until directly requested.
