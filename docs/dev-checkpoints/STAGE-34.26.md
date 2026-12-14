@@ -54,4 +54,23 @@ language transition without reset remains unresolved.
 Automatic selection recognizes the ESP32-S3 app header and SdSpi marker
 in the first 4096 bytes at 0x10000. Other images default to SDMMC. Use
 sd-spi=off or sd-spi=on for a different active OTA slot or layout.
-Verify automatic selection and CrossPoint on the next build.
+Build 235 verified automatic SPI3 selection by opening READER.TXT in Stock. The CrossPoint control issued 72 SDMMC command/response trace lines.
+
+
+## Cold boot and reading (2fa5d798, CI 241)
+
+Linux Xtensa and WASM jobs passed. With automatic SD selection, the supplied
+English Classic firmware went from language selection to First Use, then
+Home with Back, without a manual reset. Folder listed READER.TXT on the
+2.0 GB FAT32 card. Reading, indexing and paging worked. After exiting to
+Home and restarting with the same writable flash and card, Read resumed
+the book at 14.3 percent.
+
+The packaged WASM core also ran under Node.js with the web package's 64 MB
+FAT32 layout. It reached First Use and Home without a manual reset, listed
+BROWSER.TXT on the 62 MB volume and displayed its text after indexing.
+A second process skipped language setup using the same writable images.
+These checks do not cover the browser UI or its file persistence.
+
+The 25 ms virtual BLE wake models the startup path approximately. Radio
+traffic and phone pairing are outside this model.
