@@ -29,7 +29,7 @@ into this QEMU tree.
 - `python3 -m unittest eink-qemu.tests.test_mkflash` — 18 passed; 2 optional reference-image tests skipped.
 - The exact Stock X4 Classic flash and the same writable 2.1 GB SD image were booted with the rebuilt QEMU. After the first language confirmation the panel stalled; a machine reset completed startup. Navigating to Folder then displayed `No Micro SD Card`.
 - Read before and after the Folder selection: DWC `CDETECT=0`, `WRTPRT=0`; QMP `query-block` reported the SD image inserted and writable. The optional `gpio-trace-mask=0x42` trace showed the Stock GPIO6 low/high/low power sequence at startup and again on the Folder attempt; this option is disabled by default.
-- With `-d guest_errors -global dwc_sdmmc.trace=on`, the Stock Folder attempt produced zero `DWC_SDMMC: CMD...` entries. The reference CrossPoint control used the same X4 Classic machine and SD image, logged `SDMMC card mounted`, and produced 72 DWC command/response lines. Both firmwares use the GPIO6 power cycle; the divergence is before the first observed SDMMC command. The current evidence does not identify which Stock-side precheck rejects the card.
+- The optional DWC register trace confirms that Stock reads `CDETECT` and `WRTPRT` on the Folder attempt and receives `0` for both (inserted and writable). It emits no `DWC_SDMMC: CMD...` entries. The reference CrossPoint control used the same X4 Classic machine and SD image, logged `SDMMC card mounted`, and produced 72 DWC command/response lines. Both firmwares use the GPIO6 power cycle; the divergence is after the expected status reads but before the first SD command. The exact Stock-side decision remains unidentified.
 
 ## Follow-up
 
