@@ -18,7 +18,7 @@ Reviewed `kycube/x4pro-emu` at `7df1a46360e16ab9b1165f883572020dbf84b7c9` and it
 
 The paired stock and CrossPoint runs use the same `is25lp128` QEMU model and return JEDEC ID `0x9d6018`. On the stock run, the trace records status-register reads, a write enabling QE (`0x40`), and subsequent status reads returning `0x40`; QIO `0xEB` reads then address the composed flash image, including NVS and the coredump partition. The observed reads do not show evidence that the existing QIO dummy-cycle fix is missing.
 
-The model logs unsupported `0x5a` and `0x7a` commands during stock startup. The trace alone does not establish that either causes the failure. Stock still asserts at 659 ms in `__esp_system_init_fn_init_flash`; no DWC SDMMC commands occur before that assertion. CrossPoint reaches the UI and mounts the card.
+The stock trace contains 17,192 flash-byte reads. Compared with the post-run flash image, 24 byte values differ; all 24 are within the NVS partition (`0x9000`–`0xDFFF`), consistent with NVS being modified during startup. No mismatch was found outside NVS, including in the mapped application image. The model logs unsupported `0x5a` and `0x7a` commands during stock startup, but the trace alone does not establish that either causes the failure. Stock still asserts at 659 ms in `__esp_system_init_fn_init_flash`; no DWC SDMMC commands occur before that assertion. CrossPoint reaches the UI and mounts the card.
 
 ## Decision and next step
 
