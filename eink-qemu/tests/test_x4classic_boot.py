@@ -87,7 +87,7 @@ class X4ClassicBoard(unittest.TestCase):
     def test_seven_active_low_keys_keep_verified_gpio_mapping(self):
         # The six non-power buttons and Power are exposed as QOM properties.
         mapping = {
-            'up': 0, 'down': 7, 'left': 5, 'right': 2,
+            'up': 7, 'down': 0, 'left': 5, 'right': 2,
             'confirm': 8, 'back': 9, 'power': 3,
         }
         baseline = self.read(self.GPIO_IN)
@@ -116,7 +116,7 @@ class X4ClassicBoard(unittest.TestCase):
         # Exercise the same QEMU input-event path used by the desktop and WASM
         # frontends, not only the device's direct QOM test properties.
         mapping = {
-            'up': ('up', 0), 'down': ('down', 7),
+            'up': ('up', 7), 'down': ('down', 0),
             'left': ('left', 5), 'right': ('right', 2),
             'confirm': ('ret', 8), 'back': ('esc', 9), 'power': ('p', 3),
         }
@@ -161,9 +161,9 @@ class X4ClassicPanelDefaults(unittest.TestCase):
     def test_stock_firmware_power_hold_and_verified_key_pinout(self):
         keys = (ROOT / 'hw/input/x4classic_keys.c').read_text()
         board = (ROOT / 'hw/xtensa/esp32s3.c').read_text()
-        self.assertIn('X4 Classic physical keys: Up (GPIO0), Down (GPIO7)', keys)
+        self.assertIn('X4 Classic physical keys: Up (GPIO7), Down (GPIO0)', keys)
         self.assertIn('DEFINE_PROP_UINT32(\"power-boot-ms\", X4ClassicKeysState, power_boot_ms, 3000)', keys)
-        self.assertIn('static const int key_pins[] = { 0, 7, 5, 2, 8, 9, 3 };', board)
+        self.assertIn('static const int key_pins[] = { 7, 0, 5, 2, 8, 9, 3 };', board)
 
     def test_default_panel_is_uc8279_and_other_revisions_remain_selectable(self):
         source = (ROOT / 'hw/xtensa/esp32s3.c').read_text()
