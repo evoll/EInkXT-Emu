@@ -20,20 +20,22 @@ The X4 Classic Stock Folder flow displayed `No Micro SD Card` before issuing a
 command. The reference `kycube/x4pro-emu` model handles the DWC `CDETECT` and
 `WRTPRT` registers from the SD bus, and stores configuration registers that
 the ESP-IDF driver reads back. This stage ports that relevant SDMMC behavior
-into this QEMU tree; it does not yet prove that the Stock flow now mounts the
-card.
+into this QEMU tree.
 
 ## Validation
 
-- Added a qtest case for inserted-card detect, writable-card status, and
-  configuration-register readback.
-- The behavioral qtest and full X4 Classic boot run require a QEMU binary
-  rebuilt from this source. They are pending in this checkpoint.
+- `QEMU_XTENSA=/tmp/eink-qemu-ci-xtensa/qemu/bin/qemu-system-xtensa LD_LIBRARY_PATH=local-libs/usr/lib/x86_64-linux-gnu python3 -m unittest eink-qemu.tests.test_x4classic_boot -v` — 9 tests passed on QEMU built from commit `1c763be`, including inserted-card detect, configuration-register readback, GPIO mapping, and shake-control absence.
+- `node --test eink-qemu/wasm/web/flash-image.test.mjs` — 14 passed.
+- `python3 -m unittest eink-qemu.tests.test_mkflash` — 18 passed; 2 optional reference-image tests skipped.
+- The same full Stock X4 Classic flash image and SD image were booted in the rebuilt QEMU. The Folder flow still displayed `No SD Card`.
+- At the sample point, GPIO1 was configured high and GPIO6 was configured low (the board's active-low SD power enable); `CDETECT` read `0` and `WRTPRT` read `0`. After the Folder interaction, sampled SDMMC command/status registers were idle. This confirms the card-present status and power outputs are visible, but does not yet explain why the Stock UI rejects the card or prove a mount.
 
 ## Follow-up
 
-- Rebuild QEMU and run the SDMMC qtest plus the X4 Classic board tests.
-- Repeat the Stock Folder interaction with the same SD image and check for
-  first DWC command submission and a mounted-card message.
-- If firmware still reports no card, trace its GPIO and SDMMC register reads
-  before changing command/response behavior.
+- Trace the Stock firmware's GPIO reads and SD host/slot initialization against
+  the reference emulator before changing command/response behavior or adding
+  power gating.
+- Use the exact same flash and SD images for the next comparison, and record
+  whether SDMMC register writes/commands occur during the Folder interaction.
+- Preserve the standard firmware path as the compatibility target. Keep the
+  shake controls absent until directly requested.
