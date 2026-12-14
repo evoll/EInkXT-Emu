@@ -518,6 +518,11 @@ fn key(app: State<'_, App>, key: String, down: bool) {
 }
 
 #[tauri::command]
+fn shake(app: State<'_, App>, direction: String, down: bool) {
+    app.session.shake(direction, down);
+}
+
+#[tauri::command]
 fn touch(app: State<'_, App>, x: f64, y: f64, down: bool) {
     app.session.touch(x, y, down);
 }
@@ -1145,6 +1150,7 @@ pub fn run() {
             stop,
             reset,
             key,
+            shake,
             touch,
             card_pick_open,
             card_recent,
