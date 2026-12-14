@@ -257,6 +257,7 @@ impl Run {
 
 enum Input {
     Key(String, bool),
+    Shake(String, bool),
     Touch(f64, f64, bool),
 }
 
@@ -1062,6 +1063,16 @@ impl Session {
                             home = down;
                             qmp.execute("qom-set", Some(json!({"path": "/machine/gt911", "property": "home", "value": down}))).await
                         }
+                        Input::Shake(direction, down) => {
+                            if !matches!(machine.as_str(), "x4pro" | "x4classic") ||
+                                !matches!(direction.as_str(), "left" | "right") {
+                                continue;
+                            }
+                            let value = if down { direction.as_str() } else { "none" };
+                            qmp.execute("qom-set", Some(json!({
+                                "path": "/machine/qmi8658", "property": "shake", "value": value
+                            }))).await
+                        }
                         Input::Key(key, down) => {
                             let Some(qcode) = qcode(&key) else { continue };
                             qmp.execute("input-send-event", Some(json!({"events": [
@@ -1204,6 +1215,14 @@ impl Session {
     pub fn key(&self, key: String, down: bool) {
         if let Some(run) = self.current() {
             let _ = run.input.send(Input::Key(key, down));
+        }
+    }
+    pub fn shake(&self, direction: String, down: bool) {
+        if !matches!(direction.as_str(), "left" | "right") { return; }
+        if let Some(run) = self.current() {
+            if matches!(run.machine.as_str(), "x4pro" | "x4classic") {
+                let _ = run.input.send(Input::Shake(direction, down));
+            }
         }
     }
 
