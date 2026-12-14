@@ -17,7 +17,21 @@ Date: 2026-12-14
 - This verifies the QEMU model and input mapping; no new physical-device test
   was performed for this checkpoint.
 
+## Stock/CrossPoint SDMMC check
+
+- CrossPoint 2.0.0 on the same X4 Classic model and SD image issued CMD52,
+  CMD0, CMD8, CMD5, CMD55, CMD41, then continued through card identification
+  and CMD17 sector reads.
+- A freshly composed Stock image (SHA-256
+  `c616427d4b0d03aba0e5a181afada29d8de4bd257856457fabb943a9c84ea4a9`)
+  asserted in `__esp_system_init_fn_init_flash` at 659 ms, then logged a
+  Core Dump CRC mismatch and rebooted. Its trace contained no DWC SDMMC
+  commands, so it did not reach card initialization in this run.
+- The run also logged unsupported M25P80 commands `0x5a` and `0x7a`; this is
+  recorded as a correlation only, not as the proven cause of the assertion.
+
 ## Follow-up
 
-- Continue the paired Stock/CrossPoint SDMMC trace investigation after the
-  Stock firmware reaches its initialized UI and accesses the SD-backed folder.
+- Investigate the Stock first-boot flash assertion separately from SDMMC.
+- Resume paired SDMMC trace comparison once Stock reaches the SD-backed UI;
+  do not change DWC SDMMC response behavior without a first divergent command.
