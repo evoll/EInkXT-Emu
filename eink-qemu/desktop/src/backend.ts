@@ -95,6 +95,7 @@ export interface Backend {
   stop(): Promise<void>;
   reset(): Promise<void>;
   key(name: string, down: boolean): Promise<void>;
+  shake(direction: 'left' | 'right', down: boolean): Promise<void>;
   touch(x: number, y: number, down: boolean): Promise<void>;
   saveScreenshot(png: Uint8Array, name: string): Promise<string | null>;
 
