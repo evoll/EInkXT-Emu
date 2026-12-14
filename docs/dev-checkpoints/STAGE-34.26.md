@@ -91,3 +91,11 @@ Chromium Headless 156, packaged build 241, isolated browser context:
 - Reload and verify running.txt contains Running save.
 
 All assertions passed. Earlier picker attempts timed out because the harness set the hidden input after the headless chooser had cancelled. Using Playwright expect_file_chooser resolved this. The earlier hypothesis about the .run extension was not established. These checks cover full application import and SD persistence. They do not measure timing accuracy.
+
+## Browser run with Turbo disabled
+
+Repeated the full application picker/running-card/Stop/reload assertions with turbo=0. Status reported X4 Classic / Accurate timing / Ready. All persistence assertions passed on packaged build 241.
+
+A subsequent power-button replay remained on First Use in all three screenshots. This does not validate sleep or wake and requires a replay starting from confirmed Home with guest-state observation. No power-model change was made from this inconclusive run.
+
+CI 249 for 1ff2869 passed WASM, Windows Xtensa/RISC-V, Linux x86_64 and AArch64 builds at inspection. macOS jobs were queued.
