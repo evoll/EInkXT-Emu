@@ -364,3 +364,11 @@ a.icon-button:hover { background: var(--surface-2); color: var(--text); }
   #sd-table td.ops { position: static; display: table-cell; padding: 0 2px; white-space: nowrap; opacity: 1; pointer-events: auto; background: none; text-align: right; }
   #sd-table td.ops button { width: 40px; height: 40px; }
 }
+
+/* QMI8658 left/right impulse controls on X4 Pro and X4 Classic. */
+#keys .shake-controls { display: flex; flex: 0 0 100%; justify-content: center; gap: 6px; }
+#keys .shake-controls button { min-width: 90px; }
+@media (max-width: 720px) {
+  #keys .shake-controls { grid-column: 1 / -1; }
+  #keys .shake-controls button { min-width: 0; flex: 1; }
+}
