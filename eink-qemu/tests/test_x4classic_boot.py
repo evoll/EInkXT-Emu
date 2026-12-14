@@ -178,18 +178,17 @@ class X4ClassicPanelDefaults(unittest.TestCase):
         self.assertIn("('uc8179', 1), ('uc8279-68', 2), ('ssd1677', 3)", resources)
         self.assertIn('`nvs-${machine}-${panel}.bin`', firmware)
 
-    def test_shake_controls_are_temporarily_removed_from_frontends(self):
-        paths = [
-            ROOT / 'eink-qemu/desktop/index.html',
-            ROOT / 'eink-qemu/desktop/src/app.ts',
-            ROOT / 'eink-qemu/desktop/src/backend.ts',
-            ROOT / 'eink-qemu/desktop/src/backend-browser.ts',
-            ROOT / 'eink-qemu/wasm/web/runtime.js',
-            ROOT / 'eink-qemu/wasm/web/style.css',
-        ]
-        for path in paths:
-            with self.subTest(path=path.name):
-                text = path.read_text()
-                self.assertNotIn('shake-controls', text)
-                self.assertNotIn('api.shake', text)
-                self.assertNotIn("data.type === 'shake'", text)
+    def test_qmi8658_shake_controls_are_restored_in_frontends(self):
+        app = (ROOT / 'eink-qemu/desktop/src/app.ts').read_text()
+        self.assertIn('shake-controls', app)
+        self.assertIn("['left', 'Shake ←'], ['right', 'Shake →']", app)
+        self.assertIn('api.shake(direction, isDown)', app)
+        interface = (ROOT / 'eink-qemu/desktop/src/backend.ts').read_text()
+        self.assertIn('shake(direction:', interface)
+        browser = (ROOT / 'eink-qemu/desktop/src/backend-browser.ts').read_text()
+        self.assertIn("post({ type: 'shake', direction, down })", browser)
+        runtime = (ROOT / 'eink-qemu/wasm/web/runtime.js').read_text()
+        self.assertIn("data.type === 'shake'", runtime)
+        self.assertIn('/machine/qmi8658 shake', runtime)
+        desktop = (ROOT / 'eink-qemu/desktop/src/backend-tauri.ts').read_text()
+        self.assertIn("call<void>('shake', { direction, down })", desktop)
