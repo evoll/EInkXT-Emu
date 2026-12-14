@@ -190,6 +190,7 @@ export const tauri: Backend = coordinateBridgeLaunch({
   stop: () => call<void>('stop'),
   reset: () => call<void>('reset'),
   key: (key, down) => call<void>('key', { key, down }),
+  shake: (direction, down) => call<void>('shake', { direction, down }),
   touch: (x, y, down) => call<void>('touch', { x, y, down }),
   saveScreenshot: (png, name) => call<string | null>('screenshot_save', png, { headers: { 'x-name': name } }),
 
