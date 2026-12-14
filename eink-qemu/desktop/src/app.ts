@@ -358,6 +358,7 @@ async function screenshot() {
 // Each held device key has owners (keyboard codes, pointer ids); it is
 // released when the last owner lets go.
 const held = new Map<string, Set<string>>();
+const shakeHeld = new Map<'left' | 'right', Set<string>>();
 // Whether the keyboard (Tab) moved focus last, rather than a click: a control
 // reached that way keeps Enter, while one just clicked leaves keys to the device.
 let keyboardFocus = false;
@@ -374,11 +375,25 @@ function press(name: string, owner: string, down: boolean) {
   if (isDown !== wasDown) void api.key(name, isDown);
   for (const element of $('keys').querySelectorAll<HTMLElement>(`button[data-key="${name}"]`)) element.classList.toggle('held', isDown);
 }
+function pressShake(direction: 'left' | 'right', owner: string, down: boolean) {
+  if (down && session.state !== 'running') return;
+  const owners = shakeHeld.get(direction) ?? new Set<string>();
+  const wasDown = owners.size > 0;
+  if (down) owners.add(owner); else owners.delete(owner);
+  if (owners.size) shakeHeld.set(direction, owners); else shakeHeld.delete(direction);
+  const isDown = owners.size > 0;
+  if (isDown !== wasDown) void api.shake(direction, isDown);
+  for (const element of $('keys').querySelectorAll<HTMLElement>('button[data-shake="' + direction + '"]')) element.classList.toggle('held', isDown);
+}
 function releaseAll() {
   releaseTouch?.();
   for (const [name] of held) {
     held.delete(name);
     if (session.state === 'running') void api.key(name, false);
+  }
+  for (const [direction] of shakeHeld) {
+    shakeHeld.delete(direction);
+    if (session.state === 'running') void api.shake(direction, false);
   }
   for (const element of $('keys').querySelectorAll('.held')) element.classList.remove('held');
 }
@@ -414,6 +429,34 @@ function buttons(machine: Machine) {
       }
     });
     keys.append(element);
+  }
+  if (machine === 'x4classic' || machine === 'x4pro') {
+    const controls = document.createElement('div');
+    controls.className = 'shake-controls';
+    controls.setAttribute('aria-label', 'Motion controls');
+    for (const [direction, label] of [['left', 'Shake ←'], ['right', 'Shake →']] as const) {
+      const element = document.createElement('button');
+      element.type = 'button';
+      element.textContent = label;
+      element.dataset.shake = direction;
+      element.setAttribute('aria-label', label);
+      element.addEventListener('pointerdown', (event) => {
+        event.preventDefault();
+        element.setPointerCapture(event.pointerId);
+        pressShake(direction, 'pointer:' + event.pointerId, true);
+      });
+      for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
+        element.addEventListener(type, (event) => pressShake(direction, 'pointer:' + event.pointerId, false));
+      }
+      element.addEventListener('click', (event) => {
+        if (event.detail === 0) {
+          pressShake(direction, 'click', true);
+          setTimeout(() => pressShake(direction, 'click', false), 150);
+        }
+      });
+      controls.append(element);
+    }
+    keys.append(controls);
   }
 
 }
