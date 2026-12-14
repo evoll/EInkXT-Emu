@@ -528,6 +528,12 @@ static void dwc_sdmmc_write(void *opaque, hwaddr offset,
 {
     DWCSDMMCState *s = DWC_SDMMC(opaque);
 
+    if (s->trace) {
+        qemu_log_mask(LOG_GUEST_ERROR,
+                      "DWC_SDMMC: write reg=0x%03x value=0x%08x\n",
+                      (uint32_t)offset, (uint32_t)value);
+    }
+
     switch (offset) {
         case A_SDMMC_CTRL:
             s->ctrl = value;
