@@ -33,8 +33,7 @@ Date: 2026-12-14
 
 ## Validation
 
-- `QEMU_XTENSA=... LD_LIBRARY_PATH=... python3 -m unittest eink-qemu.tests.test_x4classic_boot`
-  — 8 tests passed.
+- `QEMU_XTENSA=test-build/qemu/bin/qemu-system-xtensa LD_LIBRARY_PATH=local-libs/usr/lib/x86_64-linux-gnu python3 -m unittest eink-qemu.tests.test_x4classic_boot` — 8 tests passed.
 - The paired boot experiment was repeated from fresh copies of each image:
   unseeded asserted; seeded did not.
 - The X4 Classic Up/Down GPIO mapping remains Up=GPIO0, Down=GPIO7.
