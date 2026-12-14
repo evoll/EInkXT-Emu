@@ -560,10 +560,6 @@ static void dwc_sdmmc_write(void *opaque, hwaddr offset,
         case A_SDMMC_UHS_REG:
             s->uhs = value;
             break;
-        case A_SDMMC_BMOD:
-            /* The IDMAC software-reset bit is self-clearing. */
-            s->bmod = FIELD_DP32(value, SDMMC_BMOD, SWR, 0);
-            break;
         case A_SDMMC_CARDTHRCTL:
             s->cardthrctl = value;
             break;
@@ -658,6 +654,8 @@ static void dwc_sdmmc_write(void *opaque, hwaddr offset,
             s->blksiz = value;
             break;
         case A_SDMMC_BMOD:
+            /* The IDMAC software-reset bit is self-clearing. */
+            s->bmod = FIELD_DP32(value, SDMMC_BMOD, SWR, 0);
             if (value & 1) {
                 timer_del(&s->transfer_timer);
                 s->pending = s->data_phase = s->waiting_dma = false;
