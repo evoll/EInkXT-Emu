@@ -82,6 +82,8 @@ static uint64_t gpio_int_pins(ESP32S3GPIOState *s)
 /* Latch edges/levels into STATUS and drive the interrupt line. */
 static void gpio_update(ESP32S3GPIOState *s)
 {
+    uint64_t old_in = s->last_in;
+    uint64_t old_out = s->last_out;
     uint64_t in = gpio_in(s);
     uint64_t rise = in & ~s->last_in, fall = ~in & s->last_in;
 
@@ -100,6 +102,14 @@ static void gpio_update(ESP32S3GPIOState *s)
     /* A pin that isn't an output floats high (pull-up), so devices see it released. */
     uint64_t out = (s->out_reg & s->enable) | ~s->enable;
     uint64_t changed = (out ^ s->last_out) & PIN_MASK;
+    uint64_t trace_changed = ((old_in ^ in) | (old_out ^ out)) & s->trace_mask;
+    if (trace_changed) {
+        qemu_log_mask(LOG_GUEST_ERROR,
+                      "ESP32S3_GPIO: traced=0x%013" PRIx64
+                      " changed=0x%013" PRIx64
+                      " in=0x%013" PRIx64 " out=0x%013" PRIx64 "\n",
+                      s->trace_mask, trace_changed, in, out);
+    }
     s->last_out = out;
     for (int i = 0; changed; i++, changed >>= 1) {
         if (changed & 1) {
@@ -243,6 +253,7 @@ static void esp32s3_gpio_init(Object *obj)
 
 static const Property esp32s3_gpio_properties[] = {
     DEFINE_PROP_UINT32("strap_mode", ESP32S3GPIOState, strap_mode, ESP32S3_STRAP_MODE_FLASH_BOOT),
+    DEFINE_PROP_UINT64("trace-mask", ESP32S3GPIOState, trace_mask, 0),
 };
 
 static void esp32s3_gpio_class_init(ObjectClass *klass, const void *data)
