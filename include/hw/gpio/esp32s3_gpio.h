@@ -30,6 +30,7 @@ typedef struct ESP32S3State {
     uint32_t last_pad;      /* last level sent on rtc-pad */
     uint32_t strap_mode;
     uint64_t trace_mask;    /* pins whose level transitions are logged */
+    uint32_t trace_reads;   /* capped input-register read trace count */
     uint64_t out_reg;
     uint64_t enable;
     uint64_t status;

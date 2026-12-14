@@ -158,7 +158,16 @@ static uint64_t gpio_read(void *opaque, hwaddr addr, unsigned int size)
     case R_ENABLE:         return LO32(s->enable);
     case R_ENABLE1:        return HI32(s->enable);
     case R_STRAP:          return s->strap_mode;
-    case R_IN:             return LO32(gpio_in(s));
+    case R_IN: {
+        uint32_t in = LO32(gpio_in(s));
+        if (s->trace_mask && s->trace_reads < 4096) {
+            qemu_log_mask(LOG_GUEST_ERROR,
+                          "ESP32S3_GPIO: read IN value=0x%08x traced=0x%013" PRIx64 "\n",
+                          in, s->trace_mask);
+            s->trace_reads++;
+        }
+        return in;
+    }
     case R_IN1:            return HI32(gpio_in(s));
     case R_STATUS:         return LO32(s->status);
     case R_STATUS1:        return HI32(s->status);
@@ -219,6 +228,7 @@ static void esp32s3_gpio_reset_hold(Object *obj, ResetType type)
 {
     ESP32S3GPIOState *s = ESP32S3_GPIO(obj);
     s->out_reg = s->enable = s->status = 0;
+    s->trace_reads = 0;
     memset(s->pin, 0, sizeof(s->pin));
     s->last_in = gpio_in(s);
 }
