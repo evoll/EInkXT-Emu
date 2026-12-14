@@ -29,7 +29,11 @@ Date: 2026-12-14
   in this emulator run. It does not establish Stock SD-card detection: the
   subsequent Folder interaction displayed `No Micro SD Card` and still issued
   no DWC SDMMC commands. The controller therefore has not yet reached the
-  command/response path in this test.
+  command/response path in this test. QMP shows the same SD image attached as
+  `child[0]` on `/machine/soc/sdmmc/sd-bus`; a fresh CrossPoint control with
+  that attachment submitted 72 DWC commands, beginning with CMD52/CMD0/CMD8.
+  The Stock divergence is before its first command submission, not an absent
+  QEMU SD-card device or a demonstrated response mismatch.
 
 ## Validation
 
