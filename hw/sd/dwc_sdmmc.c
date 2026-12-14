@@ -687,8 +687,20 @@ static uint64_t dwc_sdmmc_read(void *opaque, hwaddr offset,
             return s->ctype;
         case A_SDMMC_CDETECT:
             /* Card detect is active low: zero means that the slot is occupied. */
+            if (s->trace) {
+                qemu_log_mask(LOG_GUEST_ERROR,
+                              "DWC_SDMMC: read CDETECT inserted=%d value=0x%x\n",
+                              sdbus_get_inserted(&s->sdbus),
+                              sdbus_get_inserted(&s->sdbus) ? 0 : R_SDMMC_CDETECT_CARDS_MASK);
+            }
             return sdbus_get_inserted(&s->sdbus) ? 0 : R_SDMMC_CDETECT_CARDS_MASK;
         case A_SDMMC_WRTPRT:
+            if (s->trace) {
+                qemu_log_mask(LOG_GUEST_ERROR,
+                              "DWC_SDMMC: read WRTPRT readonly=%d value=0x%x\n",
+                              sdbus_get_readonly(&s->sdbus),
+                              sdbus_get_readonly(&s->sdbus) ? R_SDMMC_WRTPRT_CARDS_MASK : 0);
+            }
             return sdbus_get_readonly(&s->sdbus) ? R_SDMMC_WRTPRT_CARDS_MASK : 0;
         case A_SDMMC_TMOUT:
             return s->tmout;
