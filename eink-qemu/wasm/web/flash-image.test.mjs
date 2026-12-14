@@ -119,6 +119,15 @@ test('app composition retains existing offsets and boot selection', () => {
     const classic = FlashImage.composeApp(bytes, {machine: 'x4classic', boot: app(), partitions: table(false, true)});
     assert.deepEqual(classic.subarray(0x10000, 0x10000 + bytes.length), bytes);
     assert.equal(FlashImage.appLayout('x4classic').appSize, 0x7e0000);
+    assert.ok(classic.subarray(0xe000, 0x10000).every(byte => byte === 255),
+        'generic X4 Classic apps keep the OTA partition erased');
+    const stockClassic = FlashImage.composeApp(bytes, {
+        machine: 'x4classic', boot: app(), partitions: table(false, true), selectOta: true,
+    });
+    const stockOta = new DataView(stockClassic.buffer);
+    assert.equal(stockOta.getUint32(0xe000, true), 1);
+    assert.equal(stockOta.getUint32(0xe018, true), 2);
+    assert.equal(stockOta.getUint32(0xe01c, true), 0x4743989a);
     const nvs = new Uint8Array(0x5000).fill(0x37);
     const x3 = FlashImage.composeApp(app(5), {machine: 'x3', boot: app(5), partitions: table(), nvs});
     assert.deepEqual(x3.subarray(0x9000, 0xe000), nvs);
