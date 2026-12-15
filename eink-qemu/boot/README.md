@@ -73,8 +73,13 @@ For a CrossPoint X3 app (one that carries its `cphw` and `dev_det` strings,
 per `eink-qemu/profiles/crosspoint.json`), `mknvs.py` seeds `cphw/dev_det=2`
 into the NVS partition: this represents an X3 whose hardware type is already
 cached and avoids CrossPoint 1.6.5's first-boot Wire lock deadlock. Every other
-app, and every S3 app, keeps NVS erased; the official S3 app reaches hardware
-and panel initialization without a seed.
+app keeps that CrossPoint entry absent. For newly composed X4 Pro and X4
+Classic apps, `mkflash.py` also seeds `hw_calib/screenType` for the selected
+panel (UC8279 revision `0x68` by default); use `--panel` to choose another
+supported controller. Desktop and browser app composition use the same
+mapping. Full and merged images pass through with their NVS bytes unchanged.
+When NVS is erased, the official S3 app still reaches hardware and panel
+initialization without a seed.
 
 Build directories supply their own bootloader and table. The app goes to
 ESP-IDF's boot-default slot (the factory partition, else the lowest OTA slot);

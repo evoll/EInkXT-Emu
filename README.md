@@ -130,12 +130,16 @@ python3 eink-qemu/mkflash.py crosspoint-1.6.5-x3-x4.bin flash.bin
 eink-qemu/run.sh flash.bin sd.img        # SDL window, firmware log on stdout
 ```
 
-X4 Pro defaults to the measured UC8279 revision `0x68` panel in native, Node,
-and browser runs. For a reader with the older panel, use
-`X4PANEL=uc8179 eink-qemu/run.sh flash.bin sd.img`; the same variable works
-with `drive.py` and the Node launcher. In the browser and the desktop app, the
-firmware card's **Display panel** choice is remembered; turn off Turbo to use
-measured panel delays.
+X4 Pro and X4 Classic default to the UC8279 revision `0x68` panel. When
+composing an app image for either board, `mkflash.py` seeds the matching
+`hw_calib/screenType` value; select another panel with `--panel uc8179` or
+`--panel ssd1677`. Use the same selection when starting the emulator, for
+example `python3 eink-qemu/mkflash.py --machine x4classic --panel ssd1677 x4c-stock-en.bin flash.bin`
+followed by `X4MACHINE=x4classic X4PANEL=ssd1677 eink-qemu/run.sh flash.bin sd.img`.
+The browser and desktop app remember their **Display panel** choice and seed
+it when composing new app images. Existing merged images and full flash dumps
+retain their original NVS and are not rewritten. Turn off Turbo to use measured
+panel delays.
 See the [calibration report](eink-qemu/x4cal/README.md)
 for measured CPU, SDMMC, SPI, panel and sleep timing, and the remaining cache
 and optical limits. X4 Pro launchers use `icount shift=0` with these defaults.

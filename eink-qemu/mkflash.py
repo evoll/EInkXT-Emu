@@ -31,6 +31,7 @@ HERE = Path(__file__).resolve().parent
 BOOT_DIR = HERE / "boot"
 CROSSPOINT = json.loads((HERE / "profiles" / "crosspoint.json").read_text())
 CHIPS = {5: ("x3", "esp32c3"), 9: ("x4pro", "esp32s3")}
+PANEL_SCREEN_TYPES = {"uc8179": 1, "uc8279-68": 2, "ssd1677": 3}
 ENTRY = struct.Struct("<2sBBII16sI")
 FLAGS = {"encrypted": 1, "readonly": 2}
 
@@ -222,7 +223,7 @@ def is_x4classic_stock(app):
     return b"esp_vfs_littlefs_register\0" in app
 
 
-def compose(app, boot, table, machine=None):
+def compose(app, boot, table, machine=None, panel="uc8279-68"):
     chip = detect_chip(app, machine)
     if detect_chip(boot) != chip:
         raise ValueError("bootloader and app chips differ")
@@ -257,6 +258,13 @@ def compose(app, boot, table, machine=None):
     nvs = next((p for p in entries if p[0] == 1 and p[1] == 2), None)
     if board in seed["machines"] and is_crosspoint(app) and nvs:
         flash[nvs[2]:nvs[2] + nvs[3]] = mknvs.image(nvs[3], seed["namespace"], seed["u8"])
+    elif board in ("x4pro", "x4classic") and nvs:
+        # Match Desktop/Web: the selected panel is authoritative for firmware
+        # that reads hw_calib/screenType before probing the SPI bus.
+        if panel not in PANEL_SCREEN_TYPES:
+            raise ValueError(f"unsupported panel {panel!r}; choose {', '.join(PANEL_SCREEN_TYPES)}")
+        flash[nvs[2]:nvs[2] + nvs[3]] = mknvs.image(
+            nvs[3], "hw_calib", {"screenType": PANEL_SCREEN_TYPES[panel]})
     return bytes(flash)
 
 
@@ -278,12 +286,12 @@ def build_files(directory):
     return app.read_bytes(), boot.read_bytes(), table.read_bytes()
 
 
-def make_flash(source, machine=None, partitions=None):
+def make_flash(source, machine=None, partitions=None, panel="uc8279-68"):
     source = Path(source)
     table = read_partition_file(partitions) if partitions else None
     if source.is_dir():
         app, boot, own = build_files(source)
-        return compose(app, boot, table or own, machine=machine)
+        return compose(app, boot, table or own, machine=machine, panel=panel)
     data = source.read_bytes()
     whole = len(data) == FLASH_SIZE or data[TABLE_OFFSET:TABLE_OFFSET + 2] == b'\xaa\x50'
     if whole and table:
@@ -313,7 +321,7 @@ def make_flash(source, machine=None, partitions=None):
     boot = (BOOT_DIR / f"bootloader-{CHIPS[chip][1]}.bin").read_bytes()
     if table is None:
         table = partition_table(BOOT_DIR / ("partitions-picco.csv" if machine == "picco" else "partitions-x4classic.csv" if machine == "x4classic" else "partitions-x4pro.csv" if machine == "x4pro" else "partitions.csv"))
-    return compose(data, boot, table, machine)
+    return compose(data, boot, table, machine, panel)
 
 
 def main():
@@ -322,12 +330,14 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--machine", choices=("x3", "x4", "x4pro", "x4classic", "picco"),
                         help="select the board's app layout and check the detected chip")
+    parser.add_argument("--panel", choices=tuple(PANEL_SCREEN_TYPES), default="uc8279-68",
+                        help="seed the X4 Pro/Classic panel selector when composing an app (default: uc8279-68)")
     parser.add_argument("--partitions", type=Path, metavar="CSV|BIN",
                         help="partition table for an app or build directory (default: "
                              "Arduino-ESP32's 16 MB table; the Picco's stock layout for picco)")
     args = parser.parse_args()
     try:
-        image = make_flash(args.source, args.machine, args.partitions)
+        image = make_flash(args.source, args.machine, args.partitions, args.panel)
         args.output.write_bytes(image)
     except (OSError, ValueError) as exc:
         parser.exit(1, f"mkflash: {exc}\n")

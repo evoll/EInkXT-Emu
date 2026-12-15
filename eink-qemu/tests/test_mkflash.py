@@ -107,8 +107,11 @@ class MkflashTest(unittest.TestCase):
             self.assertEqual(flash[:len(boot)], boot)
             self.assertEqual(flash[len(boot):0x8000], b'\xff' * (0x8000 - len(boot)))
             self.assertEqual(flash[0x8000:0x8C00], self.table)
-            # Not CrossPoint: NVS stays erased on both chips.
-            self.assertEqual(flash[0x9000:0xE000], b'\xff' * 0x5000)
+            # X4 Pro's default panel is seeded for firmware that skips its
+            # SPI probe when hw_calib/screenType is already present.
+            expected_nvs = (mknvs.image(0x5000, 'hw_calib', {'screenType': 2})
+                            if chip == 9 else b'\xff' * 0x5000)
+            self.assertEqual(flash[0x9000:0xE000], expected_nvs)
             self.assertEqual(flash[0xE000:0x10000], b'\xff' * 0x2000)
             self.assertEqual(flash[0x10000:0x10000 + len(app)], app)
             self.assertEqual(flash[0x10000 + len(app):], b'\xff' * (mkflash.FLASH_SIZE - 0x10000 - len(app)))
