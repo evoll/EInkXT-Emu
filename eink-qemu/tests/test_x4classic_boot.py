@@ -195,6 +195,7 @@ class X4ClassicPanelDefaults(unittest.TestCase):
         self.assertIn("('uc8179', 1), ('uc8279-68', 2), ('ssd1677', 3)", resources)
         self.assertIn('`nvs-${machine}-${panel}.bin`', firmware)
 
+
     def test_only_stock_x4classic_seeds_a_valid_initial_ota_selection(self):
         firmware = (ROOT / 'eink-qemu/desktop/src/firmware.ts').read_text()
         self.assertIn("const x4ClassicStockOtaSeed = x4ClassicStockLittlefs;", firmware)
@@ -216,3 +217,12 @@ class X4ClassicPanelDefaults(unittest.TestCase):
                 self.assertNotIn('shake-controls', text)
                 self.assertNotIn('api.shake', text)
                 self.assertNotIn("data.type === 'shake'", text)
+
+
+class BrowserStorageNotice(unittest.TestCase):
+    def test_browser_sd_notice_explains_storage_fallback(self):
+        html = (ROOT / 'eink-qemu/desktop/index.html').read_text()
+        start = html.index('<p class="fine" data-only="browser">')
+        notice = html[start:html.index('</p>', start)]
+        self.assertIn('when browser storage is available', notice)
+        self.assertIn('download a copy to keep your changes', notice)

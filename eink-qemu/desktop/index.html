@@ -254,7 +254,8 @@
                 firmware card. Drop the file here or choose it; loading it starts the emulator.</p>
               <button class="button" type="button" data-for="flash"><svg class="icon"><use href="#i-chip"/></svg>Choose firmware…</button>
               <p class="fine" data-only="tauri">The SD card is an image file on disk. A blank 16 GiB FAT32 card is created on first run; it takes a few MiB until files are written.</p>
-              <p class="fine" data-only="browser">Your SD card is saved in this browser. On your first visit a blank 64 MiB FAT32 card is used.</p>
+              <p class="fine" data-only="browser">Your SD card is saved in this browser when browser storage is available. The first visit uses a blank
+                64 MiB FAT32 card. If saving fails, download a copy to keep your changes.</p>
             </div>
           </div>
         </div>
