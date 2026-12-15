@@ -14,8 +14,8 @@ Base commit: `2e54a93067d6fc4b111a3d468702e390f14a0fb7`
   registration string are both detected. A custom table without the required
   partition is rejected.
 - Updated the CLI regression case, usage documentation and composer docstring.
-- The regression case also checks that a custom stock table missing the
-  required LittleFS partition fails with a clear error.
+- The regression case also checks the SPIFFS-subtype table variant and that a
+  custom stock table missing the required filesystem partition fails clearly.
 - Added `test_mkflash` to the Linux Xtensa CI test step; the Python composer
   tests were not previously part of the workflow.
 

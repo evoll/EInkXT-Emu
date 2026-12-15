@@ -257,9 +257,9 @@ def compose(app, boot, table, machine=None, panel="uc8279-68"):
         # Match Desktop/Web: the Stock X4 Classic app mounts this factory
         # filesystem by label, but the release app itself does not contain it.
         littlefs = next((p for p in entries
-                         if p[0] == 1 and p[1] == 0x83 and p[2] == 0xFD0000), None)
+                         if p[0] == 1 and p[1] in (0x82, 0x83) and p[2] == 0xFD0000), None)
         if littlefs is None:
-            raise ValueError("Stock X4 Classic requires a LittleFS partition at 0xfd0000")
+            raise ValueError("Stock X4 Classic requires a filesystem partition at 0xfd0000")
         littlefs_image = (BOOT_DIR / "x4classic-stock-littlefs.bin").read_bytes()
         if len(littlefs_image) != littlefs[3]:
             raise ValueError("Stock X4 Classic LittleFS seed size does not match its partition")
