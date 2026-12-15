@@ -5,9 +5,9 @@ A release app gets the bundled bootloader and a partition table: Arduino-ESP32's
 16 MB default (boot/partitions.csv), the Picco's stock layout with --machine
 picco, or the firmware's own with --partitions (CSV or binary, read and checked
 as ESP-IDF's gen_esp32part.py does). The app goes to ESP-IDF's boot-default
-slot: the factory partition, else the lowest OTA slot. The only
-firmware-specific step is CrossPoint's (profiles/crosspoint.json): its X3 build
-expects a cached device type in NVS, written only into CrossPoint images.
+slot: the factory partition, else the lowest OTA slot. Firmware-specific
+seeds are narrowly gated: CrossPoint's X3 device type, the X4 Pro/Classic
+panel selector, and the Stock X4 Classic OTA record and factory LittleFS image.
 
 Only Python's standard library is needed. App bytes are never modified.
 """
@@ -253,6 +253,17 @@ def compose(app, boot, table, machine=None, panel="uc8279-68"):
         sequence = subtype - 0x10 + 1 if subtype >= 0x10 else 1
         struct.pack_into("<I", flash, ota[2], sequence)
         struct.pack_into("<II", flash, ota[2] + 24, 2, zlib.crc32(struct.pack("<I", sequence), 0xFFFFFFFF))
+    if stock_x4classic:
+        # Match Desktop/Web: the Stock X4 Classic app mounts this factory
+        # filesystem by label, but the release app itself does not contain it.
+        littlefs = next((p for p in entries
+                         if p[0] == 1 and p[1] == 0x83 and p[2] == 0xFD0000), None)
+        if littlefs is None:
+            raise ValueError("Stock X4 Classic requires a LittleFS partition at 0xfd0000")
+        littlefs_image = (BOOT_DIR / "x4classic-stock-littlefs.bin").read_bytes()
+        if len(littlefs_image) != littlefs[3]:
+            raise ValueError("Stock X4 Classic LittleFS seed size does not match its partition")
+        flash[littlefs[2]:littlefs[2] + littlefs[3]] = littlefs_image
     seed = CROSSPOINT["nvs_seed"]
     board = machine or CHIPS[chip][0]
     nvs = next((p for p in entries if p[0] == 1 and p[1] == 2), None)

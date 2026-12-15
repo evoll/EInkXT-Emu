@@ -120,6 +120,8 @@ class MkflashTest(unittest.TestCase):
         app = self.app(9) + b'esp_vfs_littlefs_register\0'
         flash = mkflash.make_flash(self.write('stock-x4classic.bin', app), 'x4classic')
         self.assertEqual(flash[0x10000:0x10000 + len(app)], app)
+        littlefs = (mkflash.BOOT_DIR / 'x4classic-stock-littlefs.bin').read_bytes()
+        self.assertEqual(flash[0xFD0000:0xFE4000], littlefs)
         self.assertEqual(struct.unpack_from('<I', flash, 0xE000)[0], 1)
         self.assertEqual(flash[0xE004:0xE018], b'\xff' * 20)
         self.assertEqual(struct.unpack_from('<II', flash, 0xE018), (2, 0x4743989A))
@@ -131,6 +133,13 @@ class MkflashTest(unittest.TestCase):
             'nvs,data,nvs,0x9000,0x5000\nfactory,app,factory,0x10000,1M\n'))
         with self.assertRaisesRegex(ValueError, 'no OTA data partition'):
             mkflash.compose(app, self.app(9), no_ota, 'x4classic')
+
+        no_littlefs = mkflash.partition_table(text=(
+            'nvs,data,nvs,0x9000,0x5000\notadata,data,ota,0xe000,0x2000\n'
+            'factory,app,factory,0x10000,1M\n'))
+        boot = (mkflash.BOOT_DIR / 'bootloader-esp32s3.bin').read_bytes()
+        with self.assertRaisesRegex(ValueError, 'LittleFS partition'):
+            mkflash.compose(app, boot, no_littlefs, 'x4classic')
 
     def test_crosspoint_x3_gets_its_cached_detection_only(self):
         app = self.crosspoint_app()

@@ -136,6 +136,9 @@ composing an app image for either board, `mkflash.py` seeds the matching
 `--panel ssd1677`. Use the same selection when starting the emulator, for
 example `python3 eink-qemu/mkflash.py --machine x4classic --panel ssd1677 x4c-stock-en.bin flash.bin`
 followed by `X4MACHINE=x4classic X4PANEL=ssd1677 eink-qemu/run.sh flash.bin sd.img`.
+For the recognized Stock X4 Classic app, it also provisions the factory
+LittleFS image and initial OTA selection. Generic apps do not receive those
+Stock-specific seeds.
 The browser and desktop app remember their **Display panel** choice and seed
 it when composing new app images. Existing merged images and full flash dumps
 retain their original NVS and are not rewritten. Turn off Turbo to use measured

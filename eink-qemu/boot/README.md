@@ -68,7 +68,11 @@ the app bytes. OTA metadata stays erased for ordinary factory-app images. When
 `mkflash.py` is explicitly given `--machine x4classic` and detects the Stock
 X4 Classic LittleFS registration string, it writes the valid app0 selection
 record required by that stock image's first boot. Other X4 Classic apps keep
-erased OTA metadata.
+erased OTA metadata. The same Stock-only path copies
+`x4classic-stock-littlefs.bin` into the matching `0xFD0000` / `0x14000`
+LittleFS partition. A custom X4 Classic partition table without that exact
+partition is rejected rather than producing an image with a missing
+filesystem. Desktop and browser composition apply the same Stock-only seeds.
 For a CrossPoint X3 app (one that carries its `cphw` and `dev_det` strings,
 per `eink-qemu/profiles/crosspoint.json`), `mknvs.py` seeds `cphw/dev_det=2`
 into the NVS partition: this represents an X3 whose hardware type is already
