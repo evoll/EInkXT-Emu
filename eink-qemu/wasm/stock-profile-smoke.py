@@ -106,6 +106,10 @@ class StockSmoke:
         self.monitor(f"sendkey {key} 250")
         time.sleep(settle)
 
+    def tap(self, x, y, settle=4):
+        self.monitor(f"qom-set /machine/gt911 tap {x},{y}")
+        time.sleep(settle)
+
     @staticmethod
     def is_home(text):
         return (any(marker in text for marker in (
@@ -113,25 +117,39 @@ class StockSmoke:
             "bookshelf", "folder settings", "settings cloud")) or
             ("folder" in text and "settings" in text))
 
+    @staticmethod
+    def is_first_setup(text):
+        return "first use" in text or "scan to open" in text
+
     def first_boot_to_ready_screen(self):
         if self.machine == "x4pro":
-            # The stock Pro image boots to a one-time region choice. HMP
-            # keyboard input did not advance it in this run, so treat the
-            # fully rendered selector as startup readiness and do not claim
-            # that the Home screen was reached.
-            return self.wait_for("region", lambda s: "select region" in s and "global" in s)
+            self.wait_for("region", lambda s: "select region" in s and "global" in s)
+            self.tap(240, 340)  # Overseas / Global
+            self.tap(240, 766)  # Confirm region
+            self.wait_for("region-notice", lambda s: "region set successfully" in s)
+            self.tap(320, 510)  # Restart in the confirmation dialog
+            self.tap(240, 766)  # Confirm restart
+            self.wait_for("language", lambda s: "select language" in s and "english" in s)
+            self.tap(240, 766)  # English is selected by default
+            landing = self.wait_for("post-language", lambda s: self.is_first_setup(s) or self.is_home(s))
         else:
             self.wait_for("language", lambda s: "1/3" in s and "back select" in s)
             self.key("ret", 6)
-            landing = self.wait_for("post-language", lambda s: "first use" in s or self.is_home(s))
-        if "first use" in landing:
-            self.key("esc", 8)
+            landing = self.wait_for("post-language", lambda s: self.is_first_setup(s) or self.is_home(s))
+        if self.is_first_setup(landing):
+            if self.machine == "x4pro":
+                self.tap(240, 766, 8)  # Cancel the app-binding setup screen
+            else:
+                self.key("esc", 8)
             landing = self.wait_for("home", self.is_home)
         if not self.is_home(landing):
             self.key("ret", 8)
-            landing = self.wait_for("post-confirm", lambda s: "first use" in s or self.is_home(s))
-        if "first use" in landing:
-            self.key("esc", 8)
+            landing = self.wait_for("post-confirm", lambda s: self.is_first_setup(s) or self.is_home(s))
+        if self.is_first_setup(landing):
+            if self.machine == "x4pro":
+                self.tap(240, 766, 8)
+            else:
+                self.key("esc", 8)
             landing = self.wait_for("home", self.is_home)
         return landing
 

@@ -51,12 +51,13 @@ and copies the supplied flash/card images into temporary storage. Turbo is for
 functional smoke runs only; use accurate timing for measurements.
 
 `stock-profile-smoke.py` checks the unmodified factory app for X3, X4,
-X4 Classic, and X4 Pro. X3, X4, and X4 Classic proceed through first-run to
-Home; X4 Pro renders its one-time Region selector, where this stock app does
-not respond to HMP keyboard input. Add `--reader-test` for the X4 Classic SD
-listing and TXT viewer check. Firmware and SD images are local test inputs and
-are never packaged or committed. Picco is not an XTEINK model; use its matching
-CrossPoint build for the all-profile baseline check above.
+X4 Classic, and X4 Pro. Each profile proceeds through first-run to Home. X4 Pro
+uses the emulated GT911 taps to select Global, restart, keep the default
+English language, and dismiss the app-binding screen; HMP keyboard input alone
+does not advance the region selector. Add `--reader-test` for the X4 Classic
+SD listing and TXT viewer check. Firmware and SD images are local test inputs
+and are never packaged or committed. Picco is not an XTEINK model; use its
+matching CrossPoint build for the all-profile baseline check above.
 `package-web.sh` packages existing binaries without rebuilding, copies the
 C3/S3 bootloaders and licenses, and generates the partition tables and
 CrossPoint's NVS entry with the Python helpers in `eink-qemu/`.

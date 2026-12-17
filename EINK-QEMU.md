@@ -1,5 +1,5 @@
-Warning: truncated output (original token count: 17638)
-Total output lines: 1136
+Warning: truncated output (original token count: 17651)
+Total output lines: 1137
 
 # eink-qemu: instructions for helper agents
 
@@ -349,7 +349,7 @@ With `run.sh`, the heaptrace plugin alone logs which code allocated what:
 (`.dylib` on macOS, `.dll` on Windows; release archives carry it in `qemu/plugins/`,
 and QEMU needs `--enable-plugins`, which the release builds have).
 It hooks `poison_allocated_region()` (present with the default light heap
-poisoning), `multi_heap_free()` and `multi_h…7638 tokens truncated…binary) to Home, Library and Settings, with key presses, the battery from
+poisoning), `multi_heap_free()` and `multi_h…7651 tokens truncated…binary) to Home, Library and Settings, with key presses, the battery from
 the gauge and the SD card readable and writable. Hardware (freeink-sdk
 `BoardConfig.h` `XTEINK_X3` / `XTEINK_X3_UC8279`):
 

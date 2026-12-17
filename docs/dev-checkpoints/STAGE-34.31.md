@@ -43,13 +43,13 @@ without changing the original files.
 | X3 | 6,497,824 | `20b8bc9371f9f0c80f63b81df6a6326eb4c2076c77039863718193870533d817` | Language → First Use → Home |
 | X4 | 6,205,984 | `c81680aa23aa835720acaa2698ae47e2a4f4d8e76da064987be7d07272805aec` | Language → First Use → Home |
 | X4 Classic | 6,422,448 | `aa3abbbabd30bd8cba1ef200394e7842812d42091e5e2b284fd14010f14d0c07` | Language → First Use → Home → SD listing → TXT reader (`test file` marker) |
-| X4 Pro | 6,250,640 | `f68533a8c55c55144303605e6497a0178215d477ec2642375814e00612afe087` | Region selector rendered; HMP keyboard input did not advance it |
+| X4 Pro | 6,250,640 | `f68533a8c55c55144303605e6497a0178215d477ec2642375814e00612afe087` | Region → Global → restart → English → app-binding screen → Home |
 
-The X4 Pro selector is a visible first-run screen from the unmodified stock app,
-so the runner records it as successful startup without claiming that the Home
-screen was reached. CrossPoint X4 Pro separately passed Home. Picco is a BOOX
-profile and has no XTEINK factory app; its baseline result is the matching
-CrossPoint Picco build above.
+The X4 Pro runner uses QEMU's GT911 `tap` property to select Global, confirm
+the required restart, keep the default English language, and dismiss the
+app-binding screen. HMP keyboard input alone does not advance the region
+selector. Picco is a BOOX profile and has no XTEINK factory app; its baseline
+result is the matching CrossPoint Picco build above.
 
 ## Reproducible checks
 
