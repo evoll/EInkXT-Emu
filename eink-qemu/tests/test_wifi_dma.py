@@ -88,7 +88,7 @@ class WifiDMA(WifiHarness):
         self.write(rx_desc + 4, rx_buffer)
         self.write(rx_desc + 8, 0)
         self.write(rx_buffer + 512, 0xa5a5a5a5)
-        self.write(WIFI + 0x88, rx_desc)
+        self.link_rx(rx_desc)
         self.post(b'\x80' + bytes(23 + 12) + b'\x00\x20' + b'x' * 32 + bytes(4))
         self.command('clock_step 10000000')
         length = (self.read(rx_desc) >> 12) & 0xfff
@@ -349,7 +349,7 @@ class WifiActionFrames(WifiHarness):
         self.write(desc + 8, 0)
         sentinel = bytes([0xa5]) * 2048
         self.command(f'write {buf:#x} 2048 0x{sentinel.hex()}')
-        self.write(WIFI + 0x88, desc)
+        self.link_rx(desc)
         if packet is not None:
             self.net.sendall(struct.pack('!I', len(packet)) + packet)
         deadline = time.monotonic() + 5
