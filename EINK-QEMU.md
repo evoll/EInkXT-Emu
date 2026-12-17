@@ -31,40 +31,36 @@ firmware profile's seven active-low keys are Back GPIO9, Confirm GPIO8,
 Left GPIO5, Right GPIO2, Up GPIO0, Down GPIO7, and Power GPIO3. The QEMU key
 mapping retains the previously verified Up GPIO0 and Down GPIO7 assignments.
 
-The 1-bit SDMMC firmware pinout is CLK GPIO41, CMD GPIO42, DAT0 GPIO40;
-GPIO6 controls its power rail active-low. The shared I2C bus is SDA GPIO39 and
-SCL GPIO38 (firmware-configured at 400 kHz), with QMI8658 at `0x6B`, CW2017
-at `0x63` and BM8563 at `0x51`. QMI8658 provides the motion sensor used for
-shake-based page turning. Charge status is GPIO21; the emulator holds this input low so the firmware exposes battery/charging status in the emulated UI. GPIO1 is the active-high power latch.
-GPIO4 is unused. The Classic has no touch controller or front light.
+The X4 Classic board profile has two SD access paths. The factory
+XTEINK image identifies its SPI SD driver in the application header; for that
+recognized image, the emulator attaches the SD card to SPI3 with GPIO45 as
+chip select. Other images use the SoC SDMMC card model by default. The
+CrossPoint X4 Classic control image was checked on the SDMMC path. GPIO6's
+active-low SD power switching is not modeled.
 
-**Current emulation limits:** the QEMU Classic profile attaches BM8563, QMI8658
-and CW2017 to I2C. It does not yet model the GPIO1 power-latch sequence or
-GPIO6 SD power gating. GPIO21 is held low as the board-level charger-status
-input. SDMMC access is provided by the SoC's SD card model; board-level SD
-power switching is not represented.
+The shared I2C bus is SDA GPIO39 and SCL GPIO38 (firmware-configured at
+400 kHz), with QMI8658 at `0x6B`, CW2017 at `0x63`, and BM8563 at `0x51`.
+Charge status is GPIO21; the emulator holds this input low. GPIO1 is the
+active-high power latch, but its power-latch sequence is not modeled. GPIO4
+is unused. The Classic has no touch controller or front light.
 
-The board profile does not yet implement the firmware's NVS
-`hw_calib/screenType` controller-selection algorithm or bounded three-byte
-probing. Select the panel controller explicitly with the machine's `panel`
-property where available. UC8179, UC8279-68 and SSD1677 are selectable Classic
-panel models, but selecting a QEMU model does not by itself force the guest
-firmware to select that driver: the firmware independently reads the factory
-NVS value and, when absent, probes the controller bus. The documented values
-are `1`/`0x0B` for UC8179, `2`/`0x0C` for UC8279, and other present values
-(including `3`) for the SSD-family driver. With the key absent, a floating
-UC81xx probe may cause firmware builds to fall back to UC8279. QEMU does not
-yet seed the factory NVS namespace or fully reproduce this selection
-algorithm. Automatic UC8279 variant/grayscale selection is not implemented.
+When `mkflash.py`, Desktop, or Web composes an X4 Classic application image,
+it seeds the selected `hw_calib/screenType` value in NVS. A recognized factory
+X4 Classic image also receives a valid initial OTA selection and the matching
+factory LittleFS seed, so its first-boot path can initialize without a reset.
+A supplied 16 MiB flash dump is preserved byte-for-byte, including its NVS,
+OTA data, and filesystem; its configured QEMU panel must match the dump's
+firmware settings. UC8179, UC8279-68, and SSD1677 panel models are selectable.
+The firmware's bounded controller-identification bus probe and automatic
+UC8279 variant/grayscale selection are not implemented.
 
-The firmware's CW2017 BATINFO/restart policy is not emulated as a dedicated
-board power policy. The QMI8658A model implements the identity/revision and
-basic control/status/data registers, range-scaled stationary samples, and
-host-injected lateral impulses. It does not model FIFO timing, DRDY interrupt
-pins, or the chip's on-device motion-detection engines; shake gesture fidelity
-still needs validation against the Classic firmware. These limitations are
-intentionally documented rather than approximated with fabricated sensor
-behavior.
+CW2017 is attached on I2C, but its firmware BATINFO/restart policy is not
+modeled as a dedicated board power policy. The QMI8658A model implements
+identity/revision and basic control/status/data registers, range-scaled
+stationary samples, and host-injected lateral impulses. It does not model
+FIFO timing, DRDY interrupt pins, or the chip's on-device motion-detection
+engines; shake gesture fidelity still needs validation against the Classic
+firmware.
 
 ## Benchmarking firmware
 
