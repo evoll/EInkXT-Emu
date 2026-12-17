@@ -2,7 +2,7 @@
 # Headless Node launcher. Ctrl-a c switches between USB-CDC and the HMP monitor.
 # Accurate timing is the default; TURBO=1 opts into fast, non-accurate timing.
 # HMP screendump paths use /host followed by the absolute host path.
-# X4 Pro defaults to measured UC8279 revision 0x68; X4PANEL=uc8179 selects the legacy panel.
+# X4 Pro/Classic default to UC8279 revision 0x68; X4PANEL selects another panel.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 case "${WASM64_MODE:-32}" in
@@ -25,7 +25,7 @@ chip=$(od -An -tu1 -j12 -N1 "$flash" | tr -d ' ')
 machine=${X4MACHINE:-$([ "$chip" = 5 ] && echo x3 || echo x4pro)}
 case "$machine" in
     x3|x4) arch=riscv32; shift_bits=0; accel=tcg,tb-size=64 ;;
-    x4pro) arch=xtensa; shift_bits=0; accel=tcg,tb-size=64 ;;
+    x4pro|x4classic) arch=xtensa; shift_bits=0; accel=tcg,tb-size=64 ;;
     picco) arch=xtensa; shift_bits=2; accel=tcg,tb-size=64 ;;
     *) echo "unsupported machine: $machine" >&2; exit 2 ;;
 esac
@@ -57,7 +57,7 @@ if [ "${WASM_BOOT_DIAGNOSTICS:-0}" = 1 ]; then
         diagnostics+=(-D "/host${WASM_QEMU_LOG}")
     fi
 fi
-if [ "$machine" = x4pro ] && [ -n "${X4PANEL:-}" ]; then
+if { [ "$machine" = x4pro ] || [ "$machine" = x4classic ]; } && [ -n "${X4PANEL:-}" ]; then
     machine_args="$machine,panel=$X4PANEL"
 fi
 # Emscripten's SDL glue expects the browser Screen API even for -display none.

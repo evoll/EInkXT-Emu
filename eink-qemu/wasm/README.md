@@ -30,6 +30,8 @@ startup, JIT activity and the panel; X3 also checks the X4 Pro blank-flash ROM.
 `smoke.sh --rom-only` needs no firmware. Smoke copies both input images;
 `run-node.sh` copies flash but writes the supplied SD directly. Use copies.
 Evidence defaults to `build-wasm/evidence/smoke` in either mode.
+For Stock X4 Classic firmware, use `X4MACHINE=x4classic` with `run-node.sh`;
+this runs the same X4 Classic machine profile in the headless Node runtime.
 `package-web.sh` packages existing binaries without rebuilding, copies the
 C3/S3 bootloaders and licenses, and generates the partition tables and
 CrossPoint's NVS entry with the Python helpers in `eink-qemu/`.
