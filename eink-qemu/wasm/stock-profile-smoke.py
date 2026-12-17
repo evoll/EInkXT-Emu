@@ -6,6 +6,7 @@ Usage: stock-profile-smoke.py {x3|x4|x4classic|x4pro} FLASH.bin SD.img
 The SD image must contain SAMPLE.TXT with the marker configured by
 STOCK_READER_MARKER (default: "test file") when --reader-test is enabled.
 This tool runs on POSIX hosts with Node.js, Tesseract and a packaged WASM build.
+Use --panel to match a non-default X4 Classic or X4 Pro panel controller.
 """
 import argparse
 import os
@@ -24,7 +25,7 @@ LAUNCHER = ROOT / "eink-qemu/wasm/run-node.sh"
 
 
 class StockSmoke:
-    def __init__(self, machine, flash, sd, evidence, timeout, interval, turbo):
+    def __init__(self, machine, flash, sd, evidence, timeout, interval, turbo, panel):
         self.machine = machine
         self.flash = flash
         self.sd = sd
@@ -32,6 +33,7 @@ class StockSmoke:
         self.timeout = timeout
         self.interval = interval
         self.turbo = turbo
+        self.panel = panel
         self.log = (evidence / "qemu.log").open("wb")
         self.process = None
         self.master = None
@@ -40,8 +42,8 @@ class StockSmoke:
         master, slave = pty.openpty()
         env = dict(os.environ)
         env.update(X4MACHINE=self.machine, TURBO="1" if self.turbo else "0")
-        if self.machine in ("x4classic", "x4pro"):
-            env["X4PANEL"] = "uc8279-68"
+        if self.panel:
+            env["X4PANEL"] = self.panel
         command = [str(LAUNCHER), str(self.flash), str(self.sd)]
         self.process = subprocess.Popen(command, stdin=slave, stdout=slave,
                                         stderr=slave, env=env, close_fds=True,
@@ -170,7 +172,8 @@ class StockSmoke:
                 reader = self.wait_for("reader", lambda s: marker in s)
             (self.evidence / "result.txt").write_text(
                 f"PASS: Stock {self.machine} first-run screen rendered\n"
-                f"First screen OCR: {first_screen}\nMarker: {marker}\n"
+                f"First screen OCR: {first_screen}\nQEMU panel: {self.panel or 'profile default'}\n"
+                f"Marker: {marker}\n"
                 f"Folder OCR: {folder}\nReader OCR: {reader}\n",
                 encoding="utf-8")
             print(f"PASS: Stock {self.machine}; evidence: {self.evidence}", flush=True)
@@ -199,6 +202,8 @@ def main():
                         help="seconds between screen captures (default: 8)")
     parser.add_argument("--turbo", action="store_true",
                         help="run with accelerated, non-real-time guest pacing")
+    parser.add_argument("--panel", choices=("uc8179", "uc8279-68", "ssd1677"),
+                        help="override X4 Classic/Pro QEMU panel (compose flash with the same --panel)")
     parser.add_argument("--reader-test", action="store_true",
                         help="on X4 Classic, also list and open SAMPLE.TXT")
     parser.add_argument("--marker", default=os.environ.get("STOCK_READER_MARKER", "test file"),
@@ -214,6 +219,8 @@ def main():
         parser.error("timeout and interval must be greater than zero")
     if not shutil.which(os.environ.get("NODE", "node")):
         parser.error("Node.js was not found (set NODE to its executable)")
+    if args.panel and args.machine not in ("x4classic", "x4pro"):
+        parser.error("--panel can only be used with x4classic or x4pro")
     evidence = args.evidence_dir or Path(f"build-wasm/evidence/stock-{args.machine}")
     evidence.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=f"stock-{args.machine}-") as temporary:
@@ -222,7 +229,7 @@ def main():
         shutil.copyfile(flash, work_flash)
         shutil.copyfile(sd, work_sd)
         StockSmoke(args.machine, work_flash, work_sd, evidence.resolve(),
-                   args.timeout, args.interval, args.turbo).run(args.marker.casefold(), args.reader_test)
+                   args.timeout, args.interval, args.turbo, args.panel).run(args.marker.casefold(), args.reader_test)
 
 
 if __name__ == "__main__":
