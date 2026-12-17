@@ -212,6 +212,82 @@ class WifiActionFrames(WifiHarness):
         self.assertEqual(self.inject(header + b'after-burst' + bytes(4))[72:-4],
                          b'after-burst')
 
+    def test_rx_stops_at_end_of_list_until_driver_relinks(self):
+        desc, buf = DESC + 0x100, BUFFER + 0x2000
+        self.write(desc, (1 << 31) | 256)
+        self.write(desc + 4, buf)
+        self.write(desc + 8, 0)
+        self.link_rx(desc)
+        header = b'\xff' * 6 + bytes.fromhex('123456789abc') + b'\xa0\x0d'
+        packets = [header + bytes([index]) * 32 + bytes(4) for index in range(2)]
+        self.net.sendall(b''.join(struct.pack('!I', len(p)) + p for p in packets))
+        time.sleep(0.05)
+        for _ in range(20):
+            self.command('clock_step 1000000')
+            time.sleep(0.005)
+        self.assertEqual((self.read(desc) >> 12) & 0xfff, 108)
+        self.assertIn('no descriptor left in the list', self.errors())
+        self.assertEqual(self.read(WIFI + 0x8c), 0)
+        self.assertEqual(self.read(WIFI + 0x90), desc)
+        next_desc, next_buf = desc + 0x100, buf + 0x400
+        self.write(next_desc, (1 << 31) | 256)
+        self.write(next_desc + 4, next_buf)
+        self.write(next_desc + 8, 0)
+        self.write(WIFI + 0x88, next_desc)
+        self.net.sendall(struct.pack('!I', len(packets[1])) + packets[1])
+        time.sleep(0.05)
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            self.command('clock_step 1000000')
+            if (self.read(next_desc) >> 12) & 0xfff:
+                break
+            time.sleep(0.005)
+        else:
+            self.fail('frame not delivered after the relink')
+        data = bytes.fromhex(self.command(f'read {next_buf:#x} 256')[0][2:])
+        self.assertEqual(data[72:104], bytes([1]) * 32)
+
+    def test_rx_resumes_on_reload_request_once_tail_is_linked(self):
+        desc, buf = DESC + 0x100, BUFFER + 0x2000
+        self.write(desc, (1 << 31) | 256)
+        self.write(desc + 4, buf)
+        self.write(desc + 8, 0)
+        self.link_rx(desc)
+        header = b'\xff' * 6 + bytes.fromhex('123456789abc') + b'\xa0\x0d'
+        packets = [header + bytes([index]) * 32 + bytes(4) for index in range(2)]
+        self.net.sendall(struct.pack('!I', len(packets[0])) + packets[0])
+        time.sleep(0.05)
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            self.command('clock_step 1000000')
+            if (self.read(desc) >> 12) & 0xfff:
+                break
+            time.sleep(0.005)
+        else:
+            self.fail('first frame not delivered')
+        self.assertEqual(self.read(WIFI + 0x8c), 0)
+        self.write(WIFI + 0x84, (1 << 31) | 1)
+        self.assertEqual(self.read(WIFI + 0x8c), 0)
+        next_desc, next_buf = desc + 0x100, buf + 0x400
+        self.write(next_desc, (1 << 31) | 256)
+        self.write(next_desc + 4, next_buf)
+        self.write(next_desc + 8, 0)
+        self.write(desc + 8, next_desc)
+        self.write(WIFI + 0x84, (1 << 31) | 1)
+        self.assertEqual(self.read(WIFI + 0x8c), next_desc)
+        self.net.sendall(struct.pack('!I', len(packets[1])) + packets[1])
+        time.sleep(0.05)
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            self.command('clock_step 1000000')
+            if (self.read(next_desc) >> 12) & 0xfff:
+                break
+            time.sleep(0.005)
+        else:
+            self.fail('frame not delivered after the reload request')
+        data = bytes.fromhex(self.command(f'read {next_buf:#x} 256')[0][2:])
+        self.assertEqual(data[72:104], bytes([1]) * 32)
+
     def test_station_data_preserves_ethernet_addresses(self):
         ap = bytes.fromhex('100100c40a56')
         station = bytes.fromhex('02446688aacc')
