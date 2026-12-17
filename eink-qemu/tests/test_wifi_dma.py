@@ -394,13 +394,14 @@ class WifiActionFrames(WifiHarness):
         self.inject(header + bytes(3), error='Wi-Fi short encapsulated action frame')
 
 
-@unittest.skipUnless(Path(os.environ.get('QEMU_RISCV32',
-                     boot.ROOT / 'build/qemu-system-riscv32')).exists(),
-                     'build qemu-system-riscv32 first')
 class WifiActionFramesC3(WifiActionFrames):
     machine = 'x3'
     qemu = Path(os.environ.get('QEMU_RISCV32',
                               boot.ROOT / 'build/qemu-system-riscv32'))
+    # StockBootHarness carries an Xtensa-only class skip. Override it using
+    # the actual C3 binary so this inherited fixture runs in the RISC-V job.
+    __unittest_skip__ = not qemu.exists()
+    __unittest_skip_why__ = 'build qemu-system-riscv32 first'
 
 
 if __name__ == '__main__':
