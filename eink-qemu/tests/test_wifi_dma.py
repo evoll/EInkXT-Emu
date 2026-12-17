@@ -25,6 +25,10 @@ class WifiHarness(boot.StockBootHarness):
         self.assertEqual(self.read(WIFI + 0xd14), 1)
         self.assertIsNone(self.proc.poll())
 
+    def link_rx(self, desc):
+        self.write(WIFI + 0x88, desc)
+        self.write(WIFI + 0x84, 1 << 31)
+
     def errors(self):
         self.err.seek(0)
         return self.err.read().decode(errors='replace')
@@ -69,7 +73,7 @@ class WifiDMA(WifiHarness):
         self.write(rx_desc + 8, 0)
         sentinel = bytes([0xa5]) * 512
         self.command(f'write {rx_buffer:#x} 512 0x{sentinel.hex()}')
-        self.write(WIFI + 0x88, rx_desc)
+        self.link_rx(rx_desc)
         # A guest SoftAP beacon elicits a probe request from the fake station.
         self.post(b'\x80' + bytes(23 + 12) + b'\x00\x04test' + bytes(4))
         self.command('clock_step 10000000')
@@ -126,6 +130,53 @@ class WifiActionFrames(WifiHarness):
             data += chunk
         return data
 
+    def test_rx_frame_is_dropped_while_rx_is_disabled(self):
+        rx_desc, rx_buffer = DESC + 0x100, BUFFER + 0x2000
+        self.write(rx_desc, (1 << 31) | 512)
+        self.write(rx_desc + 4, rx_buffer)
+        self.write(rx_desc + 8, 0)
+        sentinel = bytes([0xa5]) * 512
+        self.command(f'write {rx_buffer:#x} 512 0x{sentinel.hex()}')
+        self.write(WIFI + 0x88, rx_desc)
+        self.post(b'\x80' + bytes(23 + 12) + b'\x00\x20' + b'x' * 32 + bytes(4))
+        self.command('clock_step 10000000')
+        self.assertEqual(self.read(rx_desc), (1 << 31) | 512)
+        self.assertEqual(self.read(WIFI + 0xc3c) & 0x1004000, 0)
+        self.assertEqual(bytes.fromhex(
+            self.command(f'read {rx_buffer:#x} 512')[0][2:]), sentinel)
+
+    def test_rx_descriptor_without_owner_is_left_alone(self):
+        rx_desc, rx_buffer = DESC + 0x100, BUFFER + 0x2000
+        self.write(rx_desc, 512)
+        self.write(rx_desc + 4, rx_buffer)
+        self.write(rx_desc + 8, 0)
+        sentinel = bytes([0xa5]) * 512
+        self.command(f'write {rx_buffer:#x} 512 0x{sentinel.hex()}')
+        self.link_rx(rx_desc)
+        self.post(b'\x80' + bytes(23 + 12) + b'\x00\x20' + b'x' * 32 + bytes(4))
+        self.command('clock_step 10000000')
+        self.assertEqual(self.read(rx_desc), 512)
+        self.assertEqual(self.read(WIFI + 0x8c), rx_desc)
+        self.assertEqual(self.read(WIFI + 0xc3c) & 0x1004000, 0)
+        self.assertEqual(bytes.fromhex(
+            self.command(f'read {rx_buffer:#x} 512')[0][2:]), sentinel)
+        self.assertIn('not owned by the MAC', self.errors())
+
+    def test_rx_delivery_returns_descriptor_to_driver_without_wrapping(self):
+        rx_desc, rx_buffer = DESC + 0x100, BUFFER + 0x2000
+        self.write(rx_desc, (1 << 31) | 512)
+        self.write(rx_desc + 4, rx_buffer)
+        self.write(rx_desc + 8, 0)
+        self.link_rx(rx_desc)
+        self.post(b'\x80' + bytes(23 + 12) + b'\x00\x20' + b'x' * 32 + bytes(4))
+        self.command('clock_step 10000000')
+        word = self.read(rx_desc)
+        self.assertGreater((word >> 12) & 0xfff, 32)
+        self.assertEqual(word & (1 << 31), 0)
+        self.assertEqual(word & (1 << 30), 1 << 30)
+        self.assertEqual(self.read(WIFI + 0x90), rx_desc)
+        self.assertEqual(self.read(WIFI + 0x8c), 0)
+
     def test_receive_resumes_after_a_burst_fills_the_wifi_queue(self):
         # More than the 20-frame Wi-Fi queue can hold. Virtual time stays
         # stopped while the stream backend reads the burst and applies
@@ -137,7 +188,7 @@ class WifiActionFrames(WifiHarness):
             self.write(desc, (1 << 31) | 256)
             self.write(desc + 4, buffers + index * 256)
             self.write(desc + 8, desc + 12 if index + 1 < count else 0)
-        self.write(WIFI + 0x88, descriptors)
+        self.link_rx(descriptors)
         header = b'\xff' * 6 + bytes.fromhex('123456789abc') + b'\xa0\x0d'
         packets = [header + bytes([index]) * 32 + bytes(4)
                    for index in range(count)]
