@@ -28,7 +28,7 @@ class PanelLaunchers(unittest.TestCase):
             flash, sd = root / 'flash.bin', root / 'sd.img'
             sd.touch()
             for launcher in ('run.sh', 'wasm/run-node.sh'):
-                for machine, chip in (('x4pro', 9), ('x4classic', 9), ('x3', 5)):
+                for machine, chip in (('x4pro', 9), ('x4classic', 9), ('x3', 5), ('x4', 5)):
                     flash.write_bytes(bytes(12) + bytes([chip]))
                     for panel in ('', 'uc8179', 'uc8279-68'):
                         with self.subTest(launcher=launcher, machine=machine, panel=panel):
@@ -40,7 +40,7 @@ class PanelLaunchers(unittest.TestCase):
                                                      str(flash), str(sd)], env=env,
                                                     capture_output=True, text=True, check=True)
                             args = json.loads(result.stdout)
-                            expected = f'{machine},panel={panel}' if panel and machine in ('x4pro', 'x4classic') else machine
+                            expected = f'{machine},panel={panel}' if panel and machine in ('x4pro', 'x4classic', 'x4') else machine
                             self.assertEqual(args[args.index('-machine') + 1], expected)
                             self.assertIn('shift=0,sleep=off', args)
                             if machine in ('x4pro', 'x4classic'):
