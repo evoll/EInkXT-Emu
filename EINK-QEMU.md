@@ -367,6 +367,12 @@ the gauge and the SD card readable and writable. Hardware (freeink-sdk
 | Bluetooth | controller comes up, scans find nothing | n/a | `esp32s3_ble.c` at 0x60031000, 64 KiB exchange memory at 0x3fc00000, BT_LPCK clock in `esp32c3_clk.c`; no link layer (below) |
 
 Notes:
+- ESP32-C3 SYSTEM peripheral-reset rising edges pulse the modeled SYSTIMER,
+  timer groups, UARTs, USB Serial/JTAG, TWAI and SAR ADC. The reset bits are
+  momentary triggers; a high bit does not hold a peripheral inactive.
+- ESP32-S3/C3 timer-group dividers follow the TRM: DIVIDER 0 selects 65536,
+  DIVIDER 1 selects 2, and slow-counter fractional ticks are retained across
+  reads. DIVCNT_RST restarts the prescaler without clearing the timer value.
 - X3 CPU timing uses `-icount shift=0,sleep=on` (selected by `run.sh` and
   `drive.py`), so each tick is 1 ns. CPU properties on `espressif-riscv-cpu`
   are `cost-rom-ns=6`, `cost-sram-ns=8`, `cost-flash-ns=10`, and additive
@@ -519,6 +525,12 @@ X4MACHINE=x4 eink-qemu/wasm/run-node.sh flash-x4.bin sd.img
 Merged images preserve their bootloader, partition table, NVS and app bytes.
 App-only X4 images use the bundled bootloader and Arduino-ESP32 partition table
 without forcing X3 detection in NVS.
+
+The X4 defaults to the SSD1677 panel. Select the controller explicitly
+with `-machine x4,panel=ssd1677`, `-machine x4,panel=uc8179`, or
+`-machine x4,panel=uc8279-68`. The native and Node launchers accept the same
+choice through `X4PANEL=ssd1677|uc8179|uc8279-68`. The UltraChip models use
+their active-high BUSY and board-specific SPI signal routing.
 
 The X4 SSD1677 model supports framebuffer writes, RAM windows and active-high
 BUSY. It implements the datasheet Status Bit Read command `0x2F`: bit 2 reflects
