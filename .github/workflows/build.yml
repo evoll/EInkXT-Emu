@@ -619,7 +619,7 @@ jobs:
           # libltdl-dev supplies ltdl.m4 (LT_SYS_SYMBOL_USCORE) for libffi's autoreconf
           sudo apt-get install -y build-essential autoconf automake libtool libltdl-dev \
             pkg-config ninja-build meson python3-venv texinfo gettext \
-            dosfstools mtools cmake openssl curl
+            dosfstools mtools tesseract-ocr cmake openssl curl
       - name: Install Emscripten
         uses: emscripten-core/setup-emsdk@4528d102f7230f0e7b276855c01ea1159be0e984 # v16
         with:
@@ -656,6 +656,32 @@ jobs:
         run: node --test eink-qemu/wasm/test-browser-network.mjs
       - name: Smoke test without firmware
         run: eink-qemu/wasm/smoke.sh --rom-only
+      - name: Download pinned CrossPoint 2.1.0 firmware
+        run: |
+          mkdir -p build-wasm/profile-firmware
+          curl -fL https://github.com/crosspoint-reader/crosspoint-reader/releases/download/2.1.0/crosspoint-2.1.0-x3-x4.bin -o build-wasm/profile-firmware/x3-x4.bin
+          curl -fL https://github.com/crosspoint-reader/crosspoint-reader/releases/download/2.1.0/crosspoint-2.1.0-x4c.bin -o build-wasm/profile-firmware/x4classic.bin
+          curl -fL https://github.com/crosspoint-reader/crosspoint-reader/releases/download/2.1.0/crosspoint-2.1.0-x4pro.bin -o build-wasm/profile-firmware/x4pro.bin
+          curl -fL https://github.com/crosspoint-reader/crosspoint-reader/releases/download/2.1.0/crosspoint-2.1.0-picco.bin -o build-wasm/profile-firmware/picco.bin
+          sha256sum --check <<'CHECKSUMS'
+          84a98c7ec30b6577f15c9fa8dd83304b46952bff47e941ff794d428dc3021cb0  build-wasm/profile-firmware/x3-x4.bin
+          ec3eeadc15388c5eaf456c2ec2ebdeea0f16116c0286db70e77b9aee8ceec461  build-wasm/profile-firmware/x4classic.bin
+          e815cb538285c64ec8c532bcb5b91fd327cfb2f83ae3174f2802fe005199b771  build-wasm/profile-firmware/x4pro.bin
+          197207c5549b967ff90e2e4e6b49b5e0e1ad62214ecc6dd335906c134f3f1d  build-wasm/profile-firmware/picco.bin
+          CHECKSUMS
+      - name: Test CrossPoint firmware on all emulator profiles
+        run: |
+          python3 eink-qemu/mksd.py build-wasm/profile-firmware/sd.img 64 --cluster-size 512
+          python3 eink-qemu/mkflash.py --machine x3 build-wasm/profile-firmware/x3-x4.bin build-wasm/profile-firmware/x3.flash.bin
+          python3 eink-qemu/mkflash.py --machine x4 build-wasm/profile-firmware/x3-x4.bin build-wasm/profile-firmware/x4.flash.bin
+          python3 eink-qemu/mkflash.py --machine x4classic build-wasm/profile-firmware/x4classic.bin build-wasm/profile-firmware/x4classic.flash.bin
+          python3 eink-qemu/mkflash.py --machine x4pro build-wasm/profile-firmware/x4pro.bin build-wasm/profile-firmware/x4pro.flash.bin
+          python3 eink-qemu/mkflash.py --machine picco build-wasm/profile-firmware/picco.bin build-wasm/profile-firmware/picco.flash.bin
+          for profile in x3 x4 x4classic x4pro picco; do
+            WASM_BUILD_DIR=build-wasm-32limit python3 eink-qemu/wasm/profile-smoke.py "$profile" \
+              "build-wasm/profile-firmware/$profile.flash.bin" build-wasm/profile-firmware/sd.img \
+              --timeout 240 --interval 6 --turbo --evidence-dir "build-wasm/evidence/profile-$profile"
+          done
       - name: Check Pages isolation assets
         run: |
           test -s build-wasm-32limit/web-dist/coi-serviceworker.js
@@ -672,6 +698,13 @@ jobs:
         with:
           name: wasm-smoke-${{ needs.Vars.outputs.VERSION }}
           path: build-wasm/evidence/smoke
+          if-no-files-found: warn
+      - name: Upload firmware compatibility evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: wasm-firmware-compatibility-${{ needs.Vars.outputs.VERSION }}
+          path: build-wasm/evidence/profile-*
           if-no-files-found: warn
       - name: Upload Pages artifact
         if: github.ref == format('refs/heads/{0}', env.WASM_PAGES_BRANCH) && github.event_name == 'push' && github.repository == 'evoll/eink-qemu'
