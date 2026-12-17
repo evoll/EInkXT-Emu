@@ -2,7 +2,7 @@
 # Headless Node launcher. Ctrl-a c switches between USB-CDC and the HMP monitor.
 # Accurate timing is the default; TURBO=1 opts into fast, non-accurate timing.
 # HMP screendump paths use /host followed by the absolute host path.
-# X4 Pro/Classic default to UC8279 revision 0x68; X4PANEL selects another panel.
+# X4PANEL selects the X4 panel (default SSD1677) or X4 Pro/Classic panel.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 case "${WASM64_MODE:-32}" in
@@ -57,7 +57,7 @@ if [ "${WASM_BOOT_DIAGNOSTICS:-0}" = 1 ]; then
         diagnostics+=(-D "/host${WASM_QEMU_LOG}")
     fi
 fi
-if { [ "$machine" = x4pro ] || [ "$machine" = x4classic ]; } && [ -n "${X4PANEL:-}" ]; then
+if { [ "$machine" = x4pro ] || [ "$machine" = x4classic ] || [ "$machine" = x4 ]; } && [ -n "${X4PANEL:-}" ]; then
     machine_args="$machine,panel=$X4PANEL"
 fi
 # Emscripten's SDL glue expects the browser Screen API even for -display none.
