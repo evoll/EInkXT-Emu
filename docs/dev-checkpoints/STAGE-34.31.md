@@ -63,9 +63,11 @@ python3 eink-qemu/wasm/stock-profile-smoke.py x4classic stock-x4c-flash.bin test
 ```
 
 The reader test expects `SAMPLE.TXT` containing the default marker `test file`.
-Both scripts copy flash and SD images into a temporary directory before
-launching QEMU. Screenshots, OCR text, and logs stay in the local evidence
-folder; stock/vendor images and cards are not committed or included in releases.
+For an X4 Classic/Pro build that needs a different controller, compose and run
+with the same `--panel` value, for example `--panel ssd1677`. The stock smoke
+runner copies flash and SD images into a temporary directory before launching
+QEMU. Screenshots, OCR text, and logs stay in the local evidence folder;
+stock/vendor images and cards are not committed or included in releases.
 
 ## Build and CI
 
@@ -107,7 +109,40 @@ Each app was composed with `mkflash.py --machine <profile>` and checked by
 `99761ba7ab9297bd1df7f3a743ac620fa503765406d0c3c6fa21d1b9f162909a`;
 its FAT32 layout parsed successfully in the repository's `FAT.open()` reader.
 This rerun confirms the CrossPoint Home path across all five profiles on the
-current PR code. It does not replace the older factory XTEINK first-run and
-X4 Classic TXT-reader checks, which still need a fresh screen-level run on the
-current artifact. The separate inkMOD 1.1.11 Pro null-framebuffer fault is
-tracked in [INKMOD-1.1.11.md](INKMOD-1.1.11.md).
+current PR code. The XTEINK factory matrix for X3, X4, and X4 Pro still needs a
+fresh screen-level run on the current artifact. A second X4 Classic app input
+has since been tested with the SSD1677 controller selection below. The separate
+inkMOD 1.1.11 Pro null-framebuffer fault is tracked in
+[INKMOD-1.1.11.md](INKMOD-1.1.11.md).
+
+
+## Current PR artifact retest — alternate X4 Classic stock app / SSD1677
+
+The user-provided `x4c-stock-en.bin` is 6,420,128 bytes with SHA-256
+`607a6ea1943fd40b8204e1df5aeafeaaeb7011292697ef745fc6557ba6227f06`. It is
+different from the earlier X4 Classic app in the matrix above (6,422,448 bytes,
+SHA-256 `aa3abbbabd30bd8cba1ef200394e7842812d42091e5e2b284fd14010f14d0c07`).
+
+On the PR WASM artifact from run [50146477015](https://github.com/evoll/eink-qemu/actions/runs/50146477015),
+the alternate app rendered blank with the default UC8279-68 selection. When the
+flash image was composed with the SSD1677 screen type and QEMU used SSD1677, the
+stock app reached Language → First Use → Home. With a 64 MiB FAT32 card holding
+`SAMPLE.TXT`, it listed the file, opened it, and rendered the text. The reader
+smoke passed using the marker `stock firmware SD smoke`. This demonstrates that
+the app boots in the matching SSD1677 emulation path; it does not identify the
+physical panel in the user's device or establish that every X4 Classic stock
+build uses SSD1677.
+
+Reproduce with the panel argument on both image composition and execution:
+
+```sh
+python3 eink-qemu/mkflash.py --machine x4classic --panel ssd1677 \\
+  x4c-stock-en.bin stock-x4c-ssd1677.flash.bin
+python3 eink-qemu/wasm/stock-profile-smoke.py x4classic \\
+  stock-x4c-ssd1677.flash.bin test-sd.img --panel ssd1677 \\
+  --reader-test --marker "stock firmware SD smoke"
+```
+
+The smoke runner now accepts `--panel {uc8179,uc8279-68,ssd1677}` for X4 Classic
+and X4 Pro. It leaves the profile's default panel in place when the option is
+omitted. Firmware inputs and screenshot evidence remain outside the repository.
