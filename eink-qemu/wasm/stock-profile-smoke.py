@@ -1,0 +1,214 @@
+#!/usr/bin/env python3
+"""Exercise an official XTEINK stock app in the matching WASM/QEMU profile.
+
+Usage: stock-profile-smoke.py {x3|x4|x4classic|x4pro} FLASH.bin SD.img
+
+The SD image must contain SAMPLE.TXT with the marker configured by
+STOCK_READER_MARKER (default: "test file") when --reader-test is enabled.
+This tool runs on POSIX hosts with Node.js, Tesseract and a packaged WASM build.
+"""
+import argparse
+import os
+import pty
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[2]
+LAUNCHER = ROOT / "eink-qemu/wasm/run-node.sh"
+
+
+class StockSmoke:
+    def __init__(self, machine, flash, sd, evidence, timeout, interval, turbo):
+        self.machine = machine
+        self.flash = flash
+        self.sd = sd
+        self.evidence = evidence
+        self.timeout = timeout
+        self.interval = interval
+        self.turbo = turbo
+        self.log = (evidence / "qemu.log").open("wb")
+        self.process = None
+        self.master = None
+
+    def start(self):
+        master, slave = pty.openpty()
+        env = dict(os.environ)
+        env.update(X4MACHINE=self.machine, TURBO="1" if self.turbo else "0")
+        if self.machine in ("x4classic", "x4pro"):
+            env["X4PANEL"] = "uc8279-68"
+        command = [str(LAUNCHER), str(self.flash), str(self.sd)]
+        self.process = subprocess.Popen(command, stdin=slave, stdout=slave,
+                                        stderr=slave, env=env, close_fds=True,
+                                        start_new_session=True)
+        os.close(slave)
+        os.set_blocking(master, False)
+        self.master = master
+
+    def drain(self, duration=0.25):
+        output = bytearray()
+        deadline = time.monotonic() + duration
+        while time.monotonic() < deadline:
+            remaining = max(0, deadline - time.monotonic())
+            ready, _, _ = __import__("select").select([self.master], [], [], min(.1, remaining))
+            if not ready:
+                continue
+            try:
+                chunk = os.read(self.master, 65536)
+            except OSError:
+                break
+            if not chunk:
+                break
+            output.extend(chunk)
+            self.log.write(chunk)
+            self.log.flush()
+        if self.process.poll() is not None:
+            raise RuntimeError(f"WASM QEMU exited with code {self.process.returncode}; see {self.log.name}")
+        return bytes(output)
+
+    def monitor(self, command):
+        # QEMU's stdio chardev multiplexes the guest console and HMP monitor.
+        os.write(self.master, b"\x01c")
+        self.drain(.3)
+        os.write(self.master, command.encode("utf-8") + b"\n")
+        self.drain(.5)
+        os.write(self.master, b"\x01c")
+        self.drain(.2)
+
+    def screenshot_text(self, name):
+        shot = self.evidence / f"{name}.ppm"
+        self.monitor(f"screendump /host{shot} -f ppm panel")
+        if not shot.is_file() or shot.stat().st_size < 1000:
+            raise RuntimeError(f"QEMU did not create panel screenshot {shot}")
+        result = subprocess.run(["tesseract", str(shot), "stdout", "--psm", "6"],
+                                check=True, capture_output=True, text=True)
+        text = " ".join(result.stdout.casefold().split())
+        (self.evidence / f"{name}.ocr.txt").write_text(text + "\n", encoding="utf-8")
+        return text
+
+    def wait_for(self, name, predicate):
+        deadline = time.monotonic() + self.timeout
+        while time.monotonic() < deadline:
+            self.drain(self.interval)
+            text = self.screenshot_text(name)
+            if predicate(text):
+                print(f"PASS screen {name}: {text[:180]}", flush=True)
+                return text
+            time.sleep(.25)
+        raise RuntimeError(f"Timed out waiting for {name}; last OCR: {text[:500]}")
+
+    def key(self, key, settle=4):
+        self.monitor(f"sendkey {key} 250")
+        time.sleep(settle)
+
+    @staticmethod
+    def is_home(text):
+        return (any(marker in text for marker in (
+            "choose a book", "no open book", "browse files", "read folder",
+            "bookshelf", "folder settings", "settings cloud")) or
+            ("folder" in text and "settings" in text))
+
+    def first_boot_to_ready_screen(self):
+        if self.machine == "x4pro":
+            # The stock Pro image intentionally stops at a one-time region
+            # choice. HMP keyboard input does not drive this firmware screen;
+            # treat the fully rendered selector as its first-run readiness
+            # marker instead of falsely reporting a failed boot.
+            return self.wait_for("region", lambda s: "select region" in s and "global" in s)
+        else:
+            self.wait_for("language", lambda s: "1/3" in s and "back select" in s)
+            self.key("ret", 6)
+            landing = self.wait_for("post-language", lambda s: "first use" in s or self.is_home(s))
+        if "first use" in landing:
+            self.key("esc", 8)
+            landing = self.wait_for("home", self.is_home)
+        if not self.is_home(landing):
+            self.key("ret", 8)
+            landing = self.wait_for("post-confirm", lambda s: "first use" in s or self.is_home(s))
+        if "first use" in landing:
+            self.key("esc", 8)
+            landing = self.wait_for("home", self.is_home)
+        return landing
+
+    def run(self, marker, reader_test):
+        if shutil.which("tesseract") is None:
+            raise RuntimeError("tesseract is required for OCR verification")
+        self.start()
+        try:
+            first_screen = self.first_boot_to_ready_screen()
+            folder = reader = None
+            if reader_test:
+                if self.machine != "x4classic":
+                    raise RuntimeError("--reader-test is currently supported only on X4 Classic")
+                self.key("right", 1)
+                self.key("ret", 7)
+                folder = self.wait_for("folder", lambda s: "sample" in s and "1/1" in s)
+                self.key("ret", 12)
+                reader = self.wait_for("reader", lambda s: marker in s)
+            (self.evidence / "result.txt").write_text(
+                f"PASS: Stock {self.machine} first-run screen rendered\n"
+                f"First screen OCR: {first_screen}\nMarker: {marker}\n"
+                f"Folder OCR: {folder}\nReader OCR: {reader}\n",
+                encoding="utf-8")
+            print(f"PASS: Stock {self.machine}; evidence: {self.evidence}", flush=True)
+        finally:
+            if self.process and self.process.poll() is None:
+                os.killpg(self.process.pid, signal.SIGTERM)
+                try:
+                    self.process.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    os.killpg(self.process.pid, signal.SIGKILL)
+                    self.process.wait()
+            if self.master is not None:
+                os.close(self.master)
+            self.log.close()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("machine", choices=("x3", "x4", "x4classic", "x4pro"))
+    parser.add_argument("flash", type=Path, help="composed 16 MiB flash image for this profile")
+    parser.add_argument("sd", type=Path, help="writable SD image")
+    parser.add_argument("--evidence-dir", type=Path)
+    parser.add_argument("--timeout", type=int, default=300,
+                        help="seconds to wait for each screen (default: 300)")
+    parser.add_argument("--interval", type=float, default=8,
+                        help="seconds between screen captures (default: 8)")
+    parser.add_argument("--turbo", action="store_true",
+                        help="run with accelerated, non-real-time guest pacing")
+    parser.add_argument("--reader-test", action="store_true",
+                        help="on X4 Classic, also list and open SAMPLE.TXT")
+    parser.add_argument("--marker", default=os.environ.get("STOCK_READER_MARKER", "test file"),
+                        help="case-insensitive text expected in SAMPLE.TXT")
+    args = parser.parse_args()
+    flash, sd = args.flash.resolve(), args.sd.resolve()
+    for path in (flash, sd):
+        if not path.is_file():
+            parser.error(f"file does not exist: {path}")
+    if flash.stat().st_size != 16 * 1024 * 1024:
+        parser.error("flash image must be exactly 16 MiB")
+    if args.timeout <= 0 or args.interval <= 0:
+        parser.error("timeout and interval must be greater than zero")
+    if not shutil.which(os.environ.get("NODE", "node")):
+        parser.error("Node.js was not found (set NODE to its executable)")
+    evidence = args.evidence_dir or Path(f"build-wasm/evidence/stock-{args.machine}")
+    evidence.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=f"stock-{args.machine}-") as temporary:
+        temp = Path(temporary)
+        work_flash, work_sd = temp / "flash.bin", temp / "sd.img"
+        shutil.copyfile(flash, work_flash)
+        shutil.copyfile(sd, work_sd)
+        StockSmoke(args.machine, work_flash, work_sd, evidence.resolve(),
+                   args.timeout, args.interval, args.turbo).run(args.marker.casefold(), args.reader_test)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+        sys.exit(f"FAIL: {error}")

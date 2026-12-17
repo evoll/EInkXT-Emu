@@ -32,6 +32,31 @@ startup, JIT activity and the panel; X3 also checks the X4 Pro blank-flash ROM.
 Evidence defaults to `build-wasm/evidence/smoke` in either mode.
 For Stock X4 Classic firmware, use `X4MACHINE=x4classic` with `run-node.sh`;
 this runs the same X4 Classic machine profile in the headless Node runtime.
+For a CrossPoint baseline image, `profile-smoke.py` checks the firmware's
+Home screen, OCR text, and panel dimensions on any supported machine profile:
+
+```sh
+python3 eink-qemu/wasm/profile-smoke.py x3 flash-x3.bin sd.img --turbo
+python3 eink-qemu/wasm/profile-smoke.py x4 flash-x4.bin sd.img --turbo
+python3 eink-qemu/wasm/profile-smoke.py x4classic flash-x4classic.bin sd.img --turbo
+python3 eink-qemu/wasm/profile-smoke.py x4pro flash-x4pro.bin sd.img --turbo
+python3 eink-qemu/wasm/profile-smoke.py picco flash-picco.bin sd.img --turbo
+```
+
+Compose each app with `mkflash.py --machine <profile>` first. The same
+CrossPoint release image serves X3 and X4; X4 Classic, X4 Pro and Picco use
+their matching release builds. This headless test requires Tesseract OCR and a
+POSIX host; it keeps screenshots and logs in `build-wasm/evidence/profile-*`
+and copies the supplied flash/card images into temporary storage. Turbo is for
+functional smoke runs only; use accurate timing for measurements.
+
+`stock-profile-smoke.py` checks the unmodified factory app for X3, X4,
+X4 Classic, and X4 Pro. X3, X4, and X4 Classic proceed through first-run to
+Home; X4 Pro renders its one-time Region selector, where this stock app does
+not respond to HMP keyboard input. Add `--reader-test` for the X4 Classic SD
+listing and TXT viewer check. Firmware and SD images are local test inputs and
+are never packaged or committed. Picco is not an XTEINK model; use its matching
+CrossPoint build for the all-profile baseline check above.
 `package-web.sh` packages existing binaries without rebuilding, copies the
 C3/S3 bootloaders and licenses, and generates the partition tables and
 CrossPoint's NVS entry with the Python helpers in `eink-qemu/`.
