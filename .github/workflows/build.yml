@@ -206,7 +206,7 @@ jobs:
         if: matrix.target == 'riscv32-softmmu' && endsWith(matrix.platform, '-linux-gnu')
         env:
           QEMU_RISCV32: ${{ github.workspace }}/install/qemu/bin/qemu-system-riscv32
-        run: python3 -m unittest eink-qemu.tests.test_wifi_dma.WifiActionFramesC3 eink-qemu.tests.test_gpio_reset eink-qemu.tests.test_panel_counters -v
+        run: python3 -m unittest eink-qemu.tests.test_wifi_dma.WifiActionFramesC3 eink-qemu.tests.test_gpio_reset eink-qemu.tests.test_panel_counters eink-qemu.tests.test_x4_boot -v
 
       - name: Bundle Windows DLLs (${{ matrix.target }} @ ${{ matrix.platform }})
         if : ${{ matrix.platform == 'x86_64-w64-mingw32' }}
