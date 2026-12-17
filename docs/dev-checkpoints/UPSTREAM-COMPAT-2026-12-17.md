@@ -40,7 +40,9 @@ That checkpoint used emulator commit `d8b5c02dd7c805db19432d17766e713a687b32f1`.
 
 ## Verification status
 
-The latest CI run for the branch is Actions run `50137781835` at commit
-`4e417d67d6470631eac68a2875c16117e2656294`; it was queued at audit time.
-No green result is claimed until this run completes. The PR remains open and
-`main` does not yet include these changes.
+The feature regression run is Actions run `50137781835` at commit
+`4e417d67d6470631eac68a2875c16117e2656294`; it was queued when this note was
+prepared. The audit-document commit `9899c9727f42b38bf8b31c67999be4e8a5890a89`
+triggered follow-up run `50138542761`. No green result is claimed until the
+feature regression run completes. The PR remains open and `main` does not yet
+include these changes.
