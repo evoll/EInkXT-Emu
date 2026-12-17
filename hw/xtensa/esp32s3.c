@@ -205,6 +205,8 @@ static void esp32s3_reset_cpu(CPUState *cpu, run_on_cpu_data data)
                                  s->rtc_cntl.stat_vector_sel[n]);
     remove_cpu_watchpoints(&s->cpu[n]);
     cpu_reset(cpu);
+    /* ESP32-S3 silicon resets with all coprocessors enabled. */
+    s->cpu[n].env.sregs[CPENABLE] = 0xff;
 }
 
 static void esp32s3_cpu_reset(void *opaque, int n, int level)
