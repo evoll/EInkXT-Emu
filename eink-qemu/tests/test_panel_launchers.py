@@ -43,6 +43,6 @@ class PanelLaunchers(unittest.TestCase):
                             expected = f'{machine},panel={panel}' if panel and machine in ('x4pro', 'x4classic', 'x4') else machine
                             self.assertEqual(args[args.index('-machine') + 1], expected)
                             self.assertIn('shift=0,sleep=off', args)
-                            if machine in ('x4pro', 'x4classic'):
+                            if machine in ('x4pro', 'x4classic') or (machine == 'x4' and panel):
                                 self.assertIn('uc8179.pon-ms=1', args)
                                 self.assertIn('uc8179.pof-ms=1', args)
