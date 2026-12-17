@@ -146,3 +146,16 @@ python3 eink-qemu/wasm/stock-profile-smoke.py x4classic \\
 The smoke runner now accepts `--panel {uc8179,uc8279-68,ssd1677}` for X4 Classic
 and X4 Pro. It leaves the profile's default panel in place when the option is
 omitted. Firmware inputs and screenshot evidence remain outside the repository.
+
+
+## Current PR artifact — browser graphical smoke
+
+The WASM package built from PR head `95db38567405b00d6d51c1841c32420f74e6e9a2`
+was also launched through the browser UI in headless Chromium with a visible
+rendered viewport. The 1440×1000 desktop and 390×844 mobile layouts loaded
+without page errors or horizontal overflow; `crossOriginIsolated` was true.
+With the user-provided alternate X4 Classic application and SSD1677 selected,
+the browser emulator rendered the firmware's Language screen and reported
+`Ready` after the display settled. This is a visual first-run check only; the
+Node smoke result above separately covers Home and SD/TXT reading. Screenshots
+were kept in temporary local test evidence and were not committed.
