@@ -115,10 +115,10 @@ class StockSmoke:
 
     def first_boot_to_ready_screen(self):
         if self.machine == "x4pro":
-            # The stock Pro image intentionally stops at a one-time region
-            # choice. HMP keyboard input does not drive this firmware screen;
-            # treat the fully rendered selector as its first-run readiness
-            # marker instead of falsely reporting a failed boot.
+            # The stock Pro image boots to a one-time region choice. HMP
+            # keyboard input did not advance it in this run, so treat the
+            # fully rendered selector as startup readiness and do not claim
+            # that the Home screen was reached.
             return self.wait_for("region", lambda s: "select region" in s and "global" in s)
         else:
             self.wait_for("language", lambda s: "1/3" in s and "back select" in s)
