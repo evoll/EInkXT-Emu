@@ -45,7 +45,7 @@ if [ "${TURBO:-0}" = 1 ]; then
     timing=(-icount "shift=$shift_bits,sleep=off")
     while IFS= read -r arg; do
         timing+=("$arg")
-    done < <(sh "$ROOT/eink-qemu/turbo-args.sh" "$machine")
+    done < <(sh "$ROOT/eink-qemu/turbo-args.sh" "$machine" "${X4PANEL:-}")
 fi
 machine_args=$machine
 # Optional QEMU diagnostics for the blank-ROM smoke test. Keep the default
