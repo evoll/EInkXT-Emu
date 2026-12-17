@@ -190,7 +190,7 @@ void Esp32_sendFrame(Esp32WifiState *s, mac80211_frame *frame,int length, int si
     }
     if (dscr == 0) {
         qemu_log_mask(LOG_GUEST_ERROR,
-                      "Wi-Fi RX frame dropped: no descriptor left in the list\\n");
+                      "Wi-Fi RX frame dropped: no descriptor left in the list\n");
         return;
     }
     if (length < IEEE80211_HEADER_SIZE || length > IEEE80211_FRAME_CAPACITY) {
@@ -206,7 +206,7 @@ void Esp32_sendFrame(Esp32WifiState *s, mac80211_frame *frame,int length, int si
     }
     if (!item.owner) {
         qemu_log_mask(LOG_GUEST_ERROR,
-                      "Wi-Fi RX frame dropped: descriptor %#x not owned by the MAC\\n",
+                      "Wi-Fi RX frame dropped: descriptor %#x not owned by the MAC\n",
                       dscr);
         return;
     }
