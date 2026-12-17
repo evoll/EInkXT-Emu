@@ -1,6 +1,6 @@
 # Stage 34.29 — Seed Stock X4 Classic LittleFS in the CLI
 
-Date: 2026-12-15
+Date: 2026-12-15 (CI follow-up: 2026-12-17)
 Repository: https://github.com/evoll/eink-qemu
 Branch: `feature/x4classic-stock-otadata-seed-stage34-25`
 Base commit: `2e54a93067d6fc4b111a3d468702e390f14a0fb7`
@@ -23,12 +23,19 @@ Base commit: `2e54a93067d6fc4b111a3d468702e390f14a0fb7`
 
 - `git diff --check` and Python syntax parsing passed for the implementation
   and updated test module.
-- Push and pull-request workflows 265/266 for base commit `2e54a93` were still
-  running with no failures observed at the last check. This follow-up's CI
-  result is pending.
+- Local targeted run: `python3 -m unittest eink-qemu.tests.test_x4classic_boot
+  eink-qemu.tests.test_mkflash -v` passed 22 tests; 6 were skipped because the
+  QEMU binary, ESP-IDF, or optional reference firmware was unavailable.
+- Push workflow run [271](https://github.com/evoll/eink-qemu/actions/runs/49512989162)
+  completed with an overall `failure` conclusion because some matrix jobs were
+  cancelled. The Linux Xtensa job passed, including “Test X4 Classic board and
+  flash composition”; the x86_64 Linux CLI job passed. The cancelled macOS ARM
+  CLI and selected macOS build jobs mean the full matrix is not confirmed.
 - No X4 Classic hardware test is claimed.
 
 ## Next step
 
-Check the CI run triggered by this commit and confirm the new flash-composition
-test and platform build matrix.
+Repeat the cancelled CI jobs if the full platform matrix must be confirmed,
+then test the composed Stock X4 Classic image on hardware. The current evidence
+confirms flash composition in CI, not a successful physical boot to the home
+screen.
