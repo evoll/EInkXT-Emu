@@ -62,11 +62,14 @@ across every profile at emulator commit
   Picco.
 
 These tests use firmware inside the emulator; no physical device is required.
-The exact private firmware binaries remain outside the repository. Re-run the
-full matrix on the latest PR artifact before claiming those same end-to-end
-results at the new head. A current saved X4 Classic app was composed with the
-new artifact's `mkflash.py`; a full screen-level matrix at the current head
-has not yet completed.
+The exact private firmware binaries remain outside the repository. A CrossPoint
+2.1.0 development build has now reached Home on all five profiles on the latest
+PR QEMU artifact; the detailed hashes and panel results are in
+[Stage 34.31](STAGE-34.31.md). This does not refresh the factory XTEINK
+first-run/reader matrix, which remains anchored to emulator commit
+`d8b5c02dd7c805db19432d17766e713a687b32f1`. The user-supplied inkMOD 1.1.11
+Pro binary has a separate guest-side null-framebuffer fault documented in
+[INKMOD-1.1.11.md](INKMOD-1.1.11.md).
 
 ## Upstream items still deferred
 

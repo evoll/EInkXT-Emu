@@ -79,3 +79,35 @@ claimed here.
 Screenshots prove the app startup screens and the expected emulated UI only.
 They do not measure physical refresh timing or prove features beyond the
 emulated hardware model.
+
+
+## Current PR artifact retest — CrossPoint development build
+
+Date: 2026-12-17. The emulator WASM artifact from Actions run
+[50146477015](https://github.com/evoll/eink-qemu/actions/runs/50146477015)
+was built from PR code commit `647279840c50b8d74643c8e4bc7d26701e396b49`
+(its merge ref includes the same emulator code). The firmware came from
+CrossPoint CI run
+[50144289863](https://github.com/crosspoint-reader/crosspoint-reader/actions/runs/50144289863),
+source commit `36156d4a7972cacad1a4426808ca91a597711149`; its build string
+identifies `2.1.0-dev-develop-36156d4`. These are development builds, separate
+from the 2.1.0 stable firmware tested above.
+
+| Profile | App size | App SHA-256 | Result on PR artifact |
+| --- | ---: | --- | --- |
+| X3 | 3,659,733 bytes | `d55b5b9c564c6457f044957ff6f59c256a659f94e31913fdb406eb22c1006ded` | Home, 528×792 |
+| X4 | 3,659,733 bytes | `d55b5b9c564c6457f044957ff6f59c256a659f94e31913fdb406eb22c1006ded` | Home, 480×800 |
+| X4 Classic | 3,779,092 bytes | `5479a39889ae11fab35098016f04570a05855c9b12108247687bddea742f5eee` | Home, 480×800 |
+| X4 Pro | 3,793,069 bytes | `c75d201c38b99ae2fa5f59cde766c106e42aac6b4f3b86c6d98330d288c03363` | Home, 480×800 |
+| Picco | 3,792,187 bytes | `09083a6fc6283f0ca519cd41cb8b1479d098f3930587b1a1f410ef9a153a7f8d` | Home, 480×800 |
+
+Each app was composed with `mkflash.py --machine <profile>` and checked by
+`wasm/profile-smoke.py` with OCR and panel-size assertions. The shared empty
+64 MiB FAT32 card had SHA-256
+`99761ba7ab9297bd1df7f3a743ac620fa503765406d0c3c6fa21d1b9f162909a`;
+its FAT32 layout parsed successfully in the repository's `FAT.open()` reader.
+This rerun confirms the CrossPoint Home path across all five profiles on the
+current PR code. It does not replace the older factory XTEINK first-run and
+X4 Classic TXT-reader checks, which still need a fresh screen-level run on the
+current artifact. The separate inkMOD 1.1.11 Pro null-framebuffer fault is
+tracked in [INKMOD-1.1.11.md](INKMOD-1.1.11.md).
