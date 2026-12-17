@@ -5,15 +5,15 @@ SHA256 e8c005041aa78976ba0e63067132c861d7e3d7f1f85b015b4d3c132fb3910146.
 
 Composed with mkflash.py --machine x4pro and ran on packaged WASM 241 under Node, icount shift=0,sleep=on, writable FAT32 card. Reproduced Core 1 LoadProhibited at PC 0x4204548c, EXCVADDR 0x000060f0. Backtrace starts 0x42045489, 0x4204666d, 0x420467f1, 0x42046afb, 0x42046ddb, 0x42046ed5. ELF SHA prefix reported c927d60b0. Card CMD13 exchange completed before the crash. Guest reboots afterward.
 
-Binary strings identify inkMOD 1.1.11 x4pro and reference alpzoloto-sudo/inkmod. The v1.1.11 tag has GfxRenderer::drawPixel using a framebuffer pointer; GfxRenderer::begin obtains it from HalDisplay. The first-fault instruction trace and direct pointer watch below confirm the renderer pointer is null at the fault. The reason it is null (allocation failure versus display/renderer handoff) remains unconfirmed without a matching ELF or diagnostic build.
+Binary strings identify inkMOD 1.1.11 x4pro and reference alpzoloto-sudo/inkmod. The v1.1.11 source calls `GfxRenderer::drawPixel` with a null framebuffer pointer at the first failing pixel write; a direct watch confirms the pointer value is zero. This is a guest-firmware fault, not an unsupported instruction or proof of a QEMU panel defect.
 
-Next: inspect HalDisplay initialization and selected driver at v1.1.11; capture stable guest instruction trace around the first exception; compare display detection and allocation with working CrossPoint. Do not mask the guest exception. Keep user binary out of repository. Power investigation for Classic remains open.
+The source-level build difference is confirmed: `x4classic-release` defines `FREEINK_FB_PSRAM=1`, while `x4pro-release` does not. This makes the Pro framebuffer allocation path the leading cause, but a patched Pro image has not yet been built, so the exact allocation failure remains unverified. Keep the vendor image out of the repository and do not mask the guest exception in QEMU.
 
 ## First-execution instruction trace
 
 Captured translated instructions before the first panic using -d in_asm,guest_errors and -dfilter 0x42045440..0x420454c0. Unlike live disassembly after reboot, this records the executed block reliably.
 
-At 0x42045473 the code loads the target pointer from A2+20, loads row stride at A2+28, multiplies the row, adds x/8, then reads the target byte at 0x4204548c. The non-strip branch and this sequence match GfxRenderer::drawPixel. The panic address is 0x60f0, consistent with a null target plus pixel offset. Capture the base load directly next to distinguish null allocation from later pointer corruption.
+At 0x42045473 the code loads the target pointer from A2+20, loads row stride at A2+28, multiplies the row, adds x/8, then reads the target byte at 0x4204548c. The non-strip branch and this sequence match GfxRenderer::drawPixel. The panic address is 0x60f0, consistent with a null target plus pixel offset. The later direct pointer watch confirmed a null framebuffer member at the first fault.
 
 At tag v1.1.11 FreeInkDisplay::begin sets frameBuffer0=allocFrameBufferStorage(), then frameBuffer=frameBuffer0. Failure is tolerated during memset but later clear/draw routines dereference the pointer. allocFrameBufferStorage only attempts MALLOC_CAP_SPIRAM when FREEINK_FB_PSRAM is set, otherwise malloc(bufferSize). platformio.ini sets FREEINK_FB_PSRAM=1 for Classic, while x4pro-release has BOARD_HAS_PSRAM without that framebuffer flag. main calls display.begin then renderer.begin in order. Allocation failure remains a hypothesis until the returned pointer and heap state are captured.
 

@@ -5,12 +5,15 @@ Total output lines: 1137
 
 eink-qemu is based on upstream **QEMU 11.1.2**, with ported Espressif SoC models,
 and simulates the **Xteink X4 Pro** (ESP32-S3R8, 16 MB flash, 8 MB octal PSRAM)
-and provides a separate **Xteink X4 Classic** ESP32-S3 machine profile, closely
-enough to run **any
-unmodified X4 Pro firmware**: the stock firmware, CrossInk, CrossDink, or a bare
-ESP-IDF/Arduino app. It also simulates the **Xteink X3** (ESP32-C3; see the X3
-section) for the CrossPoint X3/X4 binary. The goal is firmware development without the physical device:
-the screen, SD card, keys, touch, clock and battery behave like the board.
+and provides a separate **Xteink X4 Classic** ESP32-S3 machine profile.
+Compatibility is validated against specific firmware builds and device
+profiles; it is not a blanket guarantee for every firmware image. The tested
+matrix includes factory XTEINK firmware and CrossPoint builds across X3, X4,
+X4 Classic, X4 Pro, and Picco (see the compatibility checkpoints). The emulator
+also supports CrossInk, CrossDink, and bare ESP-IDF/Arduino applications, with
+coverage depending on each image's hardware use. The goal is firmware
+development without the physical device: the screen, SD card, keys, touch,
+clock and battery behave like the board.
 The tools assume ESP-IDF and nothing else about the firmware; what they know
 about particular firmware (CrossPoint's boot milestones, render times and X3
 NVS entry, the stock firmware's boot gate) is data in
@@ -21,6 +24,15 @@ instead, from the datasheets and the board, not from one firmware's driver: anot
 firmware may use the same chip differently (hardware SPI CS, DMA, other panel
 commands). CrossDink (`prokrypt/CrossDink`, read-only for you) is the reference
 firmware for testing because its drivers are readable and it logs a lot.
+
+
+
+The user-supplied inkMOD 1.1.11 X4 Pro image is a known firmware-side
+exception: it faults when its renderer writes through a null framebuffer.
+The matching v1.1.11 source enables `FREEINK_FB_PSRAM=1` for the Classic
+release but not for the Pro release. The emulator does not suppress that guest
+fault; see [the investigation](docs/dev-checkpoints/INKMOD-1.1.11.md) and the
+[upstream build configuration](https://github.com/alpzoloto-sudo/inkmod/blob/v1.1.11/platformio.ini#L171).
 
 ## X4 Classic hardware profile
 
