@@ -202,6 +202,12 @@ jobs:
           QEMU_XTENSA: ${{ github.workspace }}/install/qemu/bin/qemu-system-xtensa
         run: python3 -m unittest eink-qemu.tests.test_x4classic_boot eink-qemu.tests.test_esp32s3_spi_transfer eink-qemu.tests.test_mkflash eink-qemu.tests.test_wifi_dma -v
 
+      - name: Test X3 Wi-Fi DMA
+        if: matrix.target == 'riscv32-softmmu' && endsWith(matrix.platform, '-linux-gnu')
+        env:
+          QEMU_RISCV32: ${{ github.workspace }}/install/qemu/bin/qemu-system-riscv32
+        run: python3 -m unittest eink-qemu.tests.test_wifi_dma.WifiActionFramesC3 -v
+
       - name: Bundle Windows DLLs (${{ matrix.target }} @ ${{ matrix.platform }})
         if : ${{ matrix.platform == 'x86_64-w64-mingw32' }}
         run: |
