@@ -126,7 +126,8 @@ static void ssd1677_ram_write(Ssd1677State *s, int plane, uint8_t v)
 
     bool xinc = s->entry & 1, yinc = s->entry & 2;
     bool y_first = s->entry & 4;
-    bool x_at_end = xinc ? (s->xc + 8 > s->xe) : (s->xc <= s->xe);
+    bool x_at_end = xinc ? (s->xc + 8 > s->xe)
+                             : ((s->xc & ~7u) <= s->xe);
     bool y_at_end = yinc ? s->yc >= s->ye : s->yc <= s->ye;
 
     if (y_first) {
