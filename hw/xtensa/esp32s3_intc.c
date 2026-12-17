@@ -57,6 +57,34 @@ static void esp32s3_intmatrix_irq_handler(void *opaque, int n, int level)
     }
 }
 
+/* Each CPU block holds 99 source maps followed by INTR_STATUS_0..3. */
+#define ESP32S3_INT_SOURCES        99
+#define ESP32S3_INTR_STATUS_OFFSET (ESP32S3_INT_SOURCES * sizeof(uint32_t))
+#define ESP32S3_INTR_STATUS_WORDS  4
+
+static bool is_status_register(hwaddr addr)
+{
+    hwaddr offset = addr % (ESP32S3_INT_MATRIX_INPUTS * sizeof(uint32_t));
+    return offset >= ESP32S3_INTR_STATUS_OFFSET &&
+           offset < ESP32S3_INTR_STATUS_OFFSET +
+                   ESP32S3_INTR_STATUS_WORDS * sizeof(uint32_t);
+}
+
+static uint32_t read_status_word(Esp32s3IntMatrixState *s, hwaddr addr)
+{
+    hwaddr offset = addr % (ESP32S3_INT_MATRIX_INPUTS * sizeof(uint32_t));
+    int first = (offset - ESP32S3_INTR_STATUS_OFFSET) /
+                sizeof(uint32_t) * 32;
+    uint32_t word = 0;
+
+    for (int bit = 0; bit < 32 && first + bit < ESP32S3_INT_SOURCES; bit++) {
+        if (s->irq_level[first + bit]) {
+            word |= 1u << bit;
+        }
+    }
+    return word;
+}
+
 static inline uint8_t* get_map_entry(Esp32s3IntMatrixState* s, hwaddr addr)
 {
     int source_index = addr / sizeof(uint32_t);
@@ -74,6 +102,9 @@ static inline uint8_t* get_map_entry(Esp32s3IntMatrixState* s, hwaddr addr)
 static uint64_t esp32s3_intmatrix_read(void* opaque, hwaddr addr, unsigned int size)
 {
     Esp32s3IntMatrixState *s = ESP32S3_INTMATRIX(opaque);
+    if (is_status_register(addr)) {
+        return read_status_word(s, addr);
+    }
     uint8_t* map_entry = get_map_entry(s, addr);
     return (map_entry != NULL) ? *map_entry : 0;
 }
@@ -84,6 +115,9 @@ static void esp32s3_intmatrix_write(void* opaque, hwaddr addr, uint64_t value, u
     info_report("\x1b[31m[INTC] esp32s3_intmatrix_write  addr = %ld, value=%ld\x1b[0m", addr, value);
 #endif // INTC_DEBUG
     Esp32s3IntMatrixState *s = ESP32S3_INTMATRIX(opaque);
+    if (is_status_register(addr)) {
+        return;
+    }
     uint8_t* map_entry = get_map_entry(s, addr);
     if (map_entry != NULL) {
         int cpu = addr / (ESP32S3_INT_MATRIX_INPUTS * sizeof(uint32_t));
