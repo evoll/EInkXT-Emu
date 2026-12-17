@@ -99,9 +99,21 @@ static void ssd1677_busy_done(void *opaque)
     qemu_set_irq(s->busy, 0);
 }
 
+static uint8_t ssd1677_reverse_bits(uint8_t value)
+{
+    value = ((value & 0x55) << 1) | ((value >> 1) & 0x55);
+    value = ((value & 0x33) << 2) | ((value >> 2) & 0x33);
+    return (value << 4) | (value >> 4);
+}
+
 static void ssd1677_ram_write(Ssd1677State *s, int plane, uint8_t v)
 {
     s->ram_writes[plane]++;
+    /* X decrement starts each byte at its high pixel; reverse wire bit order
+     * so bit 7 maps to the addressed X and bit 0 to X - 7. */
+    if (!(s->entry & 1)) {
+        v = ssd1677_reverse_bits(v);
+    }
     /* The X4 firmware programs the SSD1677 X window in pixel coordinates
      * (0..799), while each RAM transfer advances by one 8-pixel byte column.
      * Keep the controller-visible pixel address separate from the RAM index.
