@@ -159,3 +159,33 @@ the browser emulator rendered the firmware's Language screen and reported
 `Ready` after the display settled. This is a visual first-run check only; the
 Node smoke result above separately covers Home and SD/TXT reading. Screenshots
 were kept in temporary local test evidence and were not committed.
+
+
+## Current artifact retest — restored user firmware images
+
+The WASM artifact `eink-qemu-g138095a4-wasm` from Actions run
+[50174528217](https://github.com/evoll/eink-qemu/actions/runs/50174528217)
+was tested with user-provided inputs restored from Library after the temporary
+workspace was pruned. The artifact ZIP SHA-256 is
+`aaf8ef7ad2256b9a3ff50542a7b86995f9349b660f856092792b17c04176843a`.
+
+The alternate X4 Classic application is 6,420,128 bytes, SHA-256
+`607a6ea1943fd40b8204e1df5aeafeaaeb7011292697ef745fc6557ba6227f06`.
+Composed with `mkflash.py --machine x4classic --panel ssd1677`, the 16 MiB
+flash image SHA-256 is
+`bc1fc5da6b3b864c55b7afee5660fb0479ede5609a86bacdba33dc19cd3b20fa`.
+The current-artifact `stock-profile-smoke.py` run with a blank FAT32 card and
+SSD1677 reached Language → First Use → Home. The Node smoke used Turbo pacing;
+it verifies guest screens, not physical refresh timing.
+
+The supplied Pro image is inkMOD 1.1.11, 4,428,576 bytes,
+SHA-256 `e8c005041aa78976ba0e63067132c861d7e3d7f1f85b015b4d3c132fb3910146`.
+On the X4 Pro profile with SSD1677, the current artifact reproduced the known
+Core 1 `LoadProhibited` at `EXCVADDR=0x000060f0`; OCR did not find the region
+screen. This is the known inkMOD guest failure, not a factory-image result.
+See [INKMOD-1.1.11.md](INKMOD-1.1.11.md).
+
+These fresh runs update the X4 Classic alternate-app and inkMOD Pro evidence.
+The full XTEINK factory first-run matrix for X3, X4, Classic, and Pro remains
+the earlier run recorded above; the Pro image retested here is inkMOD, not the
+vendor factory firmware. No firmware binaries or screenshots were committed.
