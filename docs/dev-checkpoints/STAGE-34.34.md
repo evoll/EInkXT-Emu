@@ -1,4 +1,4 @@
-# Stage 34.34 — Keep Intel macOS dependency setup bounded
+# Stage 34.34 — Bound Intel macOS dependency setup
 
 Date: 2026-12-18
 Repository: https://github.com/evoll/eink-qemu
@@ -6,24 +6,33 @@ Branch: `feature/x4classic-stock-otadata-seed-stage34-25`
 
 ## Diagnosis
 
-The successful Intel macOS QEMU job `154807510534` spent about 81 minutes in
-`prerequisites-macos.sh` before reaching QEMU configuration. Its Homebrew log
-said the Intel runner had no current bottles and would build 19 formulae from
-source. Homebrew treated already-installed GLib, libgcrypt, libpng and pkgconf
-as outdated and started upgrading them, along with Python and SDL dependencies.
-The QEMU build itself then completed successfully.
+The earlier successful Intel macOS QEMU job `154807510534` spent about
+81 minutes in `prerequisites-macos.sh`. A first mitigation disabled Homebrew
+auto-update and upgrades of explicitly requested installed formulae.
+
+The fresh Intel jobs on commit `169f353` still spent 57m31s and 73m43s in
+prerequisite setup. Their Homebrew logs say there are no bottles for Intel
+macOS and show 15 formulae building from source. Installing the missing
+`libslirp`, `python3`, and `sdl2` also pulled upgrades such as OpenSSL 4,
+Python 3.15, and other unrelated dependencies. QEMU configure and both
+x86_64 macOS targets ultimately succeeded, but the first mitigation did not
+remove the long dependency build.
 
 ## Changes
 
-- Disable Homebrew auto-update and automatic upgrades of already-installed
-  formulae in both QEMU and desktop macOS dependency-install steps. Missing
-  packages such as libslirp and dosfstools remain installable.
-- Remove the extra debug `configure --help` invocation from the macOS configure
-  script; the normal configure command already reports errors and its Meson log.
+- Retain the no-auto-update/no-upgrade settings and suppress the installed
+  dependents check.
+- On Intel, reuse preinstalled GLib, libgcrypt, libpng, CMake, Ninja, Pixman,
+  pkg-config, and Python. Install a pinned Meson into a temporary Python venv,
+  then install SDL3, SDL2 compatibility, and libslirp without pulling their
+  Homebrew dependency trees.
+- Keep the standard Homebrew installation path on Apple Silicon, where bottles
+  are available.
+- Remove the debug-only `configure --help` invocation from the macOS
+  configure script.
 
 ## Validation
 
-- Both macOS shell scripts pass `bash -n`.
-- `git diff --check` passes.
-- A fresh Intel macOS workflow run is required to confirm the install step now
-  finishes without rebuilding the runner's outdated Homebrew packages.
+- The prior Intel run proves that configure and QEMU build succeed, but its
+  dependency install remains too slow.
+- The new Intel installation path is awaiting CI on the next branch commit.
