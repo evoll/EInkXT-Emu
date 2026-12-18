@@ -38,7 +38,9 @@ device property.
   X3, X4, and X4 Classic reached Home. X4 Pro reached Home with the verified
   4000 ms initial Power hold and SSD1677 panel.
 - The X4 Pro qtest regression for WEL-after-erase/program passed in the same
-  Linux Xtensa job. The full Stage 34.33 qtest change awaits CI.
+  Linux Xtensa job. The first Stage 34.33 run exposed an older qtest that still
+  expected the former 1500 ms key hold; it now verifies the 4000 ms property
+  and checks release immediately before and after that interval.
 - The initial Stage 34.32 smoke without the longer boot hold now serves as a
   regression record for the factory boot preflight's required physical input;
   the emulator no longer silently treats that shutdown as a QIO/display issue.
