@@ -1,44 +1,47 @@
-# Stage 34.35 — Merge, final validation, and 0.9.5 release preparation
+# Stage 34.35 — Licorice UC8279 scan correction
 
 Date: 2026-12-18
 Repository: https://github.com/evoll/eink-qemu
-Base merge: `eefea3fe8a3fee6e338df3d5d7a3e0cef483bdb3` (PR #7)
+Branch: `main`
+Previous checkpoint: Stage 34.34
+Pull request: #9 — https://github.com/evoll/eink-qemu/pull/9
+Merge commit: `5c4f7a1de1d79b18fc1adb98d0b7e8c8f70a6e68`
 
-## Result
+## Change
 
-Merged the XTEINK factory boot and X4 Classic SPI SD work into `main`.
-The previous release tag is `0.9.4`; this checkpoint prepares the next
-version, `0.9.5`. Desktop package, Tauri, and Cargo lock metadata are aligned
-to that version.
+Licorice writes UC8279 PSR `3B 48` (UD=1, SHL=0). The emulator previously
+applied the forward-scan 120-gate offset after reversing the gate scan, moving
+the image. Reverse scan now maps visible rows from RAM 479 down to 0; forward
+scan retains rows 120 through 599. The shared UC8279 model covers X4 Pro and
+X4 Classic. A regression case records the Licorice PSR mapping.
 
-## Final checks
+The panel test helper was also corrected to select only the requested QMP
+properties, excluding the final QMP quit response.
 
-- Local: `python3 -m unittest eink-qemu.tests.test_mkflash` — 18 passed,
-  2 optional reference-image tests skipped.
-- Local: `node --test eink-qemu/wasm/web/flash-image.test.mjs` — 14 passed.
-- Local: Python compilation for `test_x4pro_boot.py` and
-  `test_s3_sleep.py`, Bash syntax checks for the stock smoke and macOS
-  scripts, and `git diff --check` — passed.
-- PR #7 latest Actions run `50291741601`: WASM compatibility smoke, Linux
-  Xtensa/RISC-V, Windows Xtensa/RISC-V, Intel macOS Xtensa/RISC-V/CLI, and
-  Apple Silicon Xtensa builds passed. Apple Silicon RISC-V and Apple Silicon
-  CLI jobs were cancelled and did not provide results.
-- Factory firmware matrix on artifact `eink-qemu-g169f353b-wasm`, run
-  `50251954279`: X3 V6.5.5, X4 V6.5.5, X4 Classic V7.2.5, and X4 Pro V7.6.8
-  all reached Home. This is emulator validation, not physical-device testing.
-- X4 Classic stock SD folder listing and TXT read were validated in the
-  earlier recorded tests; the latest four-profile factory run used an empty
-  card and validated first-run Home only.
+## Verification
 
-## Release
+- Replayed the provided factory Licorice X4 Pro and X4 Classic firmware images
+  with their matching profiles, UC8279-68, and SLIRP networking. Both show the
+  complete 480x800 first-run language screen after the fix; pre-fix captures
+  show the displacement.
+- Linux Xtensa test set: 120 tests, 105 passed and 15 skipped because optional
+  C3 binaries, reference files, or ESP-IDF were unavailable.
+- X4 Pro and X4 Classic display setup UI checks: 4 passed.
+- `git diff --check`: passed.
+- GitHub Actions passed Linux x86_64/ARM64, Windows, macOS Intel builds, CLI,
+  WASM and the other completed matrix jobs. Apple Silicon QEMU matrix jobs
+  were cancelled by Actions; they did not report code failures and remain
+  unverified in this run.
 
-Tag `0.9.5` is intended to run the repository's tagged release workflow.
-The workflow creates a draft release after the full tag build matrix succeeds.
-Publish the draft only after confirming all required release jobs and assets.
+Firmware binaries and generated screenshots remain outside the repository.
 
-## Remaining checks
+## Version
 
-- Re-run the cancelled Apple Silicon RISC-V and CLI jobs in a future full
-  matrix if full coverage is required; the tagged release workflow will build
-  those targets again.
-- No physical XTEINK hardware was available for acceptance testing.
+Desktop package metadata is aligned at `0.9.6` for the post-merge release.
+
+## Follow-up
+
+- Retry the cancelled Apple Silicon QEMU matrix jobs before treating the full
+  platform matrix as green.
+- Keep this fix scoped to reverse UC8279 scan mapping; CrossPoint forward scan
+  remains unchanged.
