@@ -21,9 +21,24 @@ case "$(uname -s)" in
     Darwin) ;;
     *) echo "bundle-qemu.sh: only macOS is supported so far (see README.md, Packaging)" >&2; exit 2 ;;
 esac
+
+# The build and desktop-packaging jobs run on separate workers. Before the
+# dylibs are copied and rewritten below, QEMU's @rpath dependencies must still
+# be discoverable in Homebrew's prefix (especially on Intel, where SDL2 is
+# built from source into /usr/local/lib).
+if command -v brew >/dev/null 2>&1; then
+    brew_lib=$(brew --prefix)/lib
+    DYLD_LIBRARY_PATH=$brew_lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}
+    export DYLD_LIBRARY_PATH
+fi
+
 for name in qemu-system-riscv32 qemu-system-xtensa; do
     [ -x "$build/$name" ] || { echo "bundle-qemu.sh: $build/$name is missing; build QEMU first" >&2; exit 1; }
-    case "$("$build/$name" -machine none -netdev help)" in
+    if ! backends=$("$build/$name" -machine none -netdev help 2>&1); then
+        echo "bundle-qemu.sh: cannot start $name before packaging: $backends" >&2
+        exit 1
+    fi
+    case "$backends" in
         *vmnet-bridged*) ;;
         *) echo "bundle-qemu.sh: $name needs --enable-vmnet for bridged Wi-Fi" >&2; exit 1 ;;
     esac

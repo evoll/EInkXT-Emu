@@ -1,0 +1,52 @@
+# Stage 34.37 — Intel macOS desktop packaging
+
+Date: 2026-12-19  
+Repository: `https://github.com/evoll/eink-qemu`  
+Branch: `fix/intel-macos-build-timeouts`  
+Base: `94d373b2b5c9849b7b46ba16b5961cfc8630bd5f`
+
+## Reproduced issue
+
+GitHub Actions run [50404392079](https://github.com/evoll/eink-qemu/actions/runs/50404392079)
+passed the Intel macOS QEMU Xtensa and RISC-V builds and the Intel CLI build.
+Its Intel desktop job then failed during QEMU staging:
+
+```text
+Library not loaded: @rpath/libSDL2-2.0.0.dylib
+Reason: no LC_RPATH's found
+bundle-qemu.sh: qemu-system-riscv32 needs --enable-vmnet for bridged Wi-Fi
+```
+
+The dependency step completed in about 4 minutes 52 seconds. It compiled the
+pinned SDL2 and libslirp dependencies and installed `dosfstools`; this was a
+slow step, not an infinite build. The QEMU binaries required Homebrew's library
+path before bundling, but the desktop job did not set it.
+
+## Changes
+
+- Make `bundle-qemu.sh` add `$(brew --prefix)/lib` to `DYLD_LIBRARY_PATH` for
+  its pre-bundle QEMU checks. If QEMU cannot start, print the loader error
+  instead of reporting only a misleading missing-vmnet message.
+- Remove the extra macOS `brew install dosfstools`. macOS SD tests use the
+  system `/sbin/fsck_msdos`; the Linux/WASM job tests with `dosfstools`.
+- Add GitHub Actions job and step time limits and network timeouts/retries to
+  the Intel macOS dependency path.
+- Add a regression test that runs the macOS bundler against fake QEMU binaries
+  and verifies both see the Homebrew runtime library path.
+- Correct the upstream audit: PR #7 and PR #9 are merged to `main`.
+
+## Local verification
+
+- `sh -n eink-qemu/desktop/scripts/bundle-qemu.sh`
+- `bash -n .github/workflows/scripts/prerequisites-macos.sh`
+- `git diff --check`
+- `python3 -m unittest eink-qemu.tests.test_panel_launchers eink-qemu.tests.test_wifi_launchers -v`
+  — 5 tests passed, including the new macOS library-path regression.
+- Parsed `.github/workflows/build.yml` with PyYAML successfully.
+
+## Remaining verification
+
+The local Linux container does not provide a native macOS runtime or QEMU build
+toolchain. The workflow must run on `macos-15-intel` after this change is pushed;
+its Intel desktop build, tests, and package step are the acceptance check for
+this stage. No release version or tag has been changed here.
