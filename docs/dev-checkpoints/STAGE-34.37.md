@@ -22,11 +22,18 @@ pinned SDL2 and libslirp dependencies and installed `dosfstools`; this was a
 slow step, not an infinite build. The QEMU binaries required Homebrew's library
 path before bundling, but the desktop job did not set it.
 
+After fixing that loader path, PR workflow run 437 exposed a second issue:
+the bundler assumed every `libSDL2-2.0.0.dylib` came from Homebrew
+`sdl2-compat` and therefore required SDL3. The Intel build instead uses the
+upstream SDL2 library with the same install name; it must not bundle SDL3.
+
 ## Changes
 
 - Make `bundle-qemu.sh` add `$(brew --prefix)/lib` to `DYLD_LIBRARY_PATH` for
   its pre-bundle QEMU checks. If QEMU cannot start, print the loader error
   instead of reporting only a misleading missing-vmnet message.
+- Add SDL3 to the bundle only when the resolved SDL2 library is in Homebrew's
+  `sdl2-compat` Cellar; native SDL2 does not load it.
 - Remove the extra macOS `brew install dosfstools`. macOS SD tests use the
   system `/sbin/fsck_msdos`; the Linux/WASM job tests with `dosfstools`.
 - Add GitHub Actions job and step time limits and network timeouts/retries to
@@ -46,7 +53,8 @@ path before bundling, but the desktop job did not set it.
 
 ## Remaining verification
 
-The local Linux container does not provide a native macOS runtime or QEMU build
-toolchain. The workflow must run on `macos-15-intel` after this change is pushed;
-its Intel desktop build, tests, and package step are the acceptance check for
-this stage. No release version or tag has been changed here.
+The local Linux container does not provide a native macOS runtime. PR run 437
+passed the platform builds, then failed in Intel desktop staging on the SDL3
+assumption above. The updated branch needs a fresh full workflow run; its
+Intel desktop build, tests, and package step are the acceptance check for this
+stage. No release version or tag has been changed here.

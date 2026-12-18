@@ -81,11 +81,14 @@ def homebrew_lib():
     return '/opt/homebrew/lib' if os.path.isdir('/opt/homebrew/lib') else '/usr/local/lib'
 
 HOMEBREW_LIB = homebrew_lib()
-# Libraries opened with dlopen() that otool cannot see: (Homebrew name, bundled
-# name). QEMU links SDL2 even with -display eink, and Homebrew's sdl2-compat
-# opens SDL3 from its load-time initializer, trying @loader_path/libSDL3.dylib
-# first; if that fails it blocks on a modal "Failed loading SDL3" alert.
-DLOPENED = {'libSDL2-2.0.0.dylib': [('libSDL3.0.dylib', 'libSDL3.dylib')]}
+
+def dlopened(path, base):
+    # Homebrew's sdl2-compat opens SDL3 from its load-time initializer, trying
+    # @loader_path/libSDL3.dylib first. The Intel build uses upstream SDL2
+    # directly, which has the same install name but does not need SDL3.
+    if base == 'libSDL2-2.0.0.dylib' and '/Cellar/sdl2-compat/' in os.path.realpath(path):
+        return [('libSDL3.0.dylib', 'libSDL3.dylib')]
+    return []
 
 def run(*args):
     return subprocess.run(args, check=True, capture_output=True, text=True).stdout
@@ -155,7 +158,7 @@ while queue:
             sources[target] = real
             executables[target] = executables[path]
             queue.append(target)
-            for source, extra in DLOPENED.get(base, []):
+            for source, extra in dlopened(real, base):
                 if extra not in bundled:
                     # Beside the library that opens it first, then Homebrew's lib.
                     beside = os.path.join(os.path.dirname(real), source)

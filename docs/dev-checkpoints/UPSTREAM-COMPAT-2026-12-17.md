@@ -100,5 +100,6 @@ finish before recording the cross-platform matrix as fully green.
   separate packaging job ran QEMU before resolving SDL2 from Homebrew's
   `@rpath` (`DYLD_LIBRARY_PATH` was absent). The macOS bundler now supplies
   Homebrew's library directory for its pre-bundle checks and reports loader
-  errors directly. Follow-up network/job timeouts and removal of the extra
-  `dosfstools` Homebrew install are pending CI verification.
+  errors directly. PR run 437 then exposed the overly broad SDL3 bundling rule;
+  the bundler now distinguishes native SDL2 from Homebrew `sdl2-compat`. The
+  network/job timeouts and updated bundler remain pending CI verification.
