@@ -580,10 +580,15 @@ static uint64_t uc8179_refresh(Uc8179State *s)
     }
     timer_del(&s->drift_timer);
     uc8179_relax(s, now, now > s->t_refresh);
-    /* Apply the controller's gate-scan and source-shift directions. */
+    /* Apply the controller's gate-scan and source-shift directions. The
+     * UC8279 X4 glass is bonded to gates 120..599 when scanned forward
+     * (PSR UD=0). Licorice selects UD=1, which reverses the scan before the
+     * panel's 120-gate padding: the visible RAM rows are then 479..0. Adding
+     * the offset after reversing used rows 599..120 and shifted Licorice's
+     * picture by 120 rows. */
     for (int y = 0; y < H; y++) {
-        int r = (s->psr & PSR_UD ? H - 1 - y : y) +
-                (s->uc8279_68 ? H_ADDR - H : 0);
+        int r = s->psr & PSR_UD ? H - 1 - y :
+                y + (s->uc8279_68 ? H_ADDR - H : 0);
         for (int x = 0; x < W; x++) {
             int c = s->psr & PSR_SHL ? x : W - 1 - x;
             if (s->uc8279_68 &&
