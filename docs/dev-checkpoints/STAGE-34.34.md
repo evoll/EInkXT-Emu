@@ -11,28 +11,29 @@ The earlier successful Intel macOS QEMU job `154807510534` spent about
 auto-update and upgrades of explicitly requested installed formulae.
 
 The fresh Intel jobs on commit `169f353` still spent 57m31s and 73m43s in
-prerequisite setup. Their Homebrew logs say there are no bottles for Intel
-macOS and show 15 formulae building from source. Installing the missing
-`libslirp`, `python3`, and `sdl2` also pulled upgrades such as OpenSSL 4,
-Python 3.15, and other unrelated dependencies. QEMU configure and both
-x86_64 macOS targets ultimately succeeded, but the first mitigation did not
-remove the long dependency build.
+prerequisite setup. Their Homebrew logs reported no bottles for Intel macOS
+and 15 formulae building from source, including dependency upgrades such as
+OpenSSL 4 and Python 3.15. QEMU configure and both x86_64 macOS targets
+ultimately succeeded, but the first mitigation did not remove the long build.
+
+The next attempt on `feebddf` avoided those dependency trees, but Homebrew's
+unsupported `--ignore-dependencies` option caused the SDL3 build to fail
+during CMake configuration. That approach was discarded.
 
 ## Changes
 
-- Retain the no-auto-update/no-upgrade settings and suppress the installed
-  dependents check.
-- On Intel, reuse preinstalled GLib, libgcrypt, libpng, CMake, Ninja, Pixman,
-  pkg-config, and Python. Install a pinned Meson into a temporary Python venv,
-  then install SDL3, SDL2 compatibility, and libslirp without pulling their
-  Homebrew dependency trees.
-- Keep the standard Homebrew installation path on Apple Silicon, where bottles
-  are available.
-- Remove the debug-only `configure --help` invocation from the macOS
-  configure script.
+- Keep the no-auto-update/no-upgrade settings for Homebrew and suppress its
+  installed-dependents check.
+- On Intel, use the runner's preinstalled GLib, libgcrypt, libpng, CMake, Ninja,
+  Pixman, pkgconf, and Python without asking Homebrew to upgrade them.
+- Build SDL 2.32.10 from the upstream release archive with a checked SHA-256.
+- Build libslirp from the exact commit already pinned in QEMU's
+  `subprojects/slirp.wrap`, using Meson, Ninja, and the runner's GLib.
+- Keep Homebrew binary-package installation for Apple Silicon.
 
 ## Validation
 
-- The prior Intel run proves that configure and QEMU build succeed, but its
-  dependency install remains too slow.
-- The new Intel installation path is awaiting CI on the next branch commit.
+- The previous Intel run confirms that the x86_64 macOS configure and QEMU
+  build succeed, but its dependency setup remains too slow.
+- The source-build path in this checkpoint is awaiting CI on the next branch
+  commit. Its setup script is syntax-checked before publication.
