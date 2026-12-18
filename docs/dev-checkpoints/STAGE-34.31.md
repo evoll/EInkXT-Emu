@@ -199,5 +199,5 @@ output, so a firmware panic is reported directly instead of being misreported
 as a timeout waiting for the next screen. Python syntax and the fail-fast path
 were checked with a pseudo-terminal input; the supplied inkMOD 1.1.11 Pro image
 was rerun on the current WASM artifact and now reports the Core 1
-`LoadProhibited`/ `EXCVADDR=0x000060f0` panic directly. This confirms diagnosis
+`LoadProhibited` with `EXCVADDR=0x000060f0` panic directly. This confirms diagnosis
 speed only; it does not fix that firmware-side null framebuffer fault.
