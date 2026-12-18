@@ -37,6 +37,7 @@ class StockSmoke:
         self.log = (evidence / "qemu.log").open("wb")
         self.process = None
         self.master = None
+        self.guest_tail = bytearray()
 
     def start(self):
         master, slave = pty.openpty()
@@ -67,8 +68,18 @@ class StockSmoke:
             if not chunk:
                 break
             output.extend(chunk)
+            self.guest_tail.extend(chunk)
+            if len(self.guest_tail) > 16384:
+                del self.guest_tail[:-16384]
             self.log.write(chunk)
             self.log.flush()
+        guest_log = bytes(self.guest_tail)
+        for marker in (b"Guru Meditation Error", b"assert failed:", b"abort() was called"):
+            if marker.lower() in guest_log.lower():
+                excerpt = guest_log.decode("utf-8", errors="replace")[-1200:].strip()
+                raise RuntimeError(
+                    f"Guest firmware panic ({marker.decode()}); see {self.log.name}."
+                    f" Recent guest output:\\n{excerpt}")
         if self.process.poll() is not None:
             raise RuntimeError(f"WASM QEMU exited with code {self.process.returncode}; see {self.log.name}")
         return bytes(output)
