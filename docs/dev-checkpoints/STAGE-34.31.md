@@ -189,3 +189,15 @@ These fresh runs update the X4 Classic alternate-app and inkMOD Pro evidence.
 The full XTEINK factory first-run matrix for X3, X4, Classic, and Pro remains
 the earlier run recorded above; the Pro image retested here is inkMOD, not the
 vendor factory firmware. No firmware binaries or screenshots were committed.
+
+## Stock smoke panic diagnostics
+
+The XTEINK stock smoke runner now checks recent guest console output after
+captures and fails immediately on an ESP32 Guru Meditation, an ESP-IDF
+`assert failed:`, or `abort() was called`. Its error includes the recent guest
+output, so a firmware panic is reported directly instead of being misreported
+as a timeout waiting for the next screen. Python syntax and the fail-fast path
+were checked with a pseudo-terminal input; the supplied inkMOD 1.1.11 Pro image
+was rerun on the current WASM artifact and now reports the Core 1
+`LoadProhibited`/ `EXCVADDR=0x000060f0` panic directly. This confirms diagnosis
+speed only; it does not fix that firmware-side null framebuffer fault.
