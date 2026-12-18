@@ -10,30 +10,32 @@ The earlier successful Intel macOS QEMU job `154807510534` spent about
 81 minutes in `prerequisites-macos.sh`. A first mitigation disabled Homebrew
 auto-update and upgrades of explicitly requested installed formulae.
 
-The fresh Intel jobs on commit `169f353` still spent 57m31s and 73m43s in
-prerequisite setup. Their Homebrew logs reported no bottles for Intel macOS
-and 15 formulae building from source, including dependency upgrades such as
-OpenSSL 4 and Python 3.15. QEMU configure and both x86_64 macOS targets
-ultimately succeeded, but the first mitigation did not remove the long build.
+Fresh Intel jobs on commit `169f353` still spent 57m31s and 73m43s in
+prerequisite setup. Homebrew reported no Intel bottles and 15 formulae building
+from source, including OpenSSL 4 and Python 3.15. QEMU configure and both
+x86_64 targets eventually succeeded, but that approach remained too slow.
 
-The next attempt on `feebddf` avoided those dependency trees, but Homebrew's
-unsupported `--ignore-dependencies` option caused the SDL3 build to fail
-during CMake configuration. That approach was discarded.
+The `feebddf` attempt used Homebrew's unsupported `--ignore-dependencies`
+option and failed during SDL3 CMake configuration. That path was discarded.
+On `196c0f2`, the replacement source-build path completed prerequisites in
+2m25s: SDL2 2.32.10 and the QEMU-pinned libslirp source were installed into the
+runner's Homebrew prefix.
 
 ## Changes
 
-- Keep the no-auto-update/no-upgrade settings for Homebrew and suppress its
-  installed-dependents check.
+- Keep the no-auto-update/no-upgrade Homebrew settings and avoid installing
+  newer dependency trees on Intel.
 - On Intel, use the runner's preinstalled GLib, libgcrypt, libpng, CMake, Ninja,
-  Pixman, pkgconf, and Python without asking Homebrew to upgrade them.
-- Build SDL 2.32.10 from the upstream release archive with a checked SHA-256.
-- Build libslirp from the exact commit already pinned in QEMU's
-  `subprojects/slirp.wrap`, using Meson, Ninja, and the runner's GLib.
-- Keep Homebrew binary-package installation for Apple Silicon.
+  Pixman, pkgconf, and Python.
+- Build SDL2 from the official 2.32.10 archive after verifying its SHA-256.
+- Build libslirp from the commit pinned by QEMU's `subprojects/slirp.wrap`.
+- Keep Homebrew binary-package installation on Apple Silicon.
+- Restore the executable `configure-macos.sh` after it was accidentally
+  omitted from the generated tree for commit `196c0f2`.
 
 ## Validation
 
-- The previous Intel run confirms that the x86_64 macOS configure and QEMU
-  build succeed, but its dependency setup remains too slow.
-- The source-build path in this checkpoint is awaiting CI on the next branch
-  commit. Its setup script is syntax-checked before publication.
+- The source-build script passed `bash -n` before publication.
+- Intel prerequisites completed successfully in 2m25s. The following configure
+  step did not run because the prior commit omitted `configure-macos.sh`; this
+  checkpoint restores the script and awaits a fresh configure/build run.
