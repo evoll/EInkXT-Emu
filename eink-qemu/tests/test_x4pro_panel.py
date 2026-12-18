@@ -220,13 +220,33 @@ static void orientation(void)
             Uc8179State *s = make(true);
             s->animate = false;
             s->psr = 0x13 | (ud ? PSR_UD : 0) | (shl ? PSR_SHL : 0);
-            s->ram[PLANE_NEW][120][0] = 0x7f;
+            /* Forward scan starts at visible gate 120. Reverse scan starts at
+             * row 479; its 120 padding gates are at the far end of RAM. */
+            s->ram[PLANE_NEW][ud ? H - 1 : H_ADDR - H][0] = 0x7f;
             command(s, 0x12, NULL, 0);
-            int black = (ud ? H - 1 : 0) * W + (shl ? 0 : W - 1);
+            int black = shl ? 0 : W - 1;
             for (int i = 0; i < W*H; i++) assert(s->ink[i].p == (i == black ? 0 : 1));
             finish(s); drop(s);
         }
     }
+
+    /* XTOS Licorice writes PSR 3B 48 (UD=1, SHL=0) on both X4 Pro and
+     * X4 Classic. Verify its first visible pixel comes from RAM row 479,
+     * column 0; applying the 120-row forward-scan offset after reversing
+     * would instead move it off the display. */
+    Uc8179State *licorice = make(true);
+    licorice->animate = false;
+    command(licorice, 0x00, (uint8_t[]){0x3B, 0x48}, 2);
+    /* Licorice supplies its waveform through OTP for this path; keep this
+     * address-only case on OTP too, without changing the UD/SHL bits. */
+    licorice->psr &= ~PSR_REG;
+    licorice->ram[PLANE_NEW][H - 1][0] = 0x7f;
+    command(licorice, 0x12, NULL, 0);
+    assert(licorice->ink[W - 1].p == 0);
+    assert(licorice->ink[0].p == 1);
+    assert(licorice->ink[(H - 1) * W + W - 1].p == 1);
+    finish(licorice); drop(licorice);
+
     Uc8179State *s = make(true);
     s->ghosting = true; s->animate = false; s->drift = 0; s->bloom = 100;
     s->psr = 0x17;
