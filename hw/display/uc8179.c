@@ -48,7 +48,8 @@
  *    per mille, with time constant "drift-s" since it was last driven.
  * Shown lightness is linear in position (L* from black to white), which puts
  * the vendor gray LUT's levels at even steps.
- * UC8279-68 maps gates 120..599 to the visible panel and honors TRES and
+ * UC8279-68 maps the 800x480 glass onto its 600-gate RAM: forward UD=0 scans
+ * rows 120..599, while reverse UD=1 scans rows 479..0. It honors TRES and
  * partial RAM addressing. Register timing uses measured PLL=0x0d/0x0e/0x0f
  * profiles; other values use the 0x0e baseline. OTP has its own timing state.
  * Power commands assert BUSY. Booster, VCOM and temperature settings are
