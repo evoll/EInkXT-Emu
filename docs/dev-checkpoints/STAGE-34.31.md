@@ -201,3 +201,32 @@ were checked with a pseudo-terminal input; the supplied inkMOD 1.1.11 Pro image
 was rerun on the current WASM artifact and now reports the Core 1
 `LoadProhibited` with `EXCVADDR=0x000060f0` panic directly. This confirms diagnosis
 speed only; it does not fix that firmware-side null framebuffer fault.
+
+## Live latest factory-firmware matrix
+
+The stock updater now serves plain app images for four XTEINK profiles through
+[CrossPoint's stock-firmware API](https://crosspointreader.com/api/firmware/stock).
+The live metadata endpoint reported these English versions on 2026-12-18:
+X3 `V6.5.5`, X4 `V6.5.5`, X4 Classic `V7.2.5`, and X4 Pro `V7.6.8`. The
+Classic and Pro update sources are encrypted XOTA packages; the public API
+returns the decrypted ESP app and its `X-Firmware-Version` response header.
+
+Added `eink-qemu/wasm/stock-latest-smoke.sh` to fetch those current images,
+compose matching 16 MiB profile flashes (SSD1677 for Classic and Pro), create a
+blank FAT32 card, and run the first-boot smoke for X3, X4, Classic, and Pro.
+Downloaded firmware and composed flashes live in a temporary directory and
+are deleted at exit. The script prints each version, byte count and SHA-256;
+screenshots, OCR, and QEMU logs go under `build-wasm/evidence/stock-latest`.
+Run it after building the WASM package with Node.js, Tesseract, dosfstools,
+curl, and Python 3 installed:
+
+```sh
+bash eink-qemu/wasm/stock-latest-smoke.sh
+```
+
+The script passed `bash -n`. The live version metadata was verified, but a
+full latest-firmware run has not yet been performed: the firmware binaries
+were not downloaded into this restricted shell environment. These are mutable
+upstream builds; the printed hashes identify the exact tested inputs, but they
+do not replace a pinned historical test set. No firmware binaries are checked
+into the repository or kept in smoke evidence.
