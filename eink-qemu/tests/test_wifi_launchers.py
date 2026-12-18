@@ -1,5 +1,6 @@
 """Check native network selection without changing the host's networking."""
 import json
+import importlib.util
 import os
 from pathlib import Path
 import shlex
@@ -83,6 +84,19 @@ class WifiLauncher(unittest.TestCase):
 
 
 class MacBundleWifi(unittest.TestCase):
+    def test_sdl3_is_only_added_for_homebrew_sdl2_compat(self):
+        helper = ROOT / 'eink-qemu/desktop/scripts/bundle_qemu_dlopen.py'
+        spec = importlib.util.spec_from_file_location('bundle_qemu_dlopen', helper)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        compat = '/opt/homebrew/Cellar/sdl2-compat/2.32.0/lib/libSDL2-2.0.0.dylib'
+        native = '/usr/local/lib/libSDL2-2.0.0.dylib'
+        self.assertEqual(module.dlopen_dependencies('libSDL2-2.0.0.dylib', compat),
+                         [('libSDL3.0.dylib', 'libSDL3.dylib')])
+        self.assertEqual(module.dlopen_dependencies('libSDL2-2.0.0.dylib', native), [])
+        self.assertEqual(module.dlopen_dependencies('libother.dylib', compat), [])
+
     def test_prebundle_qemu_probe_uses_homebrew_library_path(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -33,7 +33,8 @@ upstream SDL2 library with the same install name; it must not bundle SDL3.
   its pre-bundle QEMU checks. If QEMU cannot start, print the loader error
   instead of reporting only a misleading missing-vmnet message.
 - Add SDL3 to the bundle only when the resolved SDL2 library is in Homebrew's
-  `sdl2-compat` Cellar; native SDL2 does not load it.
+  `sdl2-compat` Cellar; native SDL2 does not load it. Keep this rule in a
+  small testable helper and cover both library variants.
 - Remove the extra macOS `brew install dosfstools`. macOS SD tests use the
   system `/sbin/fsck_msdos`; the Linux/WASM job tests with `dosfstools`.
 - Add GitHub Actions job and step time limits and network timeouts/retries to
@@ -48,7 +49,8 @@ upstream SDL2 library with the same install name; it must not bundle SDL3.
 - `bash -n .github/workflows/scripts/prerequisites-macos.sh`
 - `git diff --check`
 - `python3 -m unittest eink-qemu.tests.test_panel_launchers eink-qemu.tests.test_wifi_launchers -v`
-  — 5 tests passed, including the new macOS library-path regression.
+  — 6 tests passed, including Homebrew path propagation and native-SDL2 vs
+  `sdl2-compat` selection.
 - Parsed `.github/workflows/build.yml` with PyYAML successfully.
 
 ## Remaining verification

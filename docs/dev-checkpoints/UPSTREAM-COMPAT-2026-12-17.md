@@ -101,5 +101,6 @@ finish before recording the cross-platform matrix as fully green.
   `@rpath` (`DYLD_LIBRARY_PATH` was absent). The macOS bundler now supplies
   Homebrew's library directory for its pre-bundle checks and reports loader
   errors directly. PR run 437 then exposed the overly broad SDL3 bundling rule;
-  the bundler now distinguishes native SDL2 from Homebrew `sdl2-compat`. The
-  network/job timeouts and updated bundler remain pending CI verification.
+  the bundler now distinguishes native SDL2 from Homebrew `sdl2-compat`, with
+  a no-skip regression for each variant. The network/job timeouts and updated
+  bundler remain pending CI verification.

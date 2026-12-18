@@ -63,12 +63,17 @@ fi
 cp "$root/pc-bios/esp32c3-rom.bin" "$root/pc-bios/esp32s3_rev0_rom.bin" "$out/share/"
 cp "$root/COPYING" "$out/COPYING"
 
-python3 - "$out" "$build" "$plugin" "$desktop/scripts/bridge/macos/qemu-entitlements.plist" <<'PY'
-import os, re, shutil, subprocess, sys
+python3 - "$out" "$build" "$plugin" "$desktop/scripts/bridge/macos/qemu-entitlements.plist" \
+    "$desktop/scripts/bundle_qemu_dlopen.py" <<'PY'
+import importlib.util, os, re, shutil, subprocess, sys
 
-out, build, plugin, entitlements = sys.argv[1:]
+out, build, plugin, entitlements, dlopen_helper = sys.argv[1:]
 bindir, libdir, plugindir = os.path.join(out, 'bin'), os.path.join(out, 'lib'), os.path.join(out, 'plugins')
 SYSTEM = ('/usr/lib/', '/System/')
+
+spec = importlib.util.spec_from_file_location('bundle_qemu_dlopen', dlopen_helper)
+dlopen = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(dlopen)
 
 def homebrew_lib():
     """Homebrew's lib directory: /opt/homebrew on Apple silicon, /usr/local on Intel."""
@@ -81,14 +86,6 @@ def homebrew_lib():
     return '/opt/homebrew/lib' if os.path.isdir('/opt/homebrew/lib') else '/usr/local/lib'
 
 HOMEBREW_LIB = homebrew_lib()
-
-def dlopened(path, base):
-    # Homebrew's sdl2-compat opens SDL3 from its load-time initializer, trying
-    # @loader_path/libSDL3.dylib first. The Intel build uses upstream SDL2
-    # directly, which has the same install name but does not need SDL3.
-    if base == 'libSDL2-2.0.0.dylib' and '/Cellar/sdl2-compat/' in os.path.realpath(path):
-        return [('libSDL3.0.dylib', 'libSDL3.dylib')]
-    return []
 
 def run(*args):
     return subprocess.run(args, check=True, capture_output=True, text=True).stdout
@@ -158,7 +155,7 @@ while queue:
             sources[target] = real
             executables[target] = executables[path]
             queue.append(target)
-            for source, extra in dlopened(real, base):
+            for source, extra in dlopen.dlopen_dependencies(base, real):
                 if extra not in bundled:
                     # Beside the library that opens it first, then Homebrew's lib.
                     beside = os.path.join(os.path.dirname(real), source)
