@@ -1373,6 +1373,10 @@ static void x4pro_board_init(Esp32s3SocState *ss, DeviceState *spi2)
 
     DeviceState *keys = qdev_new("x4pro-keys");
     object_property_add_child(qdev_get_machine(), "x4pro-keys", OBJECT(keys));
+    /* Factory V7.6.8 checks the physical Power hold about 2.1 s after boot
+     * and requires at least 600 ms of observed hold before starting the UI. */
+    object_property_set_uint(OBJECT(keys), "power-boot-ms", 4000,
+                            &error_abort);
     static const int key_pins[] = { 0, 7, 3 };
     for (int k = 0; k < ARRAY_SIZE(key_pins); k++) {
         qdev_connect_gpio_out(keys, k, qdev_get_gpio_in_named(gpio, ESP32S3_GPIO_IN, key_pins[k]));
