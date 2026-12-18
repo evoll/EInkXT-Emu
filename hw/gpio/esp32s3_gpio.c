@@ -82,6 +82,8 @@ static uint64_t gpio_int_pins(ESP32S3GPIOState *s)
 /* Latch edges/levels into STATUS and drive the interrupt line. */
 static void gpio_update(ESP32S3GPIOState *s)
 {
+    uint64_t old_in = s->last_in;
+    uint64_t old_out = s->last_out;
     uint64_t in = gpio_in(s);
     uint64_t rise = in & ~s->last_in, fall = ~in & s->last_in;
 
@@ -100,6 +102,14 @@ static void gpio_update(ESP32S3GPIOState *s)
     /* A pin that isn't an output floats high (pull-up), so devices see it released. */
     uint64_t out = (s->out_reg & s->enable) | ~s->enable;
     uint64_t changed = (out ^ s->last_out) & PIN_MASK;
+    uint64_t trace_changed = ((old_in ^ in) | (old_out ^ out)) & s->trace_mask;
+    if (trace_changed) {
+        qemu_log_mask(LOG_GUEST_ERROR,
+                      "ESP32S3_GPIO: traced=0x%013" PRIx64
+                      " changed=0x%013" PRIx64
+                      " in=0x%013" PRIx64 " out=0x%013" PRIx64 "\n",
+                      s->trace_mask, trace_changed, in, out);
+    }
     s->last_out = out;
     for (int i = 0; changed; i++, changed >>= 1) {
         if (changed & 1) {
@@ -148,7 +158,16 @@ static uint64_t gpio_read(void *opaque, hwaddr addr, unsigned int size)
     case R_ENABLE:         return LO32(s->enable);
     case R_ENABLE1:        return HI32(s->enable);
     case R_STRAP:          return s->strap_mode;
-    case R_IN:             return LO32(gpio_in(s));
+    case R_IN: {
+        uint32_t in = LO32(gpio_in(s));
+        if (s->trace_mask && s->trace_reads < 4096) {
+            qemu_log_mask(LOG_GUEST_ERROR,
+                          "ESP32S3_GPIO: read IN value=0x%08x traced=0x%013" PRIx64 "\n",
+                          in, s->trace_mask);
+            s->trace_reads++;
+        }
+        return in;
+    }
     case R_IN1:            return HI32(gpio_in(s));
     case R_STATUS:         return LO32(s->status);
     case R_STATUS1:        return HI32(s->status);
@@ -209,6 +228,7 @@ static void esp32s3_gpio_reset_hold(Object *obj, ResetType type)
 {
     ESP32S3GPIOState *s = ESP32S3_GPIO(obj);
     s->out_reg = s->enable = s->status = 0;
+    s->trace_reads = 0;
     memset(s->pin, 0, sizeof(s->pin));
     s->last_in = gpio_in(s);
 }
@@ -243,6 +263,7 @@ static void esp32s3_gpio_init(Object *obj)
 
 static const Property esp32s3_gpio_properties[] = {
     DEFINE_PROP_UINT32("strap_mode", ESP32S3GPIOState, strap_mode, ESP32S3_STRAP_MODE_FLASH_BOOT),
+    DEFINE_PROP_UINT64("trace-mask", ESP32S3GPIOState, trace_mask, 0),
 };
 
 static void esp32s3_gpio_class_init(ObjectClass *klass, const void *data)

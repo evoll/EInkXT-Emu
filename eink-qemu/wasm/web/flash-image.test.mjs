@@ -119,6 +119,15 @@ test('app composition retains existing offsets and boot selection', () => {
     const classic = FlashImage.composeApp(bytes, {machine: 'x4classic', boot: app(), partitions: table(false, true)});
     assert.deepEqual(classic.subarray(0x10000, 0x10000 + bytes.length), bytes);
     assert.equal(FlashImage.appLayout('x4classic').appSize, 0x7e0000);
+    assert.ok(classic.subarray(0xe000, 0x10000).every(byte => byte === 255),
+        'generic X4 Classic apps keep the OTA partition erased');
+    const stockClassic = FlashImage.composeApp(bytes, {
+        machine: 'x4classic', boot: app(), partitions: table(false, true), selectOta: true,
+    });
+    const stockOta = new DataView(stockClassic.buffer);
+    assert.equal(stockOta.getUint32(0xe000, true), 1);
+    assert.equal(stockOta.getUint32(0xe018, true), 2);
+    assert.equal(stockOta.getUint32(0xe01c, true), 0x4743989a);
     const nvs = new Uint8Array(0x5000).fill(0x37);
     const x3 = FlashImage.composeApp(app(5), {machine: 'x3', boot: app(5), partitions: table(), nvs});
     assert.deepEqual(x3.subarray(0x9000, 0xe000), nvs);
@@ -171,8 +180,8 @@ test('merged Picco images preserve a populated recovery slot and original OTA se
     assert.ok(expanded.subarray(merged.length).every(byte => byte === 255));
 });
 
-test('X4 Classic dump normalization changes only LittleFS subtype and table MD5', () => {
-    const flash = new Uint8Array(0x1000000).fill(0xff), view = new DataView(flash.buffer);
+test('X4 Classic merged dump preserves the factory SPIFFS subtype', () => {
+    const flash = new Uint8Array(0x10100).fill(0xff), view = new DataView(flash.buffer);
     // Stock X4 Classic table records from the ROM-read dump.
     const rows = [
         [1, 2, 0x9000, 0x5000, 'nvs'], [1, 0, 0xe000, 0x2000, 'otadata'],
@@ -185,14 +194,10 @@ test('X4 Classic dump normalization changes only LittleFS subtype and table MD5'
         view.setUint32(pos + 4, offset, true); view.setUint32(pos + 8, size, true);
         flash.fill(0, pos + 12, pos + 28); flash.set(new TextEncoder().encode(label), pos + 12);
     });
-    const marker = 0x80c0; view.setUint16(marker, 0xebeb, true);
-    flash.set(Buffer.from('cdf6c703ad3f5cfd62194feec63a1c58', 'hex'), marker + 16);
-    flash[0xfd0000] = 0x6c; // A byte of filesystem payload must remain unchanged.
-    const result = FlashImage.normalizeX4ClassicLittlefs(flash);
-    assert.equal(result.changed, true);
-    assert.equal(result.flash[0x8083], 0x83);
-    assert.equal(result.flash[0xfd0000], 0x6c);
-    assert.equal(flash[0x8083], 0x82, 'input buffer must not be mutated');
-    assert.equal(Buffer.from(result.flash.subarray(marker + 16, marker + 32)).toString('hex'), 'f30d2781d72b1c5393ea00eb5b87289c');
-    assert.equal(FlashImage.normalizeX4ClassicLittlefs(result.flash).changed, false);
+    flash[0] = 0xe9; view.setUint16(12, 9, true);
+    flash[0x10000] = 0xe9; view.setUint16(0x1000c, 9, true);
+    const expanded = FlashImage.expandMerged(flash);
+    assert.equal(expanded[0x8083], 0x82);
+    assert.deepEqual(expanded.subarray(0, flash.length), flash);
+    assert.ok(expanded.subarray(flash.length).every(byte => byte === 255));
 });

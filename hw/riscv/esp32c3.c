@@ -47,6 +47,7 @@
 #include "hw/misc/esp32_wifi.h"
 #include "hw/nvram/esp32c3_efuse.h"
 #include "hw/riscv/esp32c3_clk.h"
+#include "hw/riscv/esp32c3_clk_defs.h"
 #include "hw/riscv/esp32c3_intmatrix.h"
 #include "hw/misc/esp32c3_sha.h"
 #include "hw/timer/esp32c3_timg.h"
@@ -72,6 +73,7 @@
 /* Define a new "class" which derivates from "MachineState" */
 struct Esp32C3MachineState {
     MachineState parent;
+    const char *x4_panel;
 
     /* Attributes specific to our class */
     EspRISCVCPU soc;
@@ -612,6 +614,18 @@ static void esp32c3_machine_init(MachineState *machine)
 
     /* System clock realization */
     {
+        DeviceState **reset = ms->clock.reset_devices;
+        reset[R_SYSTEM_PERIP_RST_EN0_SYSTIMER_RST_SHIFT] =
+            DEVICE(&ms->systimer);
+        reset[R_SYSTEM_PERIP_RST_EN0_TIMERGROUP_RST_SHIFT] =
+            DEVICE(&ms->timg[0]);
+        reset[R_SYSTEM_PERIP_RST_EN0_TIMERGROUP1_RST_SHIFT] =
+            DEVICE(&ms->timg[1]);
+        reset[R_SYSTEM_PERIP_RST_EN0_USB_DEVICE_RST_SHIFT] = ms->jtag;
+        reset[R_SYSTEM_PERIP_RST_EN0_UART_RST_SHIFT] = DEVICE(&ms->uart[0]);
+        reset[R_SYSTEM_PERIP_RST_EN0_UART1_RST_SHIFT] = DEVICE(&ms->uart[1]);
+        reset[R_SYSTEM_PERIP_RST_EN0_APB_SARADC_RST_SHIFT] = ms->saradc;
+        reset[R_SYSTEM_PERIP_RST_EN0_CAN_RST_SHIFT] = DEVICE(&ms->twai);
         object_property_set_link(OBJECT(&ms->clock), "cpu",
                                  OBJECT(&ms->soc), &error_abort);
         sysbus_realize(SYS_BUS_DEVICE(&ms->clock), &error_fatal);
@@ -861,7 +875,9 @@ static void x3_board_init(Esp32C3MachineState *ms)
     DeviceState *rtc = DEVICE(&ms->rtccntl);
     SSIBus *bus = (SSIBus *)qdev_get_child_bus(ms->spi2, "spi");
     bool x4 = object_dynamic_cast(OBJECT(ms), TYPE_X4_MACHINE);
-    DeviceState *panel = qdev_new(x4 ? "ssd1677" : "uc8279");
+    const char *model = x4 ? ms->x4_panel : "uc8279";
+    bool ultrachip = strcmp(model, "ssd1677") != 0;
+    DeviceState *panel = qdev_new(model);
 
     if (!x4 && !qdev_find_global_prop(OBJECT(panel), "uc8253")) {
         qdev_prop_set_bit(panel, "uc8253", true);
@@ -886,8 +902,8 @@ static void x3_board_init(Esp32C3MachineState *ms)
     qdev_connect_gpio_out_named(gpio, ESP32S3_GPIO_OUT, 4, qdev_get_gpio_in_named(panel, "dc", 0));
     qdev_connect_gpio_out_named(gpio, ESP32S3_GPIO_OUT, 5, qdev_get_gpio_in_named(panel, "rst", 0));
     qdev_connect_gpio_out_named(panel, "busy", 0, qdev_get_gpio_in_named(gpio, ESP32S3_GPIO_IN, 6));
-    qemu_set_irq(qdev_get_gpio_in_named(gpio, ESP32S3_GPIO_IN, 6), !x4);
-    if (!x4) {
+    qemu_set_irq(qdev_get_gpio_in_named(gpio, ESP32S3_GPIO_IN, 6), ultrachip);
+    if (ultrachip) {
         qdev_connect_gpio_out_named(gpio, ESP32S3_GPIO_OUT, 8,
                                    qdev_get_gpio_in_named(panel, "sclk", 0));
         qdev_connect_gpio_out_named(gpio, ESP32S3_GPIO_OUT, 10,
@@ -984,17 +1000,43 @@ static const TypeInfo x3_info = {
     .class_init = x3_machine_class_init,
 };
 
-/* The C3 X4 shares SPI, SD and keys with X3, but uses an SSD1677 panel. */
+/* The C3 X4 shares SPI, SD and keys with X3; its panel is selectable. */
+static void x4_machine_init(Object *obj)
+{
+    ESP32C3_MACHINE(obj)->x4_panel = "ssd1677";
+}
+
+static char *x4_get_panel(Object *obj, Error **errp)
+{
+    return g_strdup(ESP32C3_MACHINE(obj)->x4_panel);
+}
+
+static void x4_set_panel(Object *obj, const char *value, Error **errp)
+{
+    static const char *const models[] = { "ssd1677", "uc8179", "uc8279-68" };
+    for (size_t i = 0; i < ARRAY_SIZE(models); i++) {
+        if (!strcmp(value, models[i])) {
+            ESP32C3_MACHINE(obj)->x4_panel = models[i];
+            return;
+        }
+    }
+    error_setg(errp, "X4 panel must be ssd1677, uc8179 or uc8279-68");
+}
+
 static void x4_machine_class_init(ObjectClass *oc, const void *data)
 {
     MachineClass *mc = MACHINE_CLASS(oc);
-    mc->desc = "Xteink X4 (ESP32-C3, SSD1677 e-paper)";
+    mc->desc = "Xteink X4 (ESP32-C3)";
+    object_class_property_add_str(oc, "panel", x4_get_panel, x4_set_panel);
+    object_class_property_set_description(oc, "panel",
+        "Panel: ssd1677 (default), uc8179 or uc8279-68");
 }
 
 static const TypeInfo x4_info = {
     .name = TYPE_X4_MACHINE,
     .parent = TYPE_X3_MACHINE,
     .class_init = x4_machine_class_init,
+    .instance_init = x4_machine_init,
 };
 
 /* Create a new type of machine ("child class") */

@@ -64,13 +64,27 @@ entry, Arduino-ESP32's `tools/partitions/default_16MB.csv`; firmware with
 another layout passes its own table with `--partitions`.
 
 The composer adds the ESP-IDF MD5 record and erased padding itself. It preserves
-the app bytes and leaves OTA metadata erased so the bootloader selects app0.
+the app bytes. OTA metadata stays erased for ordinary factory-app images. When
+`mkflash.py` is explicitly given `--machine x4classic` and detects the Stock
+X4 Classic LittleFS registration string, it writes the valid app0 selection
+record required by that stock image's first boot. Other X4 Classic apps keep
+erased OTA metadata. The same Stock-only path copies
+`x4classic-stock-littlefs.bin` into the `0xFD0000` / `0x14000` filesystem
+partition, whether the table labels its subtype SPIFFS or LittleFS. A custom
+X4 Classic partition table without that exact partition is rejected rather
+than producing an image with a missing filesystem. Desktop and browser
+composition apply the same Stock-only seeds.
 For a CrossPoint X3 app (one that carries its `cphw` and `dev_det` strings,
 per `eink-qemu/profiles/crosspoint.json`), `mknvs.py` seeds `cphw/dev_det=2`
 into the NVS partition: this represents an X3 whose hardware type is already
 cached and avoids CrossPoint 1.6.5's first-boot Wire lock deadlock. Every other
-app, and every S3 app, keeps NVS erased; the official S3 app reaches hardware
-and panel initialization without a seed.
+app keeps that CrossPoint entry absent. For newly composed X4 Pro and X4
+Classic apps, `mkflash.py` also seeds `hw_calib/screenType` for the selected
+panel (UC8279 revision `0x68` by default); use `--panel` to choose another
+supported controller. Desktop and browser app composition use the same
+mapping. Full and merged images pass through with their NVS bytes unchanged.
+When NVS is erased, the official S3 app still reaches hardware and panel
+initialization without a seed.
 
 Build directories supply their own bootloader and table. The app goes to
 ESP-IDF's boot-default slot (the factory partition, else the lowest OTA slot);
@@ -93,7 +107,8 @@ at `0x15000` (8 KiB), `safeboot` at `0x20000` (768 KiB), and OTA app at
 selects it instead of the erased recovery slot; recovery firmware is not
 included or synthesized.
 
-The firmware mounts LittleFS using the label `spiffs`. The composer provisions
+The firmware mounts LittleFS using the label `spiffs`. The desktop/browser
+composer provisions
 the remaining `0xB0000` bytes at `0xF50000` for it. This is a simulator choice;
 the original filesystem partition bounds are not present in the supplied app.
 Picco NVS is initially erased, and the bundled ESP32-S3 bootloader is reused.
@@ -105,8 +120,6 @@ Xteink X4 Pro and X4 Classic use dedicated dual-OTA 16 MiB layouts. The X4 Class
 The original X4 Classic 16 MiB ROM-read dump has the `spiffs` partition at
 `0xFD0000` / `0x14000` marked with subtype SPIFFS (`0x82`), although the stock
 application contains the ESP-IDF LittleFS component and mounts this partition
-by label `spiffs`. When an X4 Classic full dump is explicitly selected, the
-web, desktop and `mkflash.py` import paths make a private copy and change only
-the partition subtype to LittleFS (`0x83`), updating the partition-table MD5.
-The partition label, bounds and filesystem payload are preserved; the uploaded
-source file is not modified. X4 Pro and other machine profiles are unchanged.
+by label `spiffs`. Full and merged dumps are passed through byte-for-byte
+(merged images receive only erased `0xff` padding to 16 MiB), preserving the
+factory bootloader, partition table, OTA selection, NVS and filesystem state.

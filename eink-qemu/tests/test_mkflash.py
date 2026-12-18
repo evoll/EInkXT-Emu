@@ -57,24 +57,28 @@ class MkflashTest(unittest.TestCase):
         path.write_bytes(data)
         return path
 
-    def test_x4classic_full_dump_normalizes_littlefs_subtype_without_touching_payload(self):
+    def test_x4classic_full_and_merged_dumps_preserve_factory_flash_bytes(self):
         image = bytearray(b'\xff' * mkflash.FLASH_SIZE)
+        boot = (mkflash.BOOT_DIR / 'bootloader-esp32s3.bin').read_bytes()
+        image[:len(boot)] = boot
         table = bytearray(mkflash.partition_table(mkflash.BOOT_DIR / 'partitions-x4classic.csv'))
         # Recreate the original ROM dump's SPIFFS subtype and valid MD5 record.
         table[4 * mkflash.ENTRY.size + 3] = 0x82
         marker = 6 * mkflash.ENTRY.size
         table[marker + 16:marker + 32] = hashlib.md5(table[:marker]).digest()
         image[mkflash.TABLE_OFFSET:mkflash.TABLE_OFFSET + mkflash.TABLE_SIZE] = table
+        app = self.app(9)
+        image[0x10000:0x10000 + len(app)] = app
         image[0xFD0000:0xFE4000] = b'\x5a' * 0x14000
-        original_fs = bytes(image[0xFD0000:0xFE4000])
-        normalized, changed = mkflash.normalize_x4classic_littlefs(image)
-        self.assertTrue(changed)
-        self.assertEqual(normalized[0x8083], 0x83)
-        self.assertEqual(normalized[0xFD0000:0xFE4000], original_fs)
-        self.assertEqual(image[0x8083], 0x82)
-        again, changed_again = mkflash.normalize_x4classic_littlefs(normalized)
-        self.assertFalse(changed_again)
-        self.assertEqual(again, normalized)
+        original = bytes(image)
+        full_path = self.write('x4classic-full.bin', original)
+        self.assertEqual(mkflash.make_flash(full_path, machine='x4classic'), original)
+
+        merged_path = self.write('x4classic-merged.bin', original[:0x10100])
+        expanded = mkflash.make_flash(merged_path, machine='x4classic')
+        self.assertEqual(expanded[:0x10100], original[:0x10100])
+        self.assertTrue(all(value == 0xff for value in expanded[0x10100:]))
+        self.assertEqual(expanded[0x8083], 0x82)
 
     def test_partition_reference(self):
         # SHA256 of CrossPoint 1.6.5 .pio/build/default/partitions.bin, which
@@ -103,11 +107,48 @@ class MkflashTest(unittest.TestCase):
             self.assertEqual(flash[:len(boot)], boot)
             self.assertEqual(flash[len(boot):0x8000], b'\xff' * (0x8000 - len(boot)))
             self.assertEqual(flash[0x8000:0x8C00], self.table)
-            # Not CrossPoint: NVS stays erased on both chips.
-            self.assertEqual(flash[0x9000:0xE000], b'\xff' * 0x5000)
+            # X4 Pro's default panel is seeded for firmware that skips its
+            # SPI probe when hw_calib/screenType is already present.
+            expected_nvs = (mknvs.image(0x5000, 'hw_calib', {'screenType': 2})
+                            if chip == 9 else b'\xff' * 0x5000)
+            self.assertEqual(flash[0x9000:0xE000], expected_nvs)
             self.assertEqual(flash[0xE000:0x10000], b'\xff' * 0x2000)
             self.assertEqual(flash[0x10000:0x10000 + len(app)], app)
             self.assertEqual(flash[0x10000 + len(app):], b'\xff' * (mkflash.FLASH_SIZE - 0x10000 - len(app)))
+
+    def test_only_stock_x4classic_gets_initial_ota_selection(self):
+        app = self.app(9) + b'esp_vfs_littlefs_register\0'
+        flash = mkflash.make_flash(self.write('stock-x4classic.bin', app), 'x4classic')
+        self.assertEqual(flash[0x10000:0x10000 + len(app)], app)
+        littlefs = (mkflash.BOOT_DIR / 'x4classic-stock-littlefs.bin').read_bytes()
+        self.assertEqual(flash[0xFD0000:0xFE4000], littlefs)
+        # A stock table may call the same label/type SPIFFS even though the
+        # firmware mounts it through LittleFS.
+        table = bytearray(mkflash.partition_table(mkflash.BOOT_DIR / 'partitions-x4classic.csv'))
+        table[4 * mkflash.ENTRY.size + 3] = 0x82
+        marker = 6 * mkflash.ENTRY.size
+        table[marker + 16:marker + 32] = hashlib.md5(table[:marker]).digest()
+        boot = (mkflash.BOOT_DIR / 'bootloader-esp32s3.bin').read_bytes()
+        spiffs_flash = mkflash.compose(app, boot, bytes(table), 'x4classic')
+        self.assertEqual(spiffs_flash[0xFD0000:0xFE4000], littlefs)
+        self.assertEqual(struct.unpack_from('<I', flash, 0xE000)[0], 1)
+        self.assertEqual(flash[0xE004:0xE018], b'\xff' * 20)
+        self.assertEqual(struct.unpack_from('<II', flash, 0xE018), (2, 0x4743989A))
+
+        generic = mkflash.make_flash(self.write('generic-x4classic.bin', self.app(9)), 'x4classic')
+        self.assertEqual(generic[0xE000:0x10000], b'\xff' * 0x2000)
+        self.assertEqual(generic[0xFD0000:0xFE4000], b'\xff' * 0x14000)
+
+        no_ota = mkflash.partition_table(text=(
+            'nvs,data,nvs,0x9000,0x5000\nfactory,app,factory,0x10000,1M\n'))
+        with self.assertRaisesRegex(ValueError, 'no OTA data partition'):
+            mkflash.compose(app, self.app(9), no_ota, 'x4classic')
+
+        no_littlefs = mkflash.partition_table(text=(
+            'nvs,data,nvs,0x9000,0x5000\notadata,data,ota,0xe000,0x2000\n'
+            'factory,app,factory,0x10000,1M\n'))
+        with self.assertRaisesRegex(ValueError, 'filesystem partition'):
+            mkflash.compose(app, boot, no_littlefs, 'x4classic')
 
     def test_crosspoint_x3_gets_its_cached_detection_only(self):
         app = self.crosspoint_app()

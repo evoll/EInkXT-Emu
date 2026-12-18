@@ -3,9 +3,9 @@
 
 usage: mknvs.py out.bin SIZE namespace key=value [key=value...]
 Entries go in one NVS page (version 2 format, CRC32 seeded with 0xffffffff like the IDF generator);
-the remaining pages are left erased. Used to seed CrossPoint's cached device
-type (cphw/dev_det) on an X3 flash image, which the firmware would write
-itself on its first boot."""
+the remaining pages are left erased. mkflash uses this for CrossPoint's cached
+X3 device type and the selected X4 Pro/Classic panel, values the firmware
+normally records itself."""
 import struct, sys, zlib
 
 ENTRY = 32

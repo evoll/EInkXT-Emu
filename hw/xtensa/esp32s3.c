@@ -12,6 +12,7 @@
 #include "qemu/wasm-boot-diagnostics.h"
 #include "qemu/log.h"
 #include "qemu/error-report.h"
+#include "qemu/cutils.h"
 #include "qemu/units.h"
 #include "qapi/error.h"
 #include "qemu/memalign.h"
@@ -204,6 +205,8 @@ static void esp32s3_reset_cpu(CPUState *cpu, run_on_cpu_data data)
                                  s->rtc_cntl.stat_vector_sel[n]);
     remove_cpu_watchpoints(&s->cpu[n]);
     cpu_reset(cpu);
+    /* ESP32-S3 silicon resets with all coprocessors enabled. */
+    s->cpu[n].env.sregs[CPENABLE] = 0xff;
 }
 
 static void esp32s3_cpu_reset(void *opaque, int n, int level)
@@ -340,17 +343,17 @@ static void esp32s3_machine_init_psram(Esp32s3SocState *ms, uint32_t size_mbytes
                                 qdev_get_gpio_in_named(psram, SSI_GPIO_CS, 0));
 }
 
-static void esp32s3_machine_init_sd(Esp32s3SocState* ss)
+static void esp32s3_machine_init_sd(Esp32s3SocState *ss, DeviceState *spi_sd)
 {
     DriveInfo *dinfo = drive_get(IF_SD, 0, 0);
     if (dinfo) {
         DeviceState *card;
 
-        card = qdev_new(TYPE_SD_CARD);
+        card = qdev_new(spi_sd ? TYPE_SD_CARD_SPI : TYPE_SD_CARD);
         qdev_prop_set_drive_err(card, "drive", blk_by_legacy_dinfo(dinfo),
                                 &error_fatal);
         /* See the comment on not using sysbus-default in esp32_machine_init_i2c */
-        DeviceState *sdmmc = DEVICE(&ss->sdmmc);
+        DeviceState *sdmmc = spi_sd ? spi_sd : DEVICE(&ss->sdmmc);
         SDBus* sd_bus = SD_BUS(qdev_get_child_bus(sdmmc, "sd-bus"));
         qdev_realize_and_unref(card, BUS(sd_bus), &error_fatal);
     }
@@ -363,6 +366,9 @@ struct Esp32s3MachineState {
     DeviceState *flash_dev;
     bool uc8279_68;
     bool ssd1677;
+    bool sd_spi;
+    bool sd_spi_explicit;
+    uint64_t gpio_trace_mask;
 };
 #define TYPE_ESP32S3_MACHINE MACHINE_TYPE_NAME("esp32s3")
 #define TYPE_X4PRO_MACHINE MACHINE_TYPE_NAME("x4pro")
@@ -747,6 +753,7 @@ static void esp32s3_machine_init(MachineState *machine)
     ss->jtag = qdev_new("misc.esp32s3.usb_serial_jtag");
     object_property_add_child(OBJECT(ss), "jtag", OBJECT(ss->jtag));
     object_initialize_child(OBJECT(ss), "gpio", &ss->gpio, TYPE_ESP32S3_GPIO);
+    ss->gpio.trace_mask = ESP32S3_MACHINE(qdev_get_machine())->gpio_trace_mask;
     object_initialize_child(OBJECT(ss), "rng", &ss->rng, TYPE_ESP32S3_RNG);
 
     object_initialize_child(OBJECT(ss), "clock", &ss->clock, TYPE_ESP32S3_CLOCK);
@@ -1023,8 +1030,15 @@ static void esp32s3_machine_init(MachineState *machine)
         } stubs[] = {
             /* Wi-Fi MAC: hal_init waits for bit 0 after a reset write */
             { 0x60033000, 0x1000, { 0xD14 }, { 1u << 0 }, 1 },
+            /* Classic Stock programs 0x00/04/0c, then polls bit 15 at
+             * 0x00 after language selection. Only model this small window. */
+            { 0x60042000, 0x10, { 0 }, { BIT(15) }, 1 },
         };
         for (int i = 0; i < ARRAY_SIZE(stubs); i++) {
+            if (stubs[i].base == 0x60042000 &&
+                !object_dynamic_cast(OBJECT(machine), TYPE_X4CLASSIC_MACHINE)) {
+                continue;
+            }
             DeviceState *d = qdev_new("misc.esp32s3.regstub");
             QList *offs = qlist_new(), *masks = qlist_new();
             for (int j = 0; j < stubs[i].n; j++) {
@@ -1043,7 +1057,14 @@ static void esp32s3_machine_init(MachineState *machine)
     {
         DeviceState *ble = qdev_new("misc.esp32s3.ble");
         object_property_add_child(OBJECT(ss), "ble", OBJECT(ble));
+        bool classic = object_dynamic_cast(OBJECT(machine),
+                                           TYPE_X4CLASSIC_MACHINE) != NULL;
+        object_property_set_bool(OBJECT(ble), "wake-events", classic, &error_abort);
         sysbus_realize_and_unref(SYS_BUS_DEVICE(ble), &error_fatal);
+        if (classic) {
+            sysbus_connect_irq(SYS_BUS_DEVICE(ble), 0,
+                               qdev_get_gpio_in(intmatrix_dev, ETS_RWBLE_INTR_SOURCE));
+        }
         memory_region_add_subregion_overlap(sys_mem, 0x60031000,
                                             sysbus_mmio_get_region(SYS_BUS_DEVICE(ble), 0), 1);
     }
@@ -1131,7 +1152,47 @@ static void esp32s3_machine_init(MachineState *machine)
     esp32s3_soc_add_unimp_device(sys_mem, "esp32s3.iomux", DR_REG_IO_MUX_BASE, 0x2000);
 
 
-    esp32s3_machine_init_sd(ss);
+    /* Recognize the SdSpi driver in the first app page of composed Classic
+     * images. Do not scan filesystems or fall back to matching a bootloader.
+     * Explicit selection takes precedence for other layouts and OTA slots. */
+    if (blk && !ms->sd_spi_explicit &&
+        object_dynamic_cast(OBJECT(machine), TYPE_X4CLASSIC_MACHINE)) {
+        static const char marker[] = "[SdSpi] busWedged";
+        uint8_t page[4096];
+
+        if (blk_pread(blk, 0x10000, sizeof(page), page, 0) == 0 &&
+            page[0] == 0xe9 && page[12] == 9 && page[13] == 0) {
+            for (size_t i = 0; i + sizeof(marker) - 1 <= sizeof(page); i++) {
+                if (!memcmp(page + i, marker, sizeof(marker) - 1)) {
+                    ms->sd_spi = true;
+                    break;
+                }
+            }
+        }
+    }
+
+    DeviceState *spi_sd = NULL;
+    if (ms->sd_spi) {
+        /* X4 Classic Stock uses SPI3 with software CS on GPIO45.
+         * CLK41, MOSI42 and MISO40 share the SDMMC slot pins. */
+        DeviceState *spi3 = qdev_new("ssi.esp32s3.gpspi");
+        object_property_add_child(OBJECT(ss), "spi3", OBJECT(spi3));
+        object_property_set_link(OBJECT(spi3), "gdma", OBJECT(&ss->gdma),
+                                 &error_abort);
+        object_property_set_bool(OBJECT(spi3), "spi3", true, &error_abort);
+        sysbus_realize_and_unref(SYS_BUS_DEVICE(spi3), &error_fatal);
+        memory_region_add_subregion_overlap(sys_mem, 0x60025000,
+            sysbus_mmio_get_region(SYS_BUS_DEVICE(spi3), 0), 1);
+        sysbus_connect_irq(SYS_BUS_DEVICE(spi3), 0,
+                           qdev_get_gpio_in(intmatrix_dev, ETS_SPI3_INTR_SOURCE));
+        spi_sd = qdev_new("ssi-sd");
+        ssi_realize_and_unref(spi_sd,
+            (SSIBus *)qdev_get_child_bus(spi3, "spi"), &error_fatal);
+        qdev_connect_gpio_out_named(DEVICE(&ss->gpio), ESP32S3_GPIO_OUT, 45,
+            qdev_get_gpio_in_named(spi_sd, SSI_GPIO_CS, 0));
+        qemu_set_irq(qdev_get_gpio_in_named(spi_sd, SSI_GPIO_CS, 0), 1);
+    }
+    esp32s3_machine_init_sd(ss, spi_sd);
 
     /* Need MMU initialized prior to ELF loading,
      * so that ELF gets loaded into virtual addresses
@@ -1312,6 +1373,10 @@ static void x4pro_board_init(Esp32s3SocState *ss, DeviceState *spi2)
 
     DeviceState *keys = qdev_new("x4pro-keys");
     object_property_add_child(qdev_get_machine(), "x4pro-keys", OBJECT(keys));
+    /* Factory V7.6.8 checks the physical Power hold about 2.1 s after boot
+     * and requires at least 600 ms of observed hold before starting the UI. */
+    object_property_set_uint(OBJECT(keys), "power-boot-ms", 4000,
+                            &error_abort);
     static const int key_pins[] = { 0, 7, 3 };
     for (int k = 0; k < ARRAY_SIZE(key_pins); k++) {
         qdev_connect_gpio_out(keys, k, qdev_get_gpio_in_named(gpio, ESP32S3_GPIO_IN, key_pins[k]));
@@ -1420,6 +1485,37 @@ static void x4classic_set_panel(Object *obj, const char *value, Error **errp)
     s->uc8279_68 = !strcmp(value, "uc8279-68");
 }
 
+static bool x4classic_get_sd_spi(Object *obj, Error **errp)
+{
+    return ESP32S3_MACHINE(obj)->sd_spi;
+}
+
+static void x4classic_set_sd_spi(Object *obj, bool value, Error **errp)
+{
+    ESP32S3_MACHINE(obj)->sd_spi_explicit = true;
+    ESP32S3_MACHINE(obj)->sd_spi = value;
+}
+
+static char *x4classic_get_gpio_trace_mask(Object *obj, Error **errp)
+{
+    Esp32s3MachineState *s = ESP32S3_MACHINE(obj);
+
+    return g_strdup_printf("0x%" PRIx64, s->gpio_trace_mask);
+}
+
+static void x4classic_set_gpio_trace_mask(Object *obj, const char *value,
+                                          Error **errp)
+{
+    Esp32s3MachineState *s = ESP32S3_MACHINE(obj);
+    uint64_t mask;
+
+    if (qemu_strtou64(value, NULL, 0, &mask) < 0) {
+        error_setg(errp, "X4 Classic GPIO trace mask must be an unsigned integer");
+        return;
+    }
+    s->gpio_trace_mask = mask;
+}
+
 static void x4classic_machine_class_init(ObjectClass *oc, const void *data)
 {
     static GlobalProperty globals[] = {
@@ -1453,6 +1549,13 @@ static void x4classic_machine_class_init(ObjectClass *oc, const void *data)
     mc->default_ram_size = 8 * MiB;
     compat_props_add(mc->compat_props, globals, ARRAY_SIZE(globals));
     object_class_property_add_str(oc, "panel", x4classic_get_panel, x4classic_set_panel);
+    object_class_property_add_bool(oc, "sd-spi", x4classic_get_sd_spi,
+                                   x4classic_set_sd_spi);
+    object_class_property_set_description(oc, "sd-spi",
+        "Connect the X4 Classic card to SPI3 instead of SDMMC (default auto)");
+    object_class_property_add_str(oc, "gpio-trace-mask",
+                                  x4classic_get_gpio_trace_mask,
+                                  x4classic_set_gpio_trace_mask);
     object_class_property_set_description(oc, "panel", "Panel: uc8279-68 (default), uc8179 or ssd1677");
 }
 

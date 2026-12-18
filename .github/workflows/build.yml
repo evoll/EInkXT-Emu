@@ -168,7 +168,12 @@ jobs:
               test -x install/qemu/libexec/eink-qemu-bridge-helper
               backend=bridge
               ;;
-            *-apple-darwin) backend=vmnet-bridged ;;
+            *-apple-darwin)
+              backend=vmnet-bridged
+              # Homebrew/source-built dylibs use @rpath install names. Keep the
+              # build-tree verification runnable before the app bundle adds its own paths.
+              export DYLD_LIBRARY_PATH="$(brew --prefix)/lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
+              ;;
             *-w64-mingw32) bin="$bin.exe"; backend=tap ;;
           esac
           install/qemu/bin/$bin -machine none -netdev help > netdev-backends.txt
@@ -196,11 +201,17 @@ jobs:
           rc=$?
           [ $rc = 124 ] || { echo "machine $m exited with $rc"; exit 1; }
 
-      - name: Test X4 Classic GPIO and host keyboard input
+      - name: Test X4 Classic board and flash composition
         if: matrix.target == 'xtensa-softmmu' && endsWith(matrix.platform, '-linux-gnu')
         env:
           QEMU_XTENSA: ${{ github.workspace }}/install/qemu/bin/qemu-system-xtensa
-        run: python3 -m unittest eink-qemu.tests.test_x4classic_boot eink-qemu.tests.test_esp32s3_spi_transfer -v
+        run: python3 -m unittest eink-qemu.tests.test_x4classic_boot eink-qemu.tests.test_esp32s3_spi_transfer eink-qemu.tests.test_mkflash eink-qemu.tests.test_wifi_dma eink-qemu.tests.test_panel_counters eink-qemu.tests.test_x4pro_boot eink-qemu.tests.test_s3_sleep eink-qemu.tests.test_esp32s3_timg -v
+
+      - name: Test X3 Wi-Fi DMA
+        if: matrix.target == 'riscv32-softmmu' && endsWith(matrix.platform, '-linux-gnu')
+        env:
+          QEMU_RISCV32: ${{ github.workspace }}/install/qemu/bin/qemu-system-riscv32
+        run: python3 -m unittest eink-qemu.tests.test_wifi_dma.WifiActionFramesC3 eink-qemu.tests.test_gpio_reset eink-qemu.tests.test_c3_perip_reset eink-qemu.tests.test_panel_counters eink-qemu.tests.test_x4_boot -v
 
       - name: Bundle Windows DLLs (${{ matrix.target }} @ ${{ matrix.platform }})
         if : ${{ matrix.platform == 'x86_64-w64-mingw32' }}
@@ -371,6 +382,9 @@ jobs:
       # The macOS QEMU links Homebrew's libraries, which the bundle copies.
       - name: Install Homebrew libraries (macOS)
         if: runner.os == 'macOS'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_INSTALL_UPGRADE: '1'
         run: |
           ../../.github/workflows/scripts/prerequisites-macos.sh
           brew install dosfstools   # fsck.fat for the SD tests
@@ -613,7 +627,7 @@ jobs:
           # libltdl-dev supplies ltdl.m4 (LT_SYS_SYMBOL_USCORE) for libffi's autoreconf
           sudo apt-get install -y build-essential autoconf automake libtool libltdl-dev \
             pkg-config ninja-build meson python3-venv texinfo gettext \
-            dosfstools mtools cmake openssl curl
+            dosfstools mtools tesseract-ocr cmake openssl curl
       - name: Install Emscripten
         uses: emscripten-core/setup-emsdk@4528d102f7230f0e7b276855c01ea1159be0e984 # v16
         with:
@@ -650,6 +664,32 @@ jobs:
         run: node --test eink-qemu/wasm/test-browser-network.mjs
       - name: Smoke test without firmware
         run: eink-qemu/wasm/smoke.sh --rom-only
+      - name: Download pinned CrossPoint 2.1.0 firmware
+        run: |
+          mkdir -p build-wasm/profile-firmware
+          curl -fL https://github.com/crosspoint-reader/crosspoint-reader/releases/download/2.1.0/crosspoint-2.1.0-x3-x4.bin -o build-wasm/profile-firmware/x3-x4.bin
+          curl -fL https://github.com/crosspoint-reader/crosspoint-reader/releases/download/2.1.0/crosspoint-2.1.0-x4c.bin -o build-wasm/profile-firmware/x4classic.bin
+          curl -fL https://github.com/crosspoint-reader/crosspoint-reader/releases/download/2.1.0/crosspoint-2.1.0-x4pro.bin -o build-wasm/profile-firmware/x4pro.bin
+          curl -fL https://github.com/crosspoint-reader/crosspoint-reader/releases/download/2.1.0/crosspoint-2.1.0-picco.bin -o build-wasm/profile-firmware/picco.bin
+          sha256sum --check <<'CHECKSUMS'
+          84a98c7ec30b6577f15c9fa8dd83304b46952bff47e941ff794d428dc3021cb0  build-wasm/profile-firmware/x3-x4.bin
+          ec3eeadc15388c5eaf456c2ec2ebdeea0f16116c0286db70e77b9aee8ceec461  build-wasm/profile-firmware/x4classic.bin
+          e815cb538285c64ec8c532bcb5b91fd327cfb2f83ae3174f2802fe005199b771  build-wasm/profile-firmware/x4pro.bin
+          197207c5549b967ff90e2e4e6b49b5e0e1ad62214ecc6dd335906c134f3f1d  build-wasm/profile-firmware/picco.bin
+          CHECKSUMS
+      - name: Test CrossPoint firmware on all emulator profiles
+        run: |
+          python3 eink-qemu/mksd.py build-wasm/profile-firmware/sd.img 64 --cluster-size 512
+          python3 eink-qemu/mkflash.py --machine x3 build-wasm/profile-firmware/x3-x4.bin build-wasm/profile-firmware/x3.flash.bin
+          python3 eink-qemu/mkflash.py --machine x4 build-wasm/profile-firmware/x3-x4.bin build-wasm/profile-firmware/x4.flash.bin
+          python3 eink-qemu/mkflash.py --machine x4classic build-wasm/profile-firmware/x4classic.bin build-wasm/profile-firmware/x4classic.flash.bin
+          python3 eink-qemu/mkflash.py --machine x4pro build-wasm/profile-firmware/x4pro.bin build-wasm/profile-firmware/x4pro.flash.bin
+          python3 eink-qemu/mkflash.py --machine picco build-wasm/profile-firmware/picco.bin build-wasm/profile-firmware/picco.flash.bin
+          for profile in x3 x4 x4classic x4pro picco; do
+            WASM_BUILD_DIR=build-wasm-32limit python3 eink-qemu/wasm/profile-smoke.py "$profile" \
+              "build-wasm/profile-firmware/$profile.flash.bin" build-wasm/profile-firmware/sd.img \
+              --timeout 240 --interval 6 --turbo --evidence-dir "build-wasm/evidence/profile-$profile"
+          done
       - name: Check Pages isolation assets
         run: |
           test -s build-wasm-32limit/web-dist/coi-serviceworker.js
@@ -666,6 +706,13 @@ jobs:
         with:
           name: wasm-smoke-${{ needs.Vars.outputs.VERSION }}
           path: build-wasm/evidence/smoke
+          if-no-files-found: warn
+      - name: Upload firmware compatibility evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: wasm-firmware-compatibility-${{ needs.Vars.outputs.VERSION }}
+          path: build-wasm/evidence/profile-*
           if-no-files-found: warn
       - name: Upload Pages artifact
         if: github.ref == format('refs/heads/{0}', env.WASM_PAGES_BRANCH) && github.event_name == 'push' && github.repository == 'evoll/eink-qemu'

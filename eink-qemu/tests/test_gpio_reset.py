@@ -97,6 +97,25 @@ class GPIOReset(unittest.TestCase):
         self.assertEqual(self.transfer(0xff), 0xff)
         return self.transfer(0xff)
 
+    def test_timer_divider_zero_and_one_follow_hardware_rates(self):
+        timer = 0x6001f000
+
+        def run(divider, elapsed_ns):
+            self.write(timer, 0)
+            self.write(timer + 0x18, 0)
+            self.write(timer + 0x1c, 0)
+            self.write(timer + 0x20, 1)
+            config = (1 << 31) | (1 << 30) | (1 << 12) | (divider << 13)
+            self.write(timer, config)
+            self.command(f'clock_step {elapsed_ns}')
+            self.write(timer + 0x0c, 1 << 31)
+            value = self.read(timer + 0x04)
+            self.assertIsNone(self.proc.poll())
+            return value
+
+        self.assertEqual(run(0, 1_000_000_000), 1220)
+        self.assertEqual(run(1, 1_000), 40)
+
     def test_reset_releases_unconfigured_sd_chip_select(self):
         gpio = 0x60004000
 

@@ -5,9 +5,9 @@ A release app gets the bundled bootloader and a partition table: Arduino-ESP32's
 16 MB default (boot/partitions.csv), the Picco's stock layout with --machine
 picco, or the firmware's own with --partitions (CSV or binary, read and checked
 as ESP-IDF's gen_esp32part.py does). The app goes to ESP-IDF's boot-default
-slot: the factory partition, else the lowest OTA slot. The only
-firmware-specific step is CrossPoint's (profiles/crosspoint.json): its X3 build
-expects a cached device type in NVS, written only into CrossPoint images.
+slot: the factory partition, else the lowest OTA slot. Firmware-specific
+seeds are narrowly gated: CrossPoint's X3 device type, the X4 Pro/Classic
+panel selector, and the Stock X4 Classic OTA record and factory LittleFS image.
 
 Only Python's standard library is needed. App bytes are never modified.
 """
@@ -31,6 +31,7 @@ HERE = Path(__file__).resolve().parent
 BOOT_DIR = HERE / "boot"
 CROSSPOINT = json.loads((HERE / "profiles" / "crosspoint.json").read_text())
 CHIPS = {5: ("x3", "esp32c3"), 9: ("x4pro", "esp32s3")}
+PANEL_SCREEN_TYPES = {"uc8179": 1, "uc8279-68": 2, "ssd1677": 3}
 ENTRY = struct.Struct("<2sBBII16sI")
 FLAGS = {"encrypted": 1, "readonly": 2}
 
@@ -217,7 +218,12 @@ def is_crosspoint(app):
     return all(s.encode() + b"\0" in app for s in CROSSPOINT["detect"]["image_strings"])
 
 
-def compose(app, boot, table, machine=None):
+def is_x4classic_stock(app):
+    """Whether an X4 Classic app contains the stock LittleFS registration call."""
+    return b"esp_vfs_littlefs_register\0" in app
+
+
+def compose(app, boot, table, machine=None, panel="uc8279-68"):
     chip = detect_chip(app, machine)
     if detect_chip(boot) != chip:
         raise ValueError("bootloader and app chips differ")
@@ -235,20 +241,41 @@ def compose(app, boot, table, machine=None):
     flash[:len(boot)] = boot
     flash[TABLE_OFFSET:TABLE_OFFSET + len(table)] = table
     flash[app_offset:app_offset + len(app)] = app
-    if 0x10 <= subtype < 0x20 and any(p[0] == 0 and p[1] == 0 for p in entries):
+    stock_x4classic = machine == "x4classic" and is_x4classic_stock(app)
+    if (0x10 <= subtype < 0x20 and any(p[0] == 0 and p[1] == 0 for p in entries)) or stock_x4classic:
         # Boot the OTA slot, not the factory app: an ESP-IDF select entry with
-        # sequence n+1, erased label, VALID state and the sequence CRC.
+        # sequence n+1, erased label, VALID state and the sequence CRC. Stock
+        # X4 Classic also needs an initialized OTA record on first boot even
+        # though its app is stored in the factory partition.
         ota = next((p for p in entries if p[0] == 1 and p[1] == 0), None)
         if ota is None:
-            raise ValueError("the app goes to an OTA slot beside a factory app, but there is no OTA data partition")
-        sequence = subtype - 0x10 + 1
+            raise ValueError("the app requires an initial OTA selection, but there is no OTA data partition")
+        sequence = subtype - 0x10 + 1 if subtype >= 0x10 else 1
         struct.pack_into("<I", flash, ota[2], sequence)
         struct.pack_into("<II", flash, ota[2] + 24, 2, zlib.crc32(struct.pack("<I", sequence), 0xFFFFFFFF))
+    if stock_x4classic:
+        # Match Desktop/Web: the Stock X4 Classic app mounts this factory
+        # filesystem by label, but the release app itself does not contain it.
+        littlefs = next((p for p in entries
+                         if p[0] == 1 and p[1] in (0x82, 0x83) and p[2] == 0xFD0000), None)
+        if littlefs is None:
+            raise ValueError("Stock X4 Classic requires a filesystem partition at 0xfd0000")
+        littlefs_image = (BOOT_DIR / "x4classic-stock-littlefs.bin").read_bytes()
+        if len(littlefs_image) != littlefs[3]:
+            raise ValueError("Stock X4 Classic LittleFS seed size does not match its partition")
+        flash[littlefs[2]:littlefs[2] + littlefs[3]] = littlefs_image
     seed = CROSSPOINT["nvs_seed"]
     board = machine or CHIPS[chip][0]
     nvs = next((p for p in entries if p[0] == 1 and p[1] == 2), None)
     if board in seed["machines"] and is_crosspoint(app) and nvs:
         flash[nvs[2]:nvs[2] + nvs[3]] = mknvs.image(nvs[3], seed["namespace"], seed["u8"])
+    elif board in ("x4pro", "x4classic") and nvs:
+        # Match Desktop/Web: the selected panel is authoritative for firmware
+        # that reads hw_calib/screenType before probing the SPI bus.
+        if panel not in PANEL_SCREEN_TYPES:
+            raise ValueError(f"unsupported panel {panel!r}; choose {', '.join(PANEL_SCREEN_TYPES)}")
+        flash[nvs[2]:nvs[2] + nvs[3]] = mknvs.image(
+            nvs[3], "hw_calib", {"screenType": PANEL_SCREEN_TYPES[panel]})
     return bytes(flash)
 
 
@@ -270,68 +297,22 @@ def build_files(directory):
     return app.read_bytes(), boot.read_bytes(), table.read_bytes()
 
 
-def normalize_x4classic_littlefs(image):
-    """Fix the stock X4 Classic LittleFS partition subtype in a private image copy.
-
-    The stock ROM dump labels the LittleFS partition ``spiffs`` but marks its
-    subtype as SPIFFS (0x82). The stock app uses ESP-IDF LittleFS, which looks
-    for subtype 0x83. Keep the label, offset, size and filesystem bytes intact.
-    """
-    if len(image) != FLASH_SIZE:
-        raise ValueError("X4 Classic normalization requires a complete 16 MiB flash image")
-    image = bytearray(image)
-    table = memoryview(image)[TABLE_OFFSET:TABLE_OFFSET + TABLE_SIZE]
-    entries = read_partitions(table)
-    target = None
-    for pos in range(0, TABLE_SIZE, ENTRY.size):
-        record = bytes(table[pos:pos + ENTRY.size])
-        if record[:2] in (b"\xff\xff", b"\xeb\xeb"):
-            break
-        _, kind, subtype, offset, size, name, _flags = ENTRY.unpack(record)
-        if name.split(b"\0", 1)[0] == b"spiffs":
-            target = (pos, kind, subtype, offset, size)
-            break
-    if target is None:
-        return bytes(image), False
-    pos, kind, subtype, offset, size = target
-    if (kind, offset, size) != (1, 0xFD0000, 0x14000):
-        raise ValueError("X4 Classic spiffs partition has unexpected type, offset or size; refusing to rewrite it")
-    if subtype == 0x83:
-        return bytes(image), False
-    if subtype != 0x82:
-        raise ValueError(f"X4 Classic spiffs partition has unexpected subtype 0x{subtype:02x}; refusing to rewrite it")
-    image[TABLE_OFFSET + pos + 3] = 0x83
-    marker = None
-    for at in range(0, TABLE_SIZE, ENTRY.size):
-        if image[TABLE_OFFSET + at:TABLE_OFFSET + at + 2] == b"\xeb\xeb":
-            marker = at
-            break
-    if marker is not None:
-        image[TABLE_OFFSET + marker + 16:TABLE_OFFSET + marker + 32] = hashlib.md5(
-            image[TABLE_OFFSET:TABLE_OFFSET + marker]).digest()
-    # Re-parse after rewriting to verify the ESP-IDF table checksum and layout.
-    read_partitions(image[TABLE_OFFSET:TABLE_OFFSET + TABLE_SIZE])
-    return bytes(image), True
-
-
-def make_flash(source, machine=None, partitions=None):
+def make_flash(source, machine=None, partitions=None, panel="uc8279-68"):
     source = Path(source)
     table = read_partition_file(partitions) if partitions else None
     if source.is_dir():
         app, boot, own = build_files(source)
-        return compose(app, boot, table or own, machine=machine)
+        return compose(app, boot, table or own, machine=machine, panel=panel)
     data = source.read_bytes()
     whole = len(data) == FLASH_SIZE or data[TABLE_OFFSET:TABLE_OFFSET + 2] == b'\xaa\x50'
     if whole and table:
         raise ValueError("--partitions is for an app .bin or a build directory; "
                          "a merged image or flash dump has its own table")
     if len(data) == FLASH_SIZE:
-        # Full dumps are preserved byte-for-byte except for the explicitly
-        # selected X4 Classic LittleFS partition subtype compatibility fix.
+        # A full device dump is already a bootable flash image. Preserve its
+        # bootloader, table, OTA state, NVS and filesystem byte-for-byte.
         if machine:
             detect_chip(data, machine)
-        if machine == "x4classic":
-            data, _changed = normalize_x4classic_littlefs(data)
         return data
     chip = detect_chip(data, machine)
     if data[TABLE_OFFSET:TABLE_OFFSET + 2] == b'\xaa\x50':
@@ -347,13 +328,11 @@ def make_flash(source, machine=None, partitions=None):
             raise ValueError('merged firmware has no matching application image')
         # Preserve the bundled bootloader, partition layout, and all app/data bytes.
         image = data.ljust(FLASH_SIZE, b'\xff')
-        if machine == "x4classic":
-            image, _changed = normalize_x4classic_littlefs(image)
         return image
     boot = (BOOT_DIR / f"bootloader-{CHIPS[chip][1]}.bin").read_bytes()
     if table is None:
         table = partition_table(BOOT_DIR / ("partitions-picco.csv" if machine == "picco" else "partitions-x4classic.csv" if machine == "x4classic" else "partitions-x4pro.csv" if machine == "x4pro" else "partitions.csv"))
-    return compose(data, boot, table, machine)
+    return compose(data, boot, table, machine, panel)
 
 
 def main():
@@ -362,12 +341,14 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--machine", choices=("x3", "x4", "x4pro", "x4classic", "picco"),
                         help="select the board's app layout and check the detected chip")
+    parser.add_argument("--panel", choices=tuple(PANEL_SCREEN_TYPES), default="uc8279-68",
+                        help="seed the X4 Pro/Classic panel selector when composing an app (default: uc8279-68)")
     parser.add_argument("--partitions", type=Path, metavar="CSV|BIN",
                         help="partition table for an app or build directory (default: "
                              "Arduino-ESP32's 16 MB table; the Picco's stock layout for picco)")
     args = parser.parse_args()
     try:
-        image = make_flash(args.source, args.machine, args.partitions)
+        image = make_flash(args.source, args.machine, args.partitions, args.panel)
         args.output.write_bytes(image)
     except (OSError, ValueError) as exc:
         parser.exit(1, f"mkflash: {exc}\n")
