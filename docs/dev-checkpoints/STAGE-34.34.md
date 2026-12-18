@@ -36,6 +36,21 @@ runner's Homebrew prefix.
 ## Validation
 
 - The source-build script passed `bash -n` before publication.
-- Intel prerequisites completed successfully in 2m25s. The following configure
-  step did not run because the prior commit omitted `configure-macos.sh`; this
-  checkpoint restores the script and awaits a fresh configure/build run.
+- Commit `35620f4` restored the executable `configure-macos.sh`. On commit
+  `648cdb0`, both Intel macOS targets completed prerequisite setup, configure,
+  QEMU build, native backend verification, and package upload. The verification
+  initially failed because the build-tree executable had an `@rpath` SDL2
+  dependency but no embedded `LC_RPATH`; the app bundle normally supplies its
+  own runtime layout later.
+- The macOS verification step now exports Homebrew's `lib` directory through
+  `DYLD_LIBRARY_PATH`, which lets dyld resolve the source-built SDL2 and
+  libslirp while running the pre-bundle build artifact.
+- On the new PR run for `648cdb0`, Intel Xtensa and RISC-V passed through
+  packaging; Apple Silicon Xtensa also passed through packaging. Apple Silicon
+  RISC-V and its CLI job were cancelled by Actions before completion. The
+  previous PR run's Apple Silicon RISC-V target passed on `35620f4`; rerunning
+  the cancelled `648cdb0` RISC-V job was also cancelled before it began.
+- Both Intel native backend checks now pass, including the previously failing
+  `vmnet-bridged` execution. The initial 2m25 prerequisite duration is confirmed
+  by the successful Intel Xtensa run; the new paired Intel run also completed
+  prerequisites successfully.
