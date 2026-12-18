@@ -14,7 +14,7 @@ if [[ ${STOCK_SMOKE_TURBO:-0} == 1 ]]; then
     TURBO_ARGS+=(--turbo)
 fi
 
-for command in curl python3; do
+for command in curl python3 mkfs.vfat node tesseract; do
     command -v "$command" >/dev/null || {
         printf 'required command not found: %s\n' "$command" >&2
         exit 2
