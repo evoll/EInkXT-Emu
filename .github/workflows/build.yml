@@ -168,7 +168,12 @@ jobs:
               test -x install/qemu/libexec/eink-qemu-bridge-helper
               backend=bridge
               ;;
-            *-apple-darwin) backend=vmnet-bridged ;;
+            *-apple-darwin)
+              backend=vmnet-bridged
+              # Homebrew/source-built dylibs use @rpath install names. Keep the
+              # build-tree verification runnable before the app bundle adds its own paths.
+              export DYLD_LIBRARY_PATH="$(brew --prefix)/lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
+              ;;
             *-w64-mingw32) bin="$bin.exe"; backend=tap ;;
           esac
           install/qemu/bin/$bin -machine none -netdev help > netdev-backends.txt
