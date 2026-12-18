@@ -39,6 +39,11 @@ profile. Other boards ignore the separate panel selection.
   row determines BUSY duration; animation storage is bounded independently.
 - 800×600 addressed RAM, visible gates 120–599, TRES, partial-window uploads
   and refreshes, OLD/NEW planes, and PSR source/gate orientation.
+- Licorice's `PSR 3B 48` reverses the UC8279 gate scan. For this orientation,
+  visible image rows come from RAM rows 479–0; the 120-row padding applies to
+  the forward `UD=0` scan only. CrossPoint's `PSR 37 4D` keeps the existing
+  forward mapping at rows 120–599. X4 Pro and X4 Classic share this panel
+  mapping.
 - Virtual BUSY deadlines, explicit global timing overrides, reset cancellation,
   and finite turbo animation. Traces report profile, PSR, PLL, partial mode,
   decoded frame count, duration and virtual start time.
