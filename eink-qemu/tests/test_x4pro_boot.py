@@ -244,7 +244,7 @@ class StockBootPeripherals(StockBootHarness):
         if address is not None:
             user |= 1 << 30
             self.write(spi + 0x04, address)
-            self.write(spi + 0x1C, 23)
+            self.write(spi + 0x1C, 23 << 26)
         if tx:
             user |= 1 << 27
             self.write(spi + 0x24, len(tx) * 8 - 1)
