@@ -238,6 +238,48 @@ class StockBootPeripherals(StockBootHarness):
                 self.assertEqual(self.read(spi + 0x58), 0x78563412)
                 self.assertEqual(self.read(spi + 0x5C), 0xF0DEBC9A)
 
+    def flash_transfer(self, opcode, address=None, tx=b'', rx_bytes=0):
+        spi = 0x60002000
+        user = 1 << 31  # command phase
+        if address is not None:
+            user |= 1 << 30
+            self.write(spi + 0x04, address)
+            self.write(spi + 0x1C, 23)
+        if tx:
+            user |= 1 << 27
+            self.write(spi + 0x24, len(tx) * 8 - 1)
+            for offset in range(0, len(tx), 4):
+                word = tx[offset:offset + 4].ljust(4, b'\0')
+                self.write(spi + 0x58 + offset, int.from_bytes(word, 'little'))
+        if rx_bytes:
+            user |= 1 << 28
+            self.write(spi + 0x28, rx_bytes * 8 - 1)
+        self.write(spi + 0x20, (7 << 28) | opcode)
+        self.write(spi + 0x18, user)
+        self.write(spi, 1 << 18)
+        if not rx_bytes:
+            return b''
+        result = bytearray()
+        for offset in range(0, rx_bytes, 4):
+            result.extend(self.read(spi + 0x58 + offset).to_bytes(4, 'little'))
+        return bytes(result[:rx_bytes])
+
+    def test_flash_write_enable_latch_clears_after_program_and_erase(self):
+        # A bootloader erases/programs OTA metadata before app startup. The
+        # flash's WEL must be clear when ESP-IDF reads status to enable QIO.
+        self.flash_transfer(0x06)  # WREN
+        self.assertEqual(self.flash_transfer(0x05, rx_bytes=1), b'\x02')
+        self.flash_transfer(0x20, address=0x10000)  # 4 KiB sector erase
+        self.assertEqual(self.flash_transfer(0x05, rx_bytes=1), b'\x00')
+
+        self.flash_transfer(0x06)  # WREN
+        self.flash_transfer(0x02, address=0x10000, tx=b'\x7f')
+        self.assertEqual(self.flash_transfer(0x05, rx_bytes=1), b'\x00')
+
+        self.flash_transfer(0x06)  # WREN
+        self.flash_transfer(0x01, tx=b'\x40')  # ISSI QE bit
+        self.assertEqual(self.flash_transfer(0x05, rx_bytes=1), b'\x40')
+
     def test_panel_hardware_spi_identity(self):
         gpio, spi = 0x60004000, 0x60024000
         pins = (1 << 13) | (1 << 14) | (1 << 18)
