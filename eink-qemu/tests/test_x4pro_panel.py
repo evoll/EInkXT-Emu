@@ -391,7 +391,7 @@ class PanelSelection(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         replies = [json.loads(line) for line in result.stdout.splitlines()]
         self.assertFalse([r for r in replies if 'error' in r], result.stdout)
-        return [r['return'] for r in replies if 'return' in r][1:4]
+        return [r['return'] for r in replies if 'return' in r][1:1 + len(props)]
 
     def test_measured_profile(self):
         self.assertEqual(self.properties('x4pro,panel=uc8279-68'),
