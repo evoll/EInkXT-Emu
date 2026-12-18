@@ -377,6 +377,9 @@ jobs:
       # The macOS QEMU links Homebrew's libraries, which the bundle copies.
       - name: Install Homebrew libraries (macOS)
         if: runner.os == 'macOS'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_INSTALL_UPGRADE: '1'
         run: |
           ../../.github/workflows/scripts/prerequisites-macos.sh
           brew install dosfstools   # fsck.fat for the SD tests
