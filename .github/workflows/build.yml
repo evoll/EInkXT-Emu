@@ -54,6 +54,10 @@ jobs:
 
   Build:
     needs: [ Vars ]
+    # Intel macOS can intermittently stall while resolving old Homebrew
+    # dependencies or fetching source-only libraries. Keep a generous ceiling
+    # above the normal ~7-minute build while preventing an unbounded runner.
+    timeout-minutes: 45
     env:
       # A simple way to spread several environments for Windows. But to be more precise, we need to somehow add different envs to matrix.include
 
@@ -117,6 +121,7 @@ jobs:
 
       - name: Install prerequisites (${{ matrix.target }} @ ${{ matrix.platform }})
         if : ${{ matrix.platform != 'x86_64-w64-mingw32' }}
+        timeout-minutes: 20
         run: |
           ${{ matrix.run_prerequisites }}
 
@@ -142,6 +147,7 @@ jobs:
             mingw-w64-ucrt-x86_64-SDL2
 
       - name: Configure (${{ matrix.target }} @ ${{ matrix.platform }})
+        timeout-minutes: 20
         env:
           VERSION: ${{ needs.Vars.outputs.VERSION }}
           TARGET: ${{ matrix.target }}
@@ -149,6 +155,7 @@ jobs:
           ${{ matrix.run_configure }}
 
       - name: Build (${{ matrix.target }} @ ${{ matrix.platform }})
+        timeout-minutes: 30
         run: |
           ninja -C build install
 
@@ -327,6 +334,9 @@ jobs:
   # the same platform. Linux packages target the Ubuntu 22.04 baseline.
   desktop:
     needs: [ Vars, Build, cli, desktop-resources ]
+    # Keep macOS dependency setup and packaging from running indefinitely while
+    # leaving ample room for the first native Tauri build on an Intel runner.
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
@@ -382,12 +392,15 @@ jobs:
       # The macOS QEMU links Homebrew's libraries, which the bundle copies.
       - name: Install Homebrew libraries (macOS)
         if: runner.os == 'macOS'
+        timeout-minutes: 25
         env:
           HOMEBREW_NO_AUTO_UPDATE: '1'
           HOMEBREW_NO_INSTALL_UPGRADE: '1'
         run: |
           ../../.github/workflows/scripts/prerequisites-macos.sh
-          brew install dosfstools   # fsck.fat for the SD tests
+          # macOS SD tests use the system FAT checker; dosfstools is tested in
+          # the Linux/WASM job, so do not trigger another Intel Homebrew build.
+          test -x /sbin/fsck_msdos
 
       - name: Stage QEMU (macOS)
         if: runner.os == 'macOS'
@@ -433,6 +446,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Test
+        timeout-minutes: 35
         run: |
           # eink-qemu: FAT-tool tests run in the wasm job, which installs their dependencies.
           shopt -s extglob
@@ -442,6 +456,7 @@ jobs:
 
       # The resources are prepared already, so only the front end is built.
       - name: Build
+        timeout-minutes: 35
         run: |
           # Keep the app for CLI verification; a dmg-only build removes it.
           config=src-tauri/tauri.bundle.conf.json

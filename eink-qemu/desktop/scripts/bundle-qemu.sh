@@ -21,9 +21,24 @@ case "$(uname -s)" in
     Darwin) ;;
     *) echo "bundle-qemu.sh: only macOS is supported so far (see README.md, Packaging)" >&2; exit 2 ;;
 esac
+
+# The build and desktop-packaging jobs run on separate workers. Before the
+# dylibs are copied and rewritten below, QEMU's @rpath dependencies must still
+# be discoverable in Homebrew's prefix (especially on Intel, where SDL2 is
+# built from source into /usr/local/lib).
+if command -v brew >/dev/null 2>&1; then
+    brew_lib=$(brew --prefix)/lib
+    DYLD_LIBRARY_PATH=$brew_lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}
+    export DYLD_LIBRARY_PATH
+fi
+
 for name in qemu-system-riscv32 qemu-system-xtensa; do
     [ -x "$build/$name" ] || { echo "bundle-qemu.sh: $build/$name is missing; build QEMU first" >&2; exit 1; }
-    case "$("$build/$name" -machine none -netdev help)" in
+    if ! backends=$("$build/$name" -machine none -netdev help 2>&1); then
+        echo "bundle-qemu.sh: cannot start $name before packaging: $backends" >&2
+        exit 1
+    fi
+    case "$backends" in
         *vmnet-bridged*) ;;
         *) echo "bundle-qemu.sh: $name needs --enable-vmnet for bridged Wi-Fi" >&2; exit 1 ;;
     esac
@@ -48,12 +63,17 @@ fi
 cp "$root/pc-bios/esp32c3-rom.bin" "$root/pc-bios/esp32s3_rev0_rom.bin" "$out/share/"
 cp "$root/COPYING" "$out/COPYING"
 
-python3 - "$out" "$build" "$plugin" "$desktop/scripts/bridge/macos/qemu-entitlements.plist" <<'PY'
-import os, re, shutil, subprocess, sys
+python3 - "$out" "$build" "$plugin" "$desktop/scripts/bridge/macos/qemu-entitlements.plist" \
+    "$desktop/scripts/bundle_qemu_dlopen.py" <<'PY'
+import importlib.util, os, re, shutil, subprocess, sys
 
-out, build, plugin, entitlements = sys.argv[1:]
+out, build, plugin, entitlements, dlopen_helper = sys.argv[1:]
 bindir, libdir, plugindir = os.path.join(out, 'bin'), os.path.join(out, 'lib'), os.path.join(out, 'plugins')
 SYSTEM = ('/usr/lib/', '/System/')
+
+spec = importlib.util.spec_from_file_location('bundle_qemu_dlopen', dlopen_helper)
+dlopen = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(dlopen)
 
 def homebrew_lib():
     """Homebrew's lib directory: /opt/homebrew on Apple silicon, /usr/local on Intel."""
@@ -66,11 +86,6 @@ def homebrew_lib():
     return '/opt/homebrew/lib' if os.path.isdir('/opt/homebrew/lib') else '/usr/local/lib'
 
 HOMEBREW_LIB = homebrew_lib()
-# Libraries opened with dlopen() that otool cannot see: (Homebrew name, bundled
-# name). QEMU links SDL2 even with -display eink, and Homebrew's sdl2-compat
-# opens SDL3 from its load-time initializer, trying @loader_path/libSDL3.dylib
-# first; if that fails it blocks on a modal "Failed loading SDL3" alert.
-DLOPENED = {'libSDL2-2.0.0.dylib': [('libSDL3.0.dylib', 'libSDL3.dylib')]}
 
 def run(*args):
     return subprocess.run(args, check=True, capture_output=True, text=True).stdout
@@ -140,7 +155,7 @@ while queue:
             sources[target] = real
             executables[target] = executables[path]
             queue.append(target)
-            for source, extra in DLOPENED.get(base, []):
+            for source, extra in dlopen.dlopen_dependencies(base, real):
                 if extra not in bundled:
                     # Beside the library that opens it first, then Homebrew's lib.
                     beside = os.path.join(os.path.dirname(real), source)

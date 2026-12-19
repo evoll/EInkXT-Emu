@@ -2,8 +2,8 @@
 
 Compared with `serialx/eink-qemu` main at
 [`7697d47e55934203eecb94e2ceab2d8d84116d03`](https://github.com/serialx/eink-qemu/commit/7697d47e55934203eecb94e2ceab2d8d84116d03).
-Implementation and tests are on `evoll/eink-qemu` PR #7,
-[`feature/x4classic-stock-otadata-seed-stage34-25`](https://github.com/evoll/eink-qemu/pull/7).
+The compatibility changes and tests were merged through `evoll/eink-qemu` PR #7
+([`feature/x4classic-stock-otadata-seed-stage34-25`](https://github.com/evoll/eink-qemu/pull/7)).
 The Git histories diverge after `08ab82fc6a74e6dbde3aac9cd118f7191b543261`;
 GitHub reports 31 commits on upstream's side. That count is not a count of
 missing features: the fork already contains the functional changes below, in
@@ -89,4 +89,18 @@ and the Windows/Linux CLI jobs. Several macOS build jobs were cancelled when a
 newer documentation-only commit superseded the run. The current branch CI must
 finish before recording the cross-platform matrix as fully green.
 
-The PR remains open; `main` does not include these changes.
+## Status update — 2026-12-19
+
+- PR #7 was merged on 2026-12-18; its changes are in `main`.
+- PR #9, correcting the UC8279 reverse-scan offset used by Licorice's `PSR 3B 48`,
+  was also merged on 2026-12-18. Stage 34.36 records the supplied X4 Pro and
+  X4 Classic firmware replay results.
+- The Intel macOS prerequisite fix is in `main`. Actions run 435 showed the
+  Intel dependency setup completed, then desktop packaging failed because the
+  separate packaging job ran QEMU before resolving SDL2 from Homebrew's
+  `@rpath` (`DYLD_LIBRARY_PATH` was absent). The macOS bundler now supplies
+  Homebrew's library directory for its pre-bundle checks and reports loader
+  errors directly. PR run 437 then exposed the overly broad SDL3 bundling rule;
+  the bundler now distinguishes native SDL2 from Homebrew `sdl2-compat`, with
+  a no-skip regression for each variant. The network/job timeouts and updated
+  bundler remain pending CI verification.

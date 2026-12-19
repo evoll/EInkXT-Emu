@@ -1,5 +1,6 @@
 """Check native network selection without changing the host's networking."""
 import json
+import importlib.util
 import os
 from pathlib import Path
 import shlex
@@ -83,6 +84,72 @@ class WifiLauncher(unittest.TestCase):
 
 
 class MacBundleWifi(unittest.TestCase):
+    def test_sdl3_is_only_added_for_homebrew_sdl2_compat(self):
+        helper = ROOT / 'eink-qemu/desktop/scripts/bundle_qemu_dlopen.py'
+        spec = importlib.util.spec_from_file_location('bundle_qemu_dlopen', helper)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        compat = '/opt/homebrew/Cellar/sdl2-compat/2.32.0/lib/libSDL2-2.0.0.dylib'
+        native = '/usr/local/lib/libSDL2-2.0.0.dylib'
+        self.assertEqual(module.dlopen_dependencies('libSDL2-2.0.0.dylib', compat),
+                         [('libSDL3.0.dylib', 'libSDL3.dylib')])
+        self.assertEqual(module.dlopen_dependencies('libSDL2-2.0.0.dylib', native), [])
+        self.assertEqual(module.dlopen_dependencies('libother.dylib', compat), [])
+
+    def test_prebundle_qemu_probe_uses_homebrew_library_path(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            desktop = root / 'eink-qemu/desktop'
+            scripts = desktop / 'scripts'
+            scripts.mkdir(parents=True)
+            shutil.copyfile(ROOT / 'eink-qemu/desktop/scripts/bundle-qemu.sh', scripts / 'bundle-qemu.sh')
+            build = root / 'build'
+            build.mkdir()
+            fake_bin = root / 'fake-bin'
+            fake_bin.mkdir()
+            prefix = root / 'homebrew'
+            probe_dir = root / 'probes'
+            probe_dir.mkdir()
+
+            uname = fake_bin / 'uname'
+            uname.write_text('#!/bin/sh\necho Darwin\n')
+            uname.chmod(0o755)
+            brew = fake_bin / 'brew'
+            brew.write_text('#!/bin/sh\necho "$HOMEBREW_PREFIX"\n')
+            brew.chmod(0o755)
+            python = fake_bin / 'python3'
+            python.write_text('#!/bin/sh\ncat >/dev/null\ntouch "$PROBE_DIR/python3"\nexit 99\n')
+            python.chmod(0o755)
+
+            for arch in ('riscv32', 'xtensa'):
+                binary = build / f'qemu-system-{arch}'
+                binary.write_text(
+                    '#!/bin/sh\n'
+                    '[ "$DYLD_LIBRARY_PATH" = "$HOMEBREW_PREFIX/lib" ] || { '
+                    'echo "dyld: Homebrew library path missing" >&2; exit 127; }\n'
+                    'touch "$PROBE_DIR/"$(basename "$0")\n'
+                    'echo vmnet-bridged\n')
+                binary.chmod(0o755)
+
+            (root / 'pc-bios').mkdir()
+            (root / 'pc-bios/esp32c3-rom.bin').touch()
+            (root / 'pc-bios/esp32s3_rev0_rom.bin').touch()
+            (root / 'COPYING').touch()
+            env = dict(os.environ,
+                       PATH=f"{fake_bin}{os.pathsep}{os.environ['PATH']}",
+                       EINK_QEMU_BUILD=str(build),
+                       HOMEBREW_PREFIX=str(prefix),
+                       PROBE_DIR=str(probe_dir))
+            result = subprocess.run(['sh', str(scripts / 'bundle-qemu.sh')], env=env,
+                                    capture_output=True, text=True, timeout=10)
+
+            self.assertEqual(result.returncode, 99, result.stderr)
+            self.assertTrue((probe_dir / 'qemu-system-riscv32').is_file())
+            self.assertTrue((probe_dir / 'qemu-system-xtensa').is_file())
+            self.assertTrue((probe_dir / 'python3').is_file())
+            self.assertNotIn('dyld: Homebrew library path missing', result.stderr)
+
     def test_backend_probe_selects_a_machine_and_checks_both_binaries(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
