@@ -1393,6 +1393,10 @@ static void x4pro_board_init(Esp32s3SocState *ss, DeviceState *spi2)
     qdev_connect_gpio_out_named(gpio, ESP32S3_GPIO_OUT, 2,
                                 qemu_irq_invert(qdev_get_gpio_in_named(touch, "power", 0)));
     qdev_connect_gpio_out_named(gpio, ESP32S3_GPIO_OUT, 4, qdev_get_gpio_in_named(touch, "rst", 0));
+    /* The X4 Pro charger-status input is active-high on GPIO21. USB host
+     * connectivity in QEMU must not float this pin high and falsely report a
+     * charging session; default to the board's idle/not-charging level. */
+    qemu_set_irq(qdev_get_gpio_in_named(gpio, ESP32S3_GPIO_IN, 21), 0);
 }
 
 /*
