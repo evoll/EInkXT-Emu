@@ -2,8 +2,9 @@
 
 Date: 2026-12-19  
 Repository: `https://github.com/evoll/eink-qemu`  
-Branch: `fix/intel-macos-build-timeouts`  
-Base: `94d373b2b5c9849b7b46ba16b5961cfc8630bd5f`
+Merged branch: `fix/intel-macos-build-timeouts`  
+Base: `94d373b2b5c9849b7b46ba16b5961cfc8630bd5f`  
+Merge commit: `540058a08a3595808abc2c38295cb3d7a291216e`
 
 ## Reproduced issue
 
@@ -39,24 +40,29 @@ upstream SDL2 library with the same install name; it must not bundle SDL3.
   system `/sbin/fsck_msdos`; the Linux/WASM job tests with `dosfstools`.
 - Add GitHub Actions job and step time limits and network timeouts/retries to
   the Intel macOS dependency path.
-- Add a regression test that runs the macOS bundler against fake QEMU binaries
-  and verifies both see the Homebrew runtime library path.
+- Add regression tests for Homebrew runtime path propagation and SDL2 variant
+  detection.
 - Correct the upstream audit: PR #7 and PR #9 are merged to `main`.
 
-## Local verification
+## Verification
 
-- `sh -n eink-qemu/desktop/scripts/bundle-qemu.sh`
-- `bash -n .github/workflows/scripts/prerequisites-macos.sh`
-- `git diff --check`
-- `python3 -m unittest eink-qemu.tests.test_panel_launchers eink-qemu.tests.test_wifi_launchers -v`
-  — 6 tests passed, including Homebrew path propagation and native-SDL2 vs
-  `sdl2-compat` selection.
-- Parsed `.github/workflows/build.yml` with PyYAML successfully.
+- Local launcher tests: 6 passed; complete desktop Node suite: 95 passed,
+  0 skipped.
+- `sh -n eink-qemu/desktop/scripts/bundle-qemu.sh`,
+  `bash -n .github/workflows/scripts/prerequisites-macos.sh`,
+  `git diff --check`, and workflow YAML parsing passed.
+- Full PR workflow run
+  [50413008113](https://github.com/evoll/eink-qemu/actions/runs/50413008113)
+  passed. It covered WASM tests/package, all QEMU and CLI targets, and all
+  desktop platform tests/packages.
+- Intel macOS `xtensa-softmmu`, `riscv32-softmmu`, CLI, QEMU staging,
+  desktop tests, `.dmg` build, and bundled CLI verification all passed.
 
-## Remaining verification
+## Remaining items
 
-The local Linux container does not provide a native macOS runtime. PR run 437
-passed the platform builds, then failed in Intel desktop staging on the SDL3
-assumption above. The updated branch needs a fresh full workflow run; its
-Intel desktop build, tests, and package step are the acceptance check for this
-stage. No release version or tag has been changed here.
+- PR #4 (`fix/sdmmc-register-compat`) remains a separate SDMMC register
+  fidelity change; it does not address card detection/mounting and is not
+  required for the Intel macOS packaging fix.
+- GitHub release `0.9.6` remains a draft without a tag or assets. The
+  connected GitHub actions available in this session support reading releases
+  but do not expose publishing a release.
