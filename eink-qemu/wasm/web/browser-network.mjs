@@ -4,6 +4,26 @@ import createStack from './browser-net.mjs';
 const encoder = new TextEncoder();
 const decoder = new TextDecoder('latin1');
 const gateway = [10, 0, 2, 2];
+const retryDelays = [250, 750];
+const corsRedirects = {
+    'pluginhub.crosspointreader.com': {
+        '/manifest.json': 'https://raw.githubusercontent.com/crosspoint-reader/crosspoint-plugin-hub/stable/manifest.json',
+        '/device.json': 'https://raw.githubusercontent.com/crosspoint-reader/crosspoint-plugin-hub/stable/device.json',
+        '/plugin.js': 'https://raw.githubusercontent.com/crosspoint-reader/crosspoint-plugin-hub/stable/plugin.js',
+        '/README.md': 'https://raw.githubusercontent.com/crosspoint-reader/crosspoint-plugin-hub/stable/README.md',
+        '/DETAILS.md': 'https://raw.githubusercontent.com/crosspoint-reader/crosspoint-plugin-hub/stable/DETAILS.md'
+    }
+};
+
+export function resolveCorsRedirect(input) {
+    const url = new URL(input);
+    const paths = Object.hasOwn(corsRedirects, url.hostname) ? corsRedirects[url.hostname] : null;
+    const mirror = paths && Object.hasOwn(paths, url.pathname) ? paths[url.pathname] : null;
+    if (!mirror) return url;
+    const target = new URL(mirror);
+    target.search = url.search;
+    return target;
+}
 
 export function replyDatagram(service, request, now = Date.now()) {
     const view = new DataView(request.buffer, request.byteOffset, request.byteLength);
@@ -170,6 +190,36 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
             } else await new Promise(resolve => { session.wake = resolve; });
         }
     }
+    async function waitBeforeRetry(delay, signal) {
+        await new Promise((resolve, reject) => {
+            if (signal.aborted) { reject(signal.reason); return; }
+            const timer = setTimeout(done, delay);
+            function done() {
+                signal.removeEventListener('abort', abort);
+                resolve();
+            }
+            function abort() {
+                clearTimeout(timer);
+                signal.removeEventListener('abort', abort);
+                reject(signal.reason);
+            }
+            signal.addEventListener('abort', abort, {once: true});
+        });
+    }
+    async function fetchWithRetry(target, options, requestUrl) {
+        for (let attempt = 0;; attempt++) {
+            try {
+                const response = await fetchResource(target, options);
+                if (![502, 503, 504].includes(response.status) || attempt >= retryDelays.length) return response;
+                await response.body?.cancel().catch(() => {});
+            } catch (error) {
+                if (options.signal.aborted || error?.name === 'AbortError' ||
+                    !(error instanceof TypeError) || attempt >= retryDelays.length) throw error;
+            }
+            log(`Browser Wi-Fi: retry ${requestUrl.hostname}${requestUrl.pathname} (${attempt + 1}/${retryDelays.length})`);
+            await waitBeforeRetry(retryDelays[attempt], options.signal);
+        }
+    }
     async function serve(id, session, end) {
         let sentHeaders = false;
         try {
@@ -185,13 +235,13 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
                 if (target.origin !== assetBase.origin || !target.pathname.startsWith(assetBase.pathname)) {
                     throw new Error('Asset route escapes the static asset directory');
                 }
-            }
+            } else target = resolveCorsRedirect(target);
             const headers = new Headers();
             for (const name of ['range', 'accept']) {
                 if (request.headers.has(name)) headers.set(name, request.headers.get(name));
             }
-            const response = await fetchResource(target, {method: request.method, headers,
-                signal: session.abort.signal, credentials: 'omit', redirect: 'follow'});
+            const response = await fetchWithRetry(target, {method: request.method, headers,
+                signal: session.abort.signal, credentials: 'omit', redirect: 'follow'}, request.url);
             log(`Browser Wi-Fi: ${request.method} ${request.url.hostname}${request.url.pathname} → ${response.status}${route ? ' (static asset)' : ''}`);
             const statusText = response.statusText.replace(/[\r\n]/g, '');
             let head = `HTTP/1.1 ${response.status} ${statusText}\r\nConnection: close\r\n`;

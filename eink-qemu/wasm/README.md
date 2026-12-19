@@ -195,7 +195,12 @@ calibration remains open. X4 Pro uses
 
 The browser gives the firmware an open Wi-Fi network whose HTTP and HTTPS
 downloads the page fetches, without a relay, native QEMU, or a running
-backend. A package can also bundle static files that answer requests for
+backend. The Plugin Hub's `pluginhub.crosspointreader.com` manifest endpoint
+redirects to raw GitHub without CORS headers, so the browser adapter maps its
+known manifest and metadata paths directly to the CORS-enabled repository
+files. Other transient fetch failures and upstream 502/503/504 responses are
+retried twice with a short backoff; persistent upstream errors remain visible
+to the firmware. A package can also bundle static files that answer requests for
 their upstream URLs from the page itself: by default CrossPoint Reader's font
 catalog, so its **Manage Fonts** downloader works. The bundle is optional;
 without it the network still starts and every download goes through the
