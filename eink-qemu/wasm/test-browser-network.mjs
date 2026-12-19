@@ -7,7 +7,7 @@ import tls from 'node:tls';
 import http from 'node:http';
 import https from 'node:https';
 import {createHash} from 'node:crypto';
-const {createBrowserNetwork, replyDatagram, parseRequest} = await import(
+const {createBrowserNetwork, replyDatagram, parseRequest, resolveCorsRedirect} = await import(
     new URL('../../build-wasm-deps/browser-net/build/browser-network.mjs', import.meta.url));
 const assets = new URL('../../build-wasm-deps/wifi-assets/', import.meta.url);
 const requests = [];
@@ -93,16 +93,16 @@ class Guest extends Duplex {
         }
     }
 }
-async function requestFont(secure, path, options = {}, fetchResource = localFetch, guestOptions) {
+async function requestFont(secure, path, options = {}, fetchResource = localFetch, guestOptions, host = 'github.com') {
     const network = await createBrowserNetwork({assets, fetchResource, log() {}});
     const guest = new Guest(network, secure ? 443 : 80, guestOptions);
     const agent = secure ? new https.Agent() : new http.Agent();
     agent.createConnection = () => secure ? tls.connect({socket: guest, rejectUnauthorized: false,
-        servername: 'github.com', ...options}) : guest;
+        servername: host, ...options}) : guest;
     try {
         await new Promise(resolve => guest.once('connect', resolve));
         return await new Promise((resolve, reject) => {
-            const request = (secure ? https : http).get({host: 'github.com', path, agent}, response => {
+            const request = (secure ? https : http).get({host, path, agent}, response => {
                 const chunks = [];
                 response.on('data', chunk => chunks.push(chunk));
                 response.on('error', reject);
@@ -157,6 +157,27 @@ test('HTTP parser rejects ambiguous requests and unsupported uploads', () => {
         assert.throws(() => parseRequest(request, true));
     }
 });
+test('Plugin Hub CORS redirect resolves to its allowlisted raw GitHub files', () => {
+    assert.equal(resolveCorsRedirect('https://pluginhub.crosspointreader.com/manifest.json').href,
+        'https://raw.githubusercontent.com/crosspoint-reader/crosspoint-plugin-hub/stable/manifest.json');
+    assert.equal(resolveCorsRedirect('https://pluginhub.crosspointreader.com/device.json?lang=en').href,
+        'https://raw.githubusercontent.com/crosspoint-reader/crosspoint-plugin-hub/stable/device.json?lang=en');
+    assert.equal(resolveCorsRedirect('https://pluginhub.crosspointreader.com/other.bin').href,
+        'https://pluginhub.crosspointreader.com/other.bin');
+});
+test('Plugin Hub manifest can be downloaded without following its non-CORS redirect', {timeout: 20000}, async () => {
+    const targets = [];
+    const fetchResource = async (url, options) => {
+        if (new URL(url).protocol === 'file:') return localFetch(url, options);
+        targets.push(new URL(url).href);
+        return new Response('{"name":"pluginhub"}', {headers: {'content-type': 'application/json'}});
+    };
+    const response = await requestFont(true, '/manifest.json', {}, fetchResource, undefined,
+        'pluginhub.crosspointreader.com');
+    assert.equal(response.status, 200);
+    assert.equal(response.body.toString(), '{"name":"pluginhub"}');
+    assert.ok(targets.includes('https://raw.githubusercontent.com/crosspoint-reader/crosspoint-plugin-hub/stable/manifest.json'));
+});
 test('DHCP discover from 0.0.0.0 traverses Ethernet/IP/UDP and gets an offer', async () => {
     const network = await createBrowserNetwork({assets, fetchResource: localFetch, log() {}});
     try {
@@ -200,6 +221,32 @@ test('a blocked download returns HTTP failure rather than an empty successful fi
     });
     assert.equal(response.status, 502);
     assert.match(response.body.toString(), /Download unavailable/);
+});
+test('transient browser fetch failures retry and then complete the guest download', {timeout: 20000}, async () => {
+    let attempts = 0;
+    const data = await readFile(new URL('Alef_12.cpfont', assets));
+    const fetchResource = async (url, options) => {
+        if (new URL(url).protocol === 'file:') return localFetch(url, options);
+        attempts++;
+        if (attempts === 1) throw new TypeError('Failed to fetch');
+        return new Response(data, {headers: {'Content-Length': String(data.length)}});
+    };
+    const response = await requestFont(true, base + 'retry.cpfont', {}, fetchResource);
+    assert.equal(response.status, 200);
+    assert.deepEqual(response.body, data);
+    assert.equal(attempts, 2);
+});
+test('persistent upstream gateway errors are retried and preserved', {timeout: 20000}, async () => {
+    let attempts = 0;
+    const fetchResource = async (url, options) => {
+        if (new URL(url).protocol === 'file:') return localFetch(url, options);
+        attempts++;
+        return new Response('upstream unavailable', {status: 502});
+    };
+    const response = await requestFont(true, base + 'unavailable.cpfont', {}, fetchResource);
+    assert.equal(response.status, 502);
+    assert.match(response.body.toString(), /upstream unavailable/);
+    assert.equal(attempts, 3);
 });
 test('stream failure aborts a partial response', {timeout: 20000}, async () => {
     await assert.rejects(requestFont(true, base + 'Alef_12.cpfont', {}, async (url, options) => {
