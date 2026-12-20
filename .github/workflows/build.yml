@@ -219,7 +219,7 @@ jobs:
         run: |
           archive=xtensa-esp-elf-16.2.0_20261109-x86_64-linux-gnu.tar.xz
           url=https://github.com/espressif/crosstool-NG/releases/download/esp-16.2.0_20261109/$archive
-          curl --fail --location --retry 3 "$url" -o "$RUNNER_TEMP/$archive"
+          python3 -c 'import urllib.request,sys; urllib.request.urlretrieve(sys.argv[1], sys.argv[2])' "$url" "$RUNNER_TEMP/$archive"
           echo '085098d02d56c7b2c8942ccb3c934b610adb57aa5b687e3fc1fc4e26b8f2fe40  '"$RUNNER_TEMP/$archive" | sha256sum --check
           toolchain="$RUNNER_TEMP/esp-toolchain"
           mkdir -p "$toolchain"
@@ -240,7 +240,7 @@ jobs:
         run: |
           archive=riscv32-esp-elf-16.2.0_20261109-x86_64-linux-gnu.tar.xz
           url=https://github.com/espressif/crosstool-NG/releases/download/esp-16.2.0_20261109/$archive
-          curl --fail --location --retry 3 "$url" -o "$RUNNER_TEMP/$archive"
+          python3 -c 'import urllib.request,sys; urllib.request.urlretrieve(sys.argv[1], sys.argv[2])' "$url" "$RUNNER_TEMP/$archive"
           echo '3d2c4207421b46e0b442ec294b4fed6ab8019f82e6d0c61d7e02b962c75cbcc0  '"$RUNNER_TEMP/$archive" | sha256sum --check
           toolchain="$RUNNER_TEMP/esp-toolchain"
           mkdir -p "$toolchain"
