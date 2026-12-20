@@ -218,37 +218,6 @@ browser. Use **Download SD image** to export a copy.
 The package also works on static HTTPS hosting with the existing isolation
 service worker. `?wifi=off` disables networking.
 
-For download hosts that do not grant browser CORS access, an optional
-authenticated relay can be run on a small Node.js host. The adapter first tries
-the source directly; only a browser fetch failure or persistent 502/503/504
-response triggers the relay. The relay supports arbitrary public HTTP(S) GET
-and HEAD URLs on ports 80/443, including redirects, and does not depend on
-Plugin Hub hostnames. It rejects private or special-use IP addresses, pins the
-resolved public addresses for each request, limits redirects to five and
-responses to 64 MiB, and requires a bearer token. Put it behind HTTPS on a
-public host and allow only the actual web app origin:
-
-```sh
-export WIFI_RELAY_TOKEN='<long-random-private-token>'
-export WIFI_RELAY_ORIGINS='https://evoll.github.io'
-export WIFI_RELAY_BIND='127.0.0.1'
-export WIFI_RELAY_PORT='8788'
-node eink-qemu/wasm/network-relay.mjs
-```
-
-Configure the reverse proxy to expose the service at an HTTPS URL ending in
-`/fetch`. Pass its URL and token in the page fragment (the fragment stays in
-the browser and is not sent to the static web server):
-
-```text
-https://evoll.github.io/eink-qemu/#wifi-relay=https%3A%2F%2Frelay.example%2Feink-wifi%2Ffetch&wifi-relay-token=YOUR_TOKEN
-```
-
-Do not publish a real relay token in a shared URL or repository. A relay token
-authorizes downloads through that relay until rotated. The relay only carries
-HTTP(S) downloads; it does not provide general TCP/UDP access or bypass guest
-TLS certificate checks.
-
 Packaging builds a separate wasm32 module using pinned lwIP 2.2.1 and mbedTLS
 3.6.7 sources, then downloads the font assets and license notices. Both QEMU
 address modes use the same network module. Initial preparation needs internet
@@ -283,11 +252,14 @@ JavaScript maps prepared font URLs to static files and streams the response
 back to the guest. Sending advances on writes and TCP acknowledgements; the
 maintenance timer does not impose a per-block download delay.
 
-Other GET/HEAD requests use browser fetch and remain subject
-to CORS, mixed-content rules, and browser header restrictions. Uploads, incoming
-servers, arbitrary TCP/UDP protocols, and forwarding guest credentials are not
-supported. Missing or blocked downloads return an HTTP error, not an empty
-successful file.
+Other GET/HEAD requests use the browser's CORS fetch directly, including
+requests to arbitrary hosts whose servers allow the page origin. Cross-origin
+servers that omit an `Access-Control-Allow-Origin` response cannot be read from
+WASM in a browser; browser security blocks the response body before this code
+can inspect it. HTTPS pages also cannot fetch insecure HTTP sources. Such
+requests are retried and then returned to firmware as an HTTP error, not an
+empty successful file. Uploads, incoming servers, arbitrary TCP/UDP protocols,
+and forwarding guest credentials are not supported.
 
 The local TLS endpoint uses an untrusted, self-signed certificate. Firmware
 that does not verify certificates, such as CrossPoint 1.6.5's wolfSSL
@@ -305,15 +277,12 @@ WIFI_ASSETS="$PWD/build-wasm-deps/wifi-assets" \
 Node defaults to networking off without `WIFI_ASSETS`. The browser and Node
 release sessions and pending downloads when the runtime stops or aborts.
 
-Network checks (the default suite uses local fixtures; the opt-in relay test
-fetches `https://example.com/` through the public Internet):
+Network checks (the browser adapter tests use local fixtures):
 
 ```sh
 eink-qemu/wasm/build-browser-net.sh
 python3 eink-qemu/wasm/prepare-wifi-assets.py build-wasm-deps/wifi-assets
 node --test eink-qemu/wasm/test-browser-network.mjs
-node --test eink-qemu/wasm/test-network-relay.mjs
-TEST_INTERNET=1 node --test eink-qemu/wasm/test-network-relay.mjs
 python3 -m unittest discover -s eink-qemu/wasm -p test_wifi_assets.py
 ```
 

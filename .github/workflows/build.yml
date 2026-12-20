@@ -677,8 +677,6 @@ jobs:
         run: eink-qemu/wasm/build.sh --web --with-pkgversion="$VERSION"
       - name: Test browser Wi-Fi TCP and TLS downloads
         run: node --test eink-qemu/wasm/test-browser-network.mjs
-      - name: Test authenticated generic Wi-Fi download relay
-        run: node --test eink-qemu/wasm/test-network-relay.mjs
       - name: Smoke test without firmware
         run: eink-qemu/wasm/smoke.sh --rom-only
       - name: Download pinned CrossPoint 2.1.0 firmware

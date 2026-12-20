@@ -110,23 +110,10 @@ export function parseRequest(header, tls) {
 }
 
 export async function createBrowserNetwork({assets = new URL('./wifi-assets/', import.meta.url),
-    fetchResource = fetch, log = console.info, stackFactory = createStack,
-    relayUrl = null, relayToken = null} = {}) {
+    fetchResource = fetch, log = console.info, stackFactory = createStack} = {}) {
     const sessions = new Map(), frames = [];
     let bytes = 0, closed = false, stack, timer;
     const assetBase = new URL(assets);
-    let relayEndpoint = null;
-    if (relayUrl) {
-        relayEndpoint = new URL(relayUrl, globalThis.location?.href);
-        const localHttp = relayEndpoint.protocol === 'http:' &&
-            ['localhost', '127.0.0.1', '[::1]'].includes(relayEndpoint.hostname);
-        if (relayEndpoint.protocol !== 'https:' && !localHttp) {
-            throw new Error('The Wi-Fi relay must use HTTPS, or HTTP on localhost');
-        }
-        if (relayEndpoint.username || relayEndpoint.password || relayEndpoint.hash) {
-            throw new Error('Invalid Wi-Fi relay URL');
-        }
-    }
     // Static mirrors are optional: a package may bundle files (CrossPoint
     // Reader's font catalog, prepare-wifi-assets.py) that the guest's
     // requests for their upstream URLs are answered from. Without them every
@@ -223,7 +210,7 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
         let lastResponse = null;
         for (let attempt = 0;; attempt++) {
             try {
-                const response = await fetchResource(target, options);
+                const response = await fetchResource(target, {...options, mode: 'cors'});
                 if (![502, 503, 504].includes(response.status)) return response;
                 if (attempt >= retryDelays.length) {
                     lastResponse = response;
@@ -233,30 +220,12 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
             } catch (error) {
                 if (options.signal.aborted || error?.name === 'AbortError' ||
                     !(error instanceof TypeError)) throw error;
-                if (relayEndpoint) {
-                    log(`Browser Wi-Fi: direct fetch blocked for ${requestUrl.hostname}${requestUrl.pathname}; trying relay`);
-                    return fetchViaRelay(target, options);
-                }
                 if (attempt >= retryDelays.length) throw error;
             }
             log(`Browser Wi-Fi: retry ${requestUrl.hostname}${requestUrl.pathname} (${attempt + 1}/${retryDelays.length})`);
             await waitBeforeRetry(retryDelays[attempt], options.signal);
         }
-        if (!relayEndpoint) return lastResponse;
-        await lastResponse?.body?.cancel().catch(() => {});
-        log(`Browser Wi-Fi: source gateway failed for ${requestUrl.hostname}${requestUrl.pathname}; trying relay`);
-        return fetchViaRelay(target, options);
-    }
-    async function fetchViaRelay(target, options) {
-        const endpoint = new URL(relayEndpoint);
-        endpoint.searchParams.set('url', new URL(target).href);
-        const headers = new Headers();
-        for (const name of ['accept', 'range']) {
-            if (options.headers.has(name)) headers.set(name, options.headers.get(name));
-        }
-        if (relayToken) headers.set('authorization', `Bearer ${relayToken}`);
-        return fetchResource(endpoint, {method: options.method, headers,
-            signal: options.signal, credentials: 'omit', redirect: 'error'});
+        return lastResponse;
     }
     async function serve(id, session, end) {
         let sentHeaders = false;

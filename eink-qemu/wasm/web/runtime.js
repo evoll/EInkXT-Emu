@@ -308,11 +308,8 @@ window.addEventListener('message', async ({source, origin, data}) => {
         let browserNetwork = null;
         try {
             if (wifi) {
-                const relayOptions = new URLSearchParams(parent.location.hash.slice(1));
                 browserNetwork = await (await import('./browser-network.mjs')).createBrowserNetwork({
                     log: output,
-                    relayUrl: relayOptions.get('wifi-relay'),
-                    relayToken: relayOptions.get('wifi-relay-token'),
                 });
             }
         } catch (error) {

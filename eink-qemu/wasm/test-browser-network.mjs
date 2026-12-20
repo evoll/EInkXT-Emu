@@ -94,8 +94,8 @@ class Guest extends Duplex {
     }
 }
 async function requestFont(secure, path, options = {}, fetchResource = localFetch, guestOptions,
-    host = 'github.com', networkOptions = {}) {
-    const network = await createBrowserNetwork({assets, fetchResource, log() {}, ...networkOptions});
+    host = 'github.com') {
+    const network = await createBrowserNetwork({assets, fetchResource, log() {}});
     const guest = new Guest(network, secure ? 443 : 80, guestOptions);
     const agent = secure ? new https.Agent() : new http.Agent();
     agent.createConnection = () => secure ? tls.connect({socket: guest, rejectUnauthorized: false,
@@ -179,33 +179,37 @@ test('Plugin Hub manifest can be downloaded without following its non-CORS redir
     assert.equal(response.body.toString(), '{"name":"pluginhub"}');
     assert.ok(targets.includes('https://raw.githubusercontent.com/crosspoint-reader/crosspoint-plugin-hub/stable/manifest.json'));
 });
-test('a CORS-blocked download from any host falls back to the authenticated relay', {timeout: 20000}, async () => {
+test('a CORS-enabled download from an arbitrary host uses direct browser fetch', {timeout: 20000}, async () => {
     const image = Buffer.from('firmware from an unrelated update server');
-    const targets = [];
+    const requests = [];
     const fetchResource = async (url, options) => {
         if (new URL(url).protocol === 'file:') return localFetch(url, options);
         const target = new URL(url);
-        targets.push(target);
-        if (target.hostname === 'firmware.example') throw new TypeError('Failed to fetch');
-        assert.equal(target.hostname, 'relay.example');
-        assert.equal(target.pathname, '/fetch');
-        assert.equal(target.searchParams.get('url'), 'https://firmware.example/releases/latest.bin');
-        assert.equal(options.headers.get('authorization'), 'Bearer test-token');
+        requests.push({target, options});
+        assert.equal(target.href, 'https://updates.example/releases/latest.bin');
         assert.equal(options.method, 'GET');
+        assert.equal(options.mode, 'cors');
+        assert.equal(options.credentials, 'omit');
         return new Response(image, {headers: {'content-type': 'application/octet-stream'}});
     };
     const response = await requestFont(true, '/releases/latest.bin', {}, fetchResource, undefined,
-        'firmware.example', {relayUrl: 'https://relay.example/fetch', relayToken: 'test-token'});
+        'updates.example');
     assert.equal(response.status, 200);
     assert.deepEqual(response.body, image);
-    assert.deepEqual(targets.map(target => target.hostname), ['firmware.example', 'relay.example']);
+    assert.equal(requests.length, 1);
 });
-test('relay URL must use HTTPS except for a localhost development relay', async () => {
-    await assert.rejects(createBrowserNetwork({assets, fetchResource: localFetch,
-        relayUrl: 'http://relay.example/fetch'}), /must use HTTPS/);
-    const network = await createBrowserNetwork({assets, fetchResource: localFetch,
-        relayUrl: 'http://127.0.0.1:8788/fetch'});
-    network.close();
+test('a CORS-blocked arbitrary host fails visibly after direct retries', {timeout: 20000}, async () => {
+    let attempts = 0;
+    const fetchResource = async (url, options) => {
+        if (new URL(url).protocol === 'file:') return localFetch(url, options);
+        attempts++;
+        throw new TypeError('Failed to fetch');
+    };
+    const response = await requestFont(true, '/releases/latest.bin', {}, fetchResource, undefined,
+        'updates.example');
+    assert.equal(response.status, 502);
+    assert.equal(attempts, 3);
+    assert.match(response.body.toString(), /Download unavailable/);
 });
 test('DHCP discover from 0.0.0.0 traverses Ethernet/IP/UDP and gets an offer', async () => {
     const network = await createBrowserNetwork({assets, fetchResource: localFetch, log() {}});
