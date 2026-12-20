@@ -12,8 +12,9 @@
  *
  * At each event the plugin unwinds the guest stack, from the ELF's
  * .debug_frame and .eh_frame on RISC-V and from the register windows and
- * base save areas on Xtensa, and appends a record to FILE (default
- * /tmp/eink-qemu-heaptrace.bin). The file starts with "HTRC" and u32 version
+ * base save areas on Xtensa, and appends a record to FILE. If out=FILE is
+ * omitted, each QEMU process uses a unique file in the system temp directory.
+ * The file starts with "HTRC" and u32 version
  * 2; each record is u16 kind (1 alloc, 2 free, 3 realloc), u16 frame count,
  * u32 user pointer, u32 requested size (0 for a free), u32 old pointer (a
  * realloc's source, else 0), u64 host time in microseconds since the epoch,
@@ -728,7 +729,7 @@ QEMU_PLUGIN_EXPORT int qemu_plugin_install(qemu_plugin_id_t id,
                                            const qemu_info_t *info,
                                            int argc, char **argv)
 {
-    const char *elf_path = NULL, *out = "/tmp/eink-qemu-heaptrace.bin";
+    const char *elf_path = NULL, *out = NULL;
     g_autoptr(GError) err = NULL;
     uint32_t hook, free_fn, realloc_fn, realloc_size = 0;
     static const char magic[8] = { 'H', 'T', 'R', 'C', 2, 0, 0, 0 };
@@ -786,6 +787,12 @@ QEMU_PLUGIN_EXPORT int qemu_plugin_install(qemu_plugin_id_t id,
         fprintf(stderr, "heaptrace: %s has no .debug_frame or .eh_frame\n", elf_path);
         return -1;
     }
+    if (!out) {
+        /* Separate default captures, including successive QEMU processes. */
+        out = g_strdup_printf("%s/eink-qemu-heaptrace-%ld-%" G_GINT64_FORMAT ".bin",
+                              g_get_tmp_dir(), (long)getpid(), g_get_real_time());
+    }
+    fprintf(stderr, "heaptrace: recording to %s\n", out);
     started = g_get_real_time();
     receipt_path = g_strconcat(out, ".done", NULL);
     if (!access(receipt_path, F_OK) || errno != ENOENT) {

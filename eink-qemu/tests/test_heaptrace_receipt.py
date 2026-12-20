@@ -73,3 +73,48 @@ class HeapReceipt(unittest.TestCase):
                 self.assertNotEqual(subprocess.run(cmd, input=b"quit\n", capture_output=True,
                                                    timeout=10).returncode, 0)
                 stale.unlink()
+
+    def test_default_trace_path_is_unique_for_repeated_runs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            elf = Path(directory) / "guest.elf"
+            subprocess.run([CC, "-x", "assembler", "-", "-march=rv32im", "-mabi=ilp32",
+                            "-nostdlib", "-Wl,-Ttext=0x40380000", "-Wl,--no-relax",
+                            "-o", elf], input=GUEST, text=True, check=True)
+            cmd = [QEMU, "-L", ROOT / "pc-bios", "-M", "x3", "-kernel", elf,
+                   "-plugin", f"{PLUGIN},elf={elf}", "-display", "none",
+                   "-serial", "none", "-monitor", "stdio", "-nic", "none"]
+            env = os.environ.copy()
+            env["TMPDIR"] = directory
+            traces = []
+            for _ in range(2):
+                previous = set(Path(directory).glob("eink-qemu-heaptrace-*.bin"))
+                with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                                      env=env) as proc:
+                    try:
+                        until = time.monotonic() + 10
+                        trace = None
+                        while trace is None:
+                            matches = set(Path(directory).glob("eink-qemu-heaptrace-*.bin")) - previous
+                            if matches:
+                                trace = matches.pop()
+                                break
+                            self.assertIsNone(proc.poll())
+                            self.assertLess(time.monotonic(), until, "missing default trace file")
+                            time.sleep(.01)
+                        while trace.stat().st_size < 32:
+                            self.assertIsNone(proc.poll())
+                            self.assertLess(time.monotonic(), until, "missing guest event")
+                            time.sleep(.01)
+                        proc.communicate(b"quit\n", timeout=10)
+                    finally:
+                        if proc.poll() is None:
+                            proc.kill()
+                self.assertEqual(proc.returncode, 0)
+                traces.append(trace)
+            self.assertEqual(len(set(traces)), 2)
+            for trace in traces:
+                data = trace.read_bytes()
+                self.assertEqual(data[:8], b"HTRC\x02\0\0\0")
+                receipt = Path(str(trace) + ".done").read_text().split()
+                self.assertEqual(receipt[:3], ["HTRC-DONE-1", "1",
+                                               hashlib.sha256(data).hexdigest()])

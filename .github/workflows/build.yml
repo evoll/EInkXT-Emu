@@ -214,11 +214,28 @@ jobs:
           QEMU_XTENSA: ${{ github.workspace }}/install/qemu/bin/qemu-system-xtensa
         run: python3 -m unittest eink-qemu.tests.test_x4classic_boot eink-qemu.tests.test_esp32s3_spi_transfer eink-qemu.tests.test_mkflash eink-qemu.tests.test_wifi_dma eink-qemu.tests.test_panel_counters eink-qemu.tests.test_x4pro_boot eink-qemu.tests.test_s3_sleep eink-qemu.tests.test_esp32s3_timg -v
 
+      - name: Test SPI wire observer on X4 Pro
+        if: matrix.target == 'xtensa-softmmu' && endsWith(matrix.platform, '-linux-gnu')
+        run: |
+          test -x build/qemu-system-xtensa
+          test -f build/contrib/plugins/libeink-wire.so
+          command -v xtensa-esp32s3-elf-gcc
+          python3 -m unittest eink-qemu.tests.test_eink_wire.WireTrace.test_x4pro -v
+
       - name: Test X3 Wi-Fi DMA
         if: matrix.target == 'riscv32-softmmu' && endsWith(matrix.platform, '-linux-gnu')
         env:
           QEMU_RISCV32: ${{ github.workspace }}/install/qemu/bin/qemu-system-riscv32
         run: python3 -m unittest eink-qemu.tests.test_wifi_dma.WifiActionFramesC3 eink-qemu.tests.test_gpio_reset eink-qemu.tests.test_c3_perip_reset eink-qemu.tests.test_panel_counters eink-qemu.tests.test_x4_boot -v
+
+      - name: Test heaptrace receipts and SPI wire observer on X3/X4
+        if: matrix.target == 'riscv32-softmmu' && endsWith(matrix.platform, '-linux-gnu')
+        run: |
+          test -x build/qemu-system-riscv32
+          test -f build/contrib/plugins/libheaptrace.so
+          test -f build/contrib/plugins/libeink-wire.so
+          command -v riscv32-esp-elf-gcc
+          python3 -m unittest eink-qemu.tests.test_heaptrace_receipt eink-qemu.tests.test_eink_wire.WireTrace.test_x3 eink-qemu.tests.test_eink_wire.WireTrace.test_x4 -v
 
       - name: Bundle Windows DLLs (${{ matrix.target }} @ ${{ matrix.platform }})
         if : ${{ matrix.platform == 'x86_64-w64-mingw32' }}
