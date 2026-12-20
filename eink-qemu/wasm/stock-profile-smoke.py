@@ -136,7 +136,12 @@ class StockSmoke:
 
     def first_boot_to_ready_screen(self):
         if self.machine == "x4pro":
-            self.wait_for("region", lambda s: "select region" in s and "global" in s)
+            initial = self.wait_for(
+                "region-or-home",
+                lambda s: self.is_home(s) or ("select region" in s and "global" in s),
+            )
+            if self.is_home(initial):
+                return initial
             self.tap(240, 340)  # Overseas / Global
             self.tap(240, 766)  # Confirm region
             self.wait_for("region-notice", lambda s: "region set successfully" in s)
