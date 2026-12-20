@@ -118,7 +118,7 @@ function corsHeaders(origin, origins) {
 
 export function createNetworkRelayServer({token, origins = ['https://evoll.github.io',
     'http://127.0.0.1:8000', 'http://localhost:8000'], resolver = dnsLookup,
-    maxBytes = MAX_BYTES} = {}) {
+    remoteRequest = requestRemote, maxBytes = MAX_BYTES} = {}) {
     if (!token || typeof token !== 'string') throw new Error('A non-empty relay token is required');
     const allowedOrigins = Array.isArray(origins) ? origins : [origins];
     return createHttpServer(async (req, res) => {
@@ -160,7 +160,7 @@ export function createNetworkRelayServer({token, origins = ['https://evoll.githu
             if (typeof req.headers[name] === 'string') headers[name] = req.headers[name];
         }
         let upstream;
-        try { upstream = await requestRemote(target, req.method, headers, resolver); }
+        try { upstream = await remoteRequest(target, req.method, headers, resolver); }
         catch (error) {
             if (!res.headersSent) res.writeHead(502, {'Content-Type': 'text/plain; charset=utf-8'});
             res.end(`Upstream request failed: ${error.message}`);

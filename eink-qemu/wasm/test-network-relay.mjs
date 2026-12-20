@@ -1,5 +1,6 @@
 import {after, test} from 'node:test';
 import assert from 'node:assert/strict';
+import {Readable} from 'node:stream';
 import {createNetworkRelayServer, isPublicAddress} from './network-relay.mjs';
 
 const token = 'relay-test-token';
@@ -44,6 +45,42 @@ test('relay rejects local targets before attempting a connection', async () => {
     const response = await fetch(url, {headers: {Authorization: `Bearer ${token}`}});
     assert.equal(response.status, 502);
     assert.match(await response.text(), /non-public address/);
+});
+
+test('relay forwards arbitrary public download URLs and streams the response', async () => {
+    const calls = [];
+    const fixture = createNetworkRelayServer({token, origins: ['https://reader.example'],
+        remoteRequest: async (target, method, headers) => {
+            calls.push({url: target.href, method, accept: headers.accept, range: headers.range});
+            const body = method === 'HEAD' ? [] : ['firmware-', 'payload'];
+            const response = Readable.from(body);
+            response.statusCode = method === 'HEAD' ? 206 : 200;
+            response.headers = {'content-type': 'application/octet-stream',
+                'content-length': method === 'HEAD' ? '16' : '16',
+                'content-range': method === 'HEAD' ? 'bytes 0-15/4096' : undefined};
+            return response;
+        }});
+    await new Promise(resolve => fixture.listen(0, '127.0.0.1', resolve));
+    const url = `http://127.0.0.1:${fixture.address().port}/fetch`;
+    try {
+        const target = 'https://updates.example/releases/latest.bin';
+        const response = await fetch(`${url}?url=${encodeURIComponent(target)}`, {headers: {
+            Authorization: `Bearer ${token}`, Origin: 'https://reader.example',
+            Accept: 'application/octet-stream', Range: 'bytes=0-15',
+        }});
+        assert.equal(response.status, 200);
+        assert.equal(await response.text(), 'firmware-payload');
+        assert.deepEqual(calls[0], {url: target, method: 'GET',
+            accept: 'application/octet-stream', range: 'bytes=0-15'});
+
+        const head = await fetch(`${url}?url=${encodeURIComponent(target)}`, {method: 'HEAD',
+            headers: {Authorization: `Bearer ${token}`, Origin: 'https://reader.example'}});
+        assert.equal(head.status, 206);
+        assert.equal(head.headers.get('content-range'), 'bytes 0-15/4096');
+        assert.equal(calls[1].method, 'HEAD');
+    } finally {
+        await new Promise(resolve => fixture.close(resolve));
+    }
 });
 
 test('public HTTPS fetch works through the relay when TEST_INTERNET=1',
