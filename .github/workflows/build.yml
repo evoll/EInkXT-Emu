@@ -215,13 +215,13 @@ jobs:
         run: python3 -m unittest eink-qemu.tests.test_x4classic_boot eink-qemu.tests.test_esp32s3_spi_transfer eink-qemu.tests.test_mkflash eink-qemu.tests.test_wifi_dma eink-qemu.tests.test_panel_counters eink-qemu.tests.test_x4pro_boot eink-qemu.tests.test_s3_sleep eink-qemu.tests.test_esp32s3_timg -v
 
       - name: Test X3 Wi-Fi DMA
-        if: matrix.target == 'riscv32-softmmu' && matrix.platform == 'x86_64-linux-gnu'
+        if: matrix.target == 'riscv32-softmmu' && endsWith(matrix.platform, '-linux-gnu')
         env:
           QEMU_RISCV32: ${{ github.workspace }}/install/qemu/bin/qemu-system-riscv32
         run: python3 -m unittest eink-qemu.tests.test_wifi_dma.WifiActionFramesC3 eink-qemu.tests.test_gpio_reset eink-qemu.tests.test_c3_perip_reset eink-qemu.tests.test_panel_counters eink-qemu.tests.test_x4_boot -v
 
       - name: Test heaptrace receipts and SPI wire observer on X3/X4
-        if: matrix.target == 'riscv32-softmmu' && endsWith(matrix.platform, '-linux-gnu')
+        if: matrix.target == 'riscv32-softmmu' && matrix.platform == 'x86_64-linux-gnu'
         run: |
           archive=riscv32-esp-elf-16.2.0_20261109-x86_64-linux-gnu.tar.xz
           url=https://github.com/espressif/crosstool-NG/releases/download/esp-16.2.0_20261109/$archive
