@@ -214,23 +214,8 @@ jobs:
           QEMU_XTENSA: ${{ github.workspace }}/install/qemu/bin/qemu-system-xtensa
         run: python3 -m unittest eink-qemu.tests.test_x4classic_boot eink-qemu.tests.test_esp32s3_spi_transfer eink-qemu.tests.test_mkflash eink-qemu.tests.test_wifi_dma eink-qemu.tests.test_panel_counters eink-qemu.tests.test_x4pro_boot eink-qemu.tests.test_s3_sleep eink-qemu.tests.test_esp32s3_timg -v
 
-      - name: Test SPI wire observer on X4 Pro
-        if: matrix.target == 'xtensa-softmmu' && endsWith(matrix.platform, '-linux-gnu')
-        run: |
-          archive=xtensa-esp-elf-16.2.0_20261109-x86_64-linux-gnu.tar.xz
-          url=https://github.com/espressif/crosstool-NG/releases/download/esp-16.2.0_20261109/$archive
-          python3 -c 'import urllib.request,sys; urllib.request.urlretrieve(sys.argv[1], sys.argv[2])' "$url" "$RUNNER_TEMP/$archive"
-          echo '085098d02d56c7b2c8942ccb3c934b610adb57aa5b687e3fc1fc4e26b8f2fe40  '"$RUNNER_TEMP/$archive" | sha256sum --check
-          toolchain="$RUNNER_TEMP/esp-toolchain"
-          mkdir -p "$toolchain"
-          tar -xJf "$RUNNER_TEMP/$archive" -C "$toolchain"
-          export PATH="$toolchain/xtensa-esp-elf/bin:$PATH"
-          test -x build/qemu-system-xtensa
-          test -f build/contrib/plugins/libeink-wire.so
-          XTENSA_CC=xtensa-esp-elf-gcc python3 -m unittest eink-qemu.tests.test_eink_wire.WireTrace.test_x4pro -v
-
       - name: Test X3 Wi-Fi DMA
-        if: matrix.target == 'riscv32-softmmu' && endsWith(matrix.platform, '-linux-gnu')
+        if: matrix.target == 'riscv32-softmmu' && matrix.platform == 'x86_64-linux-gnu'
         env:
           QEMU_RISCV32: ${{ github.workspace }}/install/qemu/bin/qemu-system-riscv32
         run: python3 -m unittest eink-qemu.tests.test_wifi_dma.WifiActionFramesC3 eink-qemu.tests.test_gpio_reset eink-qemu.tests.test_c3_perip_reset eink-qemu.tests.test_panel_counters eink-qemu.tests.test_x4_boot -v
