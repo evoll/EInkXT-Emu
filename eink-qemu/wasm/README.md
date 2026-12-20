@@ -252,11 +252,14 @@ JavaScript maps prepared font URLs to static files and streams the response
 back to the guest. Sending advances on writes and TCP acknowledgements; the
 maintenance timer does not impose a per-block download delay.
 
-Other GET/HEAD requests use browser fetch and remain subject
-to CORS, mixed-content rules, and browser header restrictions. Uploads, incoming
-servers, arbitrary TCP/UDP protocols, and forwarding guest credentials are not
-supported. Missing or blocked downloads return an HTTP error, not an empty
-successful file.
+Other GET/HEAD requests use the browser's CORS fetch directly, including
+requests to arbitrary hosts whose servers allow the page origin. Cross-origin
+servers that omit an `Access-Control-Allow-Origin` response cannot be read from
+WASM in a browser; browser security blocks the response body before this code
+can inspect it. HTTPS pages also cannot fetch insecure HTTP sources. Such
+requests are retried and then returned to firmware as an HTTP error, not an
+empty successful file. Uploads, incoming servers, arbitrary TCP/UDP protocols,
+and forwarding guest credentials are not supported.
 
 The local TLS endpoint uses an untrusted, self-signed certificate. Firmware
 that does not verify certificates, such as CrossPoint 1.6.5's wolfSSL
@@ -274,7 +277,7 @@ WIFI_ASSETS="$PWD/build-wasm-deps/wifi-assets" \
 Node defaults to networking off without `WIFI_ASSETS`. The browser and Node
 release sessions and pending downloads when the runtime stops or aborts.
 
-Network checks (no relay or host sockets):
+Network checks (the browser adapter tests use local fixtures):
 
 ```sh
 eink-qemu/wasm/build-browser-net.sh

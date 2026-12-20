@@ -207,18 +207,25 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
         });
     }
     async function fetchWithRetry(target, options, requestUrl) {
+        let lastResponse = null;
         for (let attempt = 0;; attempt++) {
             try {
-                const response = await fetchResource(target, options);
-                if (![502, 503, 504].includes(response.status) || attempt >= retryDelays.length) return response;
+                const response = await fetchResource(target, {...options, mode: 'cors'});
+                if (![502, 503, 504].includes(response.status)) return response;
+                if (attempt >= retryDelays.length) {
+                    lastResponse = response;
+                    break;
+                }
                 await response.body?.cancel().catch(() => {});
             } catch (error) {
                 if (options.signal.aborted || error?.name === 'AbortError' ||
-                    !(error instanceof TypeError) || attempt >= retryDelays.length) throw error;
+                    !(error instanceof TypeError)) throw error;
+                if (attempt >= retryDelays.length) throw error;
             }
             log(`Browser Wi-Fi: retry ${requestUrl.hostname}${requestUrl.pathname} (${attempt + 1}/${retryDelays.length})`);
             await waitBeforeRetry(retryDelays[attempt], options.signal);
         }
+        return lastResponse;
     }
     async function serve(id, session, end) {
         let sentHeaders = false;

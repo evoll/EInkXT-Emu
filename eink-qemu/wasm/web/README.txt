@@ -290,23 +290,28 @@ the initial reload; home_milestone_s is measured from image loading after reload
 Wi-Fi / downloads
 -----------------
 Leave the Wi-Fi switch on and join PICSimLabWifi from the firmware's own
-Wi-Fi settings. Downloads run entirely in the browser; no relay is needed.
+Wi-Fi settings. The adapter sends HTTP GET/HEAD requests directly through the
+browser's CORS fetch, regardless of the host. A source must allow the page's
+origin with `Access-Control-Allow-Origin`; browser security prevents WASM from
+reading responses from sources that do not. HTTPS pages also cannot fetch
+insecure HTTP sources. Transient errors and upstream 502/503/504 responses are
+retried, then returned to the firmware as an HTTP error.
 A package may bundle a wifi-assets directory (by default CrossPoint Reader's
 font catalog, for its Settings > Reader > Manage Fonts flow) whose files
-answer requests for their upstream URLs; without it, every download goes
-through the browser's fetch. Files the firmware saves stay on the SD card in
-this browser. Use Download SD image to export a copy. ?wifi=off disables Wi-Fi.
+answer requests for their upstream URLs; without it, requests go through
+browser fetch. Files the firmware saves stay on the SD card in this browser.
+Use Download SD image to export a copy. ?wifi=off disables Wi-Fi.
 
 The default catalog contains Alef, Literata, Noto Sans Extended, and Pretendard.
 To change it, run prepare-wifi-assets.py with repeated --family arguments, then
 package-web.sh. Font license notices are in wifi-assets/licenses. lwIP and
 mbedTLS notices are included alongside the emulator.
 
-This is an HTTP download adapter, not general internet access. Guest HTTPS
-terminates locally with an untrusted certificate; firmware that does not
-verify certificates, such as CrossPoint 1.6.5's wolfSSL downloader, accepts it
-without changes. Firmware requiring a trusted
-certificate will reject it. Other GET/HEAD downloads depend on the source's
-CORS policy. Uploads, incoming servers, and arbitrary TCP/UDP are unsupported.
+This is an HTTP GET/HEAD download adapter, not a general TCP/UDP tunnel.
+Guest HTTPS terminates locally with an untrusted certificate; firmware that
+does not verify certificates, such as CrossPoint 1.6.5's wolfSSL downloader,
+accepts it without changes. Firmware that verifies certificates or pins keys
+will reject the local certificate. Uploads, incoming servers, arbitrary
+TCP/UDP, cookies and guest credentials are not forwarded.
 
 See eink-qemu/wasm/README.md in the source tree for preparation and Node usage.
