@@ -217,10 +217,17 @@ jobs:
       - name: Test SPI wire observer on X4 Pro
         if: matrix.target == 'xtensa-softmmu' && endsWith(matrix.platform, '-linux-gnu')
         run: |
+          archive=xtensa-esp-elf-16.2.0_20261109-x86_64-linux-gnu.tar.xz
+          url=https://github.com/espressif/crosstool-NG/releases/download/esp-16.2.0_20261109/$archive
+          curl --fail --location --retry 3 "$url" -o "$RUNNER_TEMP/$archive"
+          echo '085098d02d56c7b2c8942ccb3c934b610adb57aa5b687e3fc1fc4e26b8f2fe40  '"$RUNNER_TEMP/$archive" | sha256sum --check
+          toolchain="$RUNNER_TEMP/esp-toolchain"
+          mkdir -p "$toolchain"
+          tar -xJf "$RUNNER_TEMP/$archive" -C "$toolchain"
+          export PATH="$toolchain/xtensa-esp-elf/bin:$PATH"
           test -x build/qemu-system-xtensa
           test -f build/contrib/plugins/libeink-wire.so
-          command -v xtensa-esp32s3-elf-gcc
-          python3 -m unittest eink-qemu.tests.test_eink_wire.WireTrace.test_x4pro -v
+          XTENSA_CC=xtensa-esp-elf-gcc python3 -m unittest eink-qemu.tests.test_eink_wire.WireTrace.test_x4pro -v
 
       - name: Test X3 Wi-Fi DMA
         if: matrix.target == 'riscv32-softmmu' && endsWith(matrix.platform, '-linux-gnu')
@@ -231,6 +238,14 @@ jobs:
       - name: Test heaptrace receipts and SPI wire observer on X3/X4
         if: matrix.target == 'riscv32-softmmu' && endsWith(matrix.platform, '-linux-gnu')
         run: |
+          archive=riscv32-esp-elf-16.2.0_20261109-x86_64-linux-gnu.tar.xz
+          url=https://github.com/espressif/crosstool-NG/releases/download/esp-16.2.0_20261109/$archive
+          curl --fail --location --retry 3 "$url" -o "$RUNNER_TEMP/$archive"
+          echo '3d2c4207421b46e0b442ec294b4fed6ab8019f82e6d0c61d7e02b962c75cbcc0  '"$RUNNER_TEMP/$archive" | sha256sum --check
+          toolchain="$RUNNER_TEMP/esp-toolchain"
+          mkdir -p "$toolchain"
+          tar -xJf "$RUNNER_TEMP/$archive" -C "$toolchain"
+          export PATH="$toolchain/riscv32-esp-elf/bin:$PATH"
           test -x build/qemu-system-riscv32
           test -f build/contrib/plugins/libheaptrace.so
           test -f build/contrib/plugins/libeink-wire.so
