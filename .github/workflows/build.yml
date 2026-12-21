@@ -310,6 +310,11 @@ jobs:
         env:
           CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
         run: cargo build --locked --release -p eink-qemu-cli --target ${{ matrix.platform }}
+      - name: Build Windows bridge helper
+        if: matrix.platform == 'x86_64-pc-windows-msvc'
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: cargo build --locked --release -p eink-bridge --bin eink-bridge-helper --target ${{ matrix.platform }}
       - name: Package CLI
         env:
           VERSION: ${{ needs.Vars.outputs.VERSION }}
