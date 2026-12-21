@@ -35,6 +35,9 @@ pub async fn compare(base: PathBuf, candidate: PathBuf, tokens: Vec<String>, arg
     if args.hold || args.gui {
         return usage(&printer, "compare does not take --hold or --gui; use start/do for one firmware at a time");
     }
+    if args.update_goldens {
+        return usage(&printer, "compare does not take --update-goldens because both runs could overwrite the same references; use run");
+    }
     if args.sd_in_place {
         return usage(&printer, "compare does not take --sd-in-place: both runs start from copies of --sd");
     }
