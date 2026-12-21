@@ -15,7 +15,7 @@ sh scripts/bundle-qemu.sh
 pnpm tauri build --target aarch64-apple-darwin --bundles app,dmg \
   --config src-tauri/tauri.macos.bridge.conf.json
 python3 scripts/bridge/verify_macos_bundle.py \
-  target/aarch64-apple-darwin/release/bundle/macos/eink-qemu.app \
+  target/aarch64-apple-darwin/release/bundle/macos/EInkXT-Emu.app \
   aarch64-apple-darwin "$EINK_BRIDGE_MACOS_TEAM_ID"
 ```
 

@@ -1,4 +1,4 @@
-# eink-qemu desktop
+# EInkXT-Emu desktop
 
 A Tauri app that runs native QEMU: SD card explorer, device stage, firmware
 console and a live heap view. Its front end (`src/`) is also the browser
@@ -7,7 +7,7 @@ WebAssembly build in a runtime iframe (`pnpm build:browser`, below). The
 stylesheet, fonts, marks and firmware modules come from `../wasm/web`. Design
 notes are in [DESIGN.md](DESIGN.md).
 
-![The eink-qemu desktop app running CrossPoint on an Xteink X3, with SD card files, a page of Aesop's Fables, and live heap maps and memory usage](../screenshots/desktop-light.png)
+![The EInkXT-Emu desktop app running CrossPoint on an Xteink X3, with SD card files, a page of Aesop's Fables, and live heap maps and memory usage](../screenshots/desktop-light.png)
 
 ## Run
 
@@ -296,7 +296,7 @@ src-tauri/qemu/
   share/esp32s3_rev0_rom.bin
 ```
 
-The installed macOS layout is `eink-qemu.app/Contents/MacOS/{eink-qemu-desktop,eink-qemu}`
+The installed macOS layout is `EInkXT-Emu.app/Contents/MacOS/{eink-qemu-desktop,eink-qemu}`
 and `Contents/Resources/qemu/{bin,lib,share,plugins}`. On Windows both
 executables and `qemu/` are in the installation directory. See the CLI's
 [install instructions](cli/README.md#install) for adding it to PATH without
@@ -338,7 +338,7 @@ the QEMU `.exe` files
 neither bundled nor part of Windows.
 
 The managed bridge package uses NSIS and a fixed per-machine installation at
-`C:\Program Files\eink-qemu`. Before bundling, stage the exact TAP archive named
+`C:\Program Files\EInkXT-Emu`. Before bundling, stage the exact TAP archive named
 in `scripts/bridge/dependencies.json`; the stager verifies its checksum, copies
 only the required driver files, and includes license notices. On Windows:
 

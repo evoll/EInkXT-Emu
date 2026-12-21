@@ -1,9 +1,6 @@
-Warning: truncated output (original token count: 17651)
-Total output lines: 1137
+# EInkXT-Emu: instructions for helper agents
 
-# eink-qemu: instructions for helper agents
-
-eink-qemu is based on upstream **QEMU 11.1.2**, with ported Espressif SoC models,
+EInkXT-Emu is based on upstream **QEMU 11.1.2**, with ported Espressif SoC models,
 and simulates the **Xteink X4 Pro** (ESP32-S3R8, 16 MB flash, 8 MB octal PSRAM)
 and provides a separate **Xteink X4 Classic** ESP32-S3 machine profile.
 Compatibility is validated against specific firmware builds and device
@@ -108,18 +105,21 @@ porting branches, layer ownership, build command and commit rules.
 
 ## Repo, branches, workflow
 
-- Repository: [`evoll/eink-qemu`](https://github.com/evoll/eink-qemu). Integration branch: **`main`** (base: upstream
-  QEMU 11.1.2).
+- Repository: [`evoll/EInkXT-Emu`](https://github.com/evoll/EInkXT-Emu). Integration branch: **`main`** (base: upstream
+  QEMU 11.1.2). Release snapshots are kept in `release/<version>` after the
+  final release. Make release changes on a separate branch and merge them into
+  that version's release branch; retain the release branch as its source record.
 - Upstream project: `prokrypt/x4prosim`.
-- Work on your own branch off `main` (name it `ext/<area>`, e.g. `ext/i2c`) and
-  open a PR into `main`. Keep each PR to one peripheral.
+- Work on your own branch off `main` for general development. For release-scoped
+  changes, branch from `release/<version>` and open a PR into that release branch.
+  Keep each PR to one focused change.
 - Only touch the files your task names plus `hw/xtensa/esp32s3.c` (machine wiring)
   and the matching `meson.build`/`Kconfig`. Ask before editing shared files
   someone else owns (table below).
 - Style: QEMU C style, 4-space indent. One-line comment only where the why isn't
   obvious. Each new device: a short header comment naming the registers it models
   and what it fakes.
-- Commit messages: `eink-qemu: <what>`.
+- Commit messages: `EInkXT-Emu: <what>`.
 
 ## Build and run
 
@@ -262,7 +262,7 @@ Then launch the app from another terminal (quit any existing instance first):
 
 ```sh
 X4NET='-netdev stream,id=wifi,server=off,addr.type=unix,addr.path=/var/run/eink-qemu-vmnet -net nic,netdev=wifi,model=esp32_wifi' \
-  /Applications/eink-qemu.app/Contents/MacOS/eink-qemu-desktop
+  /Applications/EInkXT-Emu.app/Contents/MacOS/eink-qemu-desktop
 ```
 
 QEMU's stream backend uses the same packet framing as socket_vmnet. The same

@@ -1,11 +1,11 @@
 <h1 align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="eink-qemu/logo/eink-qemu-dark.svg">
-    <img src="eink-qemu/logo/eink-qemu-light.svg" width="260" alt="eink-qemu">
+    <img src="eink-qemu/logo/eink-qemu-light.svg" width="260" alt="EInkXT-Emu">
   </picture>
 </h1>
 
-Eink-qemu emulates **ESP32-based e-ink readers** so you can run and debug their
+EInkXT-Emu emulates **ESP32-based e-ink readers** so you can run and debug their
 firmware without the device. It runs **unmodified firmware**: the stock
 firmware, CrossPoint, CrossInk, CrossDink, TRMNL, or your own ESP-IDF or
 Arduino app. The screen, SD card, keys, touch, clock, battery gauge and Wi-Fi
@@ -15,14 +15,14 @@ tools assume ESP-IDF and nothing more about the firmware; what they know
 about particular firmware (CrossPoint's boot milestones and render times,
 the stock firmware's boot gate) is data in [eink-qemu/profiles](eink-qemu/profiles/README.md).
 
-**Try it now in your browser:** https://evoll.github.io/eink-qemu/
+**Try it now in your browser:** https://evoll.github.io/EInkXT-Emu/
 
-<a href="https://evoll.github.io/eink-qemu/"><picture>
+<a href="https://evoll.github.io/EInkXT-Emu/"><picture>
   <source media="(prefers-color-scheme: dark)" srcset="eink-qemu/screenshots/browser-dark.png">
-  <img src="eink-qemu/screenshots/browser-light.png" alt="The eink-qemu browser emulator running CrossPoint on an Xteink X4 Pro, showing a page of Aesop's Fables, with the SD card files on the left and the firmware console on the right">
+  <img src="eink-qemu/screenshots/browser-light.png" alt="The EInkXT-Emu browser emulator running CrossPoint on an Xteink X4 Pro, showing a page of Aesop's Fables, with the SD card files on the left and the firmware console on the right">
 </picture></a>
 
-eink-qemu is upstream QEMU 11.1.2 with Espressif's ESP32 SoC models, the Xteink
+EInkXT-Emu is upstream QEMU 11.1.2 with Espressif's ESP32 SoC models, the Xteink
 X4 Pro board and panel models from [prokrypt/x4prosim](https://github.com/prokrypt/x4prosim),
 and Kohei Tokunaga's WebAssembly JIT. Where each piece came from is in
 [Origins](#origins).
@@ -45,7 +45,7 @@ filename hint does not match the device.
 
 ## Try it in the browser
 
-1. Open https://evoll.github.io/eink-qemu/ in Chrome. Firefox and Safari are
+1. Open https://evoll.github.io/EInkXT-Emu/ in Chrome. Firefox and Safari are
    untested.
 2. Choose the **Firmware**: a release app `.bin` (a CrossPoint release, for
    example), a merged firmware `.bin`, an X4 Pro `.xota` update, or a 16 MiB
@@ -72,11 +72,11 @@ or use `?ghosting=0`, when you need clean pixels.
 The same interface as a Linux, macOS and Windows app (one front end serves all three,
 [eink-qemu/desktop](eink-qemu/desktop/README.md)), running native QEMU, several
 times faster than the browser. Its SD card explorer edits card images of any
-size in place. Download `eink-qemu-desktop-*.deb` (Ubuntu 22.04+, x86-64/ARM64),
-`eink-qemu-desktop-*.dmg` (macOS 12.3+) or
-`eink-qemu-desktop-*-setup.exe` (Windows 10/11) from
+size in place. Download `EInkXT-Emu-desktop-*.deb` (Ubuntu 22.04+, x86-64/ARM64),
+`EInkXT-Emu-desktop-*.dmg` (macOS 12.3+) or
+`EInkXT-Emu-desktop-*-setup.exe` (Windows 10/11) from
 [Releases](../../releases). The builds are not signed: on macOS run
-`xattr -dr com.apple.quarantine /Applications/eink-qemu.app` once after
+`xattr -dr com.apple.quarantine /Applications/EInkXT-Emu.app` once after
 copying the app; on Windows choose *More info*, then *Run anyway*. Building
 it yourself is covered in [eink-qemu/desktop](eink-qemu/desktop/README.md).
 
@@ -86,7 +86,7 @@ changes host networking, and recovery and platform acceptance are incomplete;
 see the [known limits](docs/superpowers/validation/bridge-acceptance.md).
 macOS release packages do not include the signed managed bridge helper.
 
-![The eink-qemu desktop app running CrossPoint on an Xteink X3, with SD card files, a page of Aesop's Fables, and live heap maps and memory usage](eink-qemu/screenshots/desktop-light.png)
+![The EInkXT-Emu desktop app running CrossPoint on an Xteink X3, with SD card files, a page of Aesop's Fables, and live heap maps and memory usage](eink-qemu/screenshots/desktop-light.png)
 
 ## Run it on your computer
 
@@ -276,7 +276,7 @@ Timestamp pinning requires mtools 4.0.20 or newer.
 ## Building for the browser and Node
 
 The WebAssembly build compiles hot guest code to WebAssembly with a JIT and
-runs cold code in an interpreter. Download the `eink-qemu-<version>-wasm`
+runs cold code in an interpreter. Download the `EInkXT-Emu-<version>-wasm`
 Actions artifact, or build it with Emscripten 6.0.12:
 
 ```sh
@@ -309,14 +309,16 @@ requirements, benchmarks and limits are in the
 
 ## Contributing
 
-Read the workflow section of [EINK-QEMU.md](EINK-QEMU.md) first. Branch off
-`main`, keep one peripheral per pull request, and write commit messages as
-`eink-qemu: <what>`. How the QEMU 11.1.2 port is layered is in
+Read the workflow section of [EINK-QEMU.md](EINK-QEMU.md) first. For general
+work, branch off `main`; for release-scoped changes, branch off
+`release/<version>` and open a PR into that release branch. Keep each PR focused,
+and write commit messages as `EInkXT-Emu: <what>`. How the QEMU 11.1.2 port is
+layered is in
 [eink-qemu/porting](eink-qemu/porting/README.md).
 
 ## Origins
 
-eink-qemu descends from several lines of work. All of it is GPL-2.0 QEMU code
+EInkXT-Emu descends from several lines of work. All of it is GPL-2.0 QEMU code
 except where noted.
 
 - **QEMU.** The tree is upstream [QEMU](https://www.qemu.org/) v11.1.2,
@@ -339,7 +341,7 @@ except where noted.
   Espressif's QEMU, to run CrossDink on the Xteink X4 Pro without the device:
   the `x4pro` machine, its GPIO, SPI, I2C, touch, RTC and gauge models, and the
   UC8179 panel with its refresh animation and ghosting model fitted to device
-  photos. eink-qemu forked it the same day, after contributing the Xteink X3
+  photos. EInkXT-Emu forked it the same day, after contributing the Xteink X3
   machine and its SD, panel and CPU timing calibration upstream.
 - **qemu-wasm.** The browser build rests on Kohei Tokunaga's
   [qemu-wasm](https://github.com/ktock/qemu-wasm). His Emscripten and wasm64
@@ -347,7 +349,7 @@ except where noted.
   hot guest code to WebAssembly at runtime and makes the browser build fast, is
   not upstream yet and is merged here from his `wasm64-tcg-b` branch.
 
-Much of the code in both x4prosim and eink-qemu was written with Claude Code
+Much of the code in both x4prosim and EInkXT-Emu was written with Claude Code
 and Codex under human direction. Commit trailers name the sessions.
 
 ## License and credits

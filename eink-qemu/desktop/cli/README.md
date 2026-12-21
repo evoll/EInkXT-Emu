@@ -36,7 +36,7 @@ heaptrace plugin. No Cargo installation or environment variables are needed.
 On macOS, with the app in `/Applications` and `~/.local/bin` on your PATH:
 
 ```sh
-mkdir -p ~/.local/bin && ln -s /Applications/eink-qemu.app/Contents/MacOS/eink-qemu ~/.local/bin/eink-qemu
+mkdir -p ~/.local/bin && ln -s /Applications/EInkXT-Emu.app/Contents/MacOS/eink-qemu ~/.local/bin/eink-qemu
 ```
 
 The app can also live in `~/Applications`; adjust the symlink accordingly.
@@ -673,7 +673,7 @@ Heap tab with live maps. The steps run as they would headless and their
 records still come out here, followed by a `steps-done` record when they
 finish. The window stays open after the steps; close it (or send SIGTERM to
 the app) to finish. The bundled CLI opens its own desktop app. A standalone
-CLI finds a sibling app executable or `/Applications/eink-qemu.app` on
+CLI finds a sibling app executable or `/Applications/EInkXT-Emu.app` on
 macOS; otherwise, set `EINK_QEMU_DESKTOP` to the app executable. From source,
 build it with `pnpm tauri build --no-bundle` in `eink-qemu/desktop`.
 

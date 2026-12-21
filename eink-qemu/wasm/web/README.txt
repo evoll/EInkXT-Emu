@@ -1,7 +1,4 @@
-Warning: truncated output (original token count: 5303)
-Total output lines: 326
-
-eink-qemu browser emulator
+EInkXT-Emu browser emulator
 
 Build and serve from the repository root:
   eink-qemu/wasm/build-deps.sh
@@ -61,7 +58,7 @@ explicitly selected X4 Classic full-flash dump only, a bootloader appended
 SHA-256 mismatch is tolerated when the ESP segment checksum and structure are
 valid; application SHA-256 validation remains strict. This accommodates the
 original X4 Classic ROM-read dump without rewriting any flash bytes.
-The hosted copy is https://evoll.github.io/eink-qemu/ (no firmware included).
+The hosted copy is https://evoll.github.io/EInkXT-Emu/ (no firmware included).
 X4 Pro defaults to UC8279 revision 0x68. Use ?turbo=0 for measured timing.
 Select the display controller under Display panel in the firmware card. X4 Classic also offers SSD1677; for example, use ?device=x4classic&panel=ssd1677.
 Saved panel choices take precedence; this selection does not affect other boards.

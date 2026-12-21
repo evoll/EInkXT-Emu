@@ -11,7 +11,9 @@ on:
 # eink-qemu: a newer push to the same branch or PR cancels the older run
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Keep a release branch's full platform matrix alive while a follow-up
+  # commit is queued; release readiness must not depend on runner timing.
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/heads/release/') }}
 
 env:
   WASM_PAGES_BRANCH: main
@@ -496,8 +498,8 @@ jobs:
       - name: Verify bundled CLI (macOS)
         if: runner.os == 'macOS'
         run: |
-          codesign --verify --deep --strict target/release/bundle/macos/eink-qemu.app
-          env -i HOME="$HOME" PATH=/usr/bin:/bin target/release/bundle/macos/eink-qemu.app/Contents/MacOS/eink-qemu --version
+          codesign --verify --deep --strict target/release/bundle/macos/EInkXT-Emu.app
+          env -i HOME="$HOME" PATH=/usr/bin:/bin target/release/bundle/macos/EInkXT-Emu.app/Contents/MacOS/eink-qemu --version
 
       - name: Verify bundled CLI (Windows)
         if: runner.os == 'Windows'
@@ -752,7 +754,7 @@ jobs:
       - name: Upload wasm package
         uses: actions/upload-artifact@v7
         with:
-          name: eink-qemu-${{ needs.Vars.outputs.VERSION }}-wasm
+          name: EInkXT-Emu-${{ needs.Vars.outputs.VERSION }}-wasm
           path: build-wasm-32limit/web-dist
           if-no-files-found: error
       - name: Upload smoke evidence
@@ -770,14 +772,14 @@ jobs:
           path: build-wasm/evidence/profile-*
           if-no-files-found: warn
       - name: Upload Pages artifact
-        if: github.ref == format('refs/heads/{0}', env.WASM_PAGES_BRANCH) && github.event_name == 'push' && github.repository == 'evoll/eink-qemu'
+        if: github.ref == format('refs/heads/{0}', env.WASM_PAGES_BRANCH) && github.event_name == 'push' && github.repository == 'evoll/EInkXT-Emu'
         uses: actions/upload-pages-artifact@v5.0.0
         with:
           path: build-wasm-32limit/web-dist/
 
   deploy-wasm:
     needs: wasm
-    if: github.ref == format('refs/heads/{0}', needs.wasm.outputs.pages_branch) && github.event_name == 'push' && github.repository == 'evoll/eink-qemu'
+    if: github.ref == format('refs/heads/{0}', needs.wasm.outputs.pages_branch) && github.event_name == 'push' && github.repository == 'evoll/EInkXT-Emu'
     runs-on: ubuntu-24.04
     permissions:
       pages: write

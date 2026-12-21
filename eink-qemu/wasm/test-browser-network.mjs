@@ -222,6 +222,35 @@ test('a CORS-enabled download from an arbitrary host uses direct browser fetch',
     assert.deepEqual(response.body, image);
     assert.equal(requests.length, 1);
 });
+test('OPDS feed and book payload stream from CORS-enabled catalog and file hosts', {timeout: 30000}, async () => {
+    const feed = Buffer.from('<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><entry><title>Fixture</title></entry></feed>');
+    const book = Buffer.from('PK\x03\x04fixture-epub-payload');
+    const requested = [];
+    const fetchResource = async (url, options) => {
+        if (new URL(url).protocol === 'file:') return localFetch(url, options);
+        const target = new URL(url);
+        requested.push(target.href);
+        assert.equal(options.mode, 'cors');
+        assert.equal(options.credentials, 'omit');
+        if (target.hostname === 'catalog.example' && target.pathname === '/opds/search') {
+            assert.equal(target.searchParams.get('searchTerm'), 'fixture');
+            return new Response(feed, {headers: {'content-type': 'application/atom+xml'}});
+        }
+        if (target.hostname === 'books.example' && target.pathname === '/books/fixture.epub') {
+            return new Response(book, {headers: {'content-type': 'application/epub+zip'}});
+        }
+        throw new Error(`unexpected OPDS fixture request ${target.href}`);
+    };
+    const catalog = await requestFont(true, '/opds/search?searchTerm=fixture', {},
+        fetchResource, undefined, 'catalog.example');
+    assert.equal(catalog.status, 200);
+    assert.deepEqual(catalog.body, feed);
+    const download = await requestFont(true, '/books/fixture.epub', {},
+        fetchResource, undefined, 'books.example');
+    assert.equal(download.status, 200);
+    assert.deepEqual(download.body, book);
+    assert.equal(requested.length, 2);
+});
 test('a CORS-blocked arbitrary host fails visibly after direct retries', {timeout: 20000}, async () => {
     let attempts = 0;
     const fetchResource = async (url, options) => {
