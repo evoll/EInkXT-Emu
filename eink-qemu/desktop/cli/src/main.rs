@@ -7,6 +7,7 @@ mod compare;
 mod control;
 mod gui;
 mod launch;
+mod mcp;
 mod output;
 mod report;
 mod run;
@@ -167,6 +168,8 @@ enum Command {
     },
     /// List the steps a run takes.
     Steps,
+    /// Run a local MCP stdio server for agent-driven emulator sessions.
+    Mcp,
     /// Compose the emulator's 16 MiB flash image (like mkflash.py).
     Flash {
         firmware: PathBuf,
@@ -388,6 +391,7 @@ fn main() -> ExitCode {
                 print!("{}", eink_core::script::steps::STEP_HELP);
                 0
             }
+            Command::Mcp => mcp::serve().await,
             Command::Flash { firmware, output, machine, partitions } => flash(&firmware, &output, machine.as_deref(), partitions.as_deref()),
             Command::Sd { command } => sdcmd::run(command),
         }

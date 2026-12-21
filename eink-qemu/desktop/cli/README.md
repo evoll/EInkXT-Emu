@@ -741,3 +741,23 @@ within about 8 percent, panel BUSY times essentially exact. Use the device
 for absolute timing claims, X4 Pro paths that lean on PSRAM (modelled 60 to
 90 percent fast), deep-sleep latency, the frontlight, USB, real Wi-Fi, how
 ghosting looks, and release sign-off.
+
+
+## MCP session control
+
+The CLI provides a local Model Context Protocol server over stdio. It exposes
+session start, step, status, stop and screenshot tools; screenshots are saved
+under the run directory and the tool returns their PNG path. The server
+writes protocol messages only to stdout and diagnostics to stderr.
+
+```sh
+eink-qemu mcp
+```
+
+For an MCP client configuration, launch the same installed CLI executable
+with `mcp` as its sole argument. The client should use the stdio transport.
+The server does not accept TCP connections. A basic session can be started
+with `emu_start` (firmware plus optional machine, panel, Wi-Fi and steps),
+then driven with `emu_do`; omit `session` to use the CLI's latest session.
+Call `emu_stop` when finished. `emu_screenshot` requires a filename stem
+and returns the generated path.
