@@ -296,6 +296,13 @@ origin with `Access-Control-Allow-Origin`; browser security prevents WASM from
 reading responses from sources that do not. HTTPS pages also cannot fetch
 insecure HTTP sources. Transient errors and upstream 502/503/504 responses are
 retried, then returned to the firmware as an HTTP error.
+A GitHub Releases download is attempted live first. Since its asset redirect
+does not provide browser CORS headers, the packaged page also has a
+SHA-256-pinned CrossPoint X4 Pro 2.1.0 binary and matching release LICENSE for
+that exact URL as a same-origin fallback. The update list remains live; the
+bundled binary is used only when the direct request is blocked or returns a
+gateway error. Its upstream source and licensing details are in
+`wifi-assets/crosspoint-2.1.0-LICENSE`.
 A package may bundle a wifi-assets directory (by default CrossPoint Reader's
 font catalog, for its Settings > Reader > Manage Fonts flow) whose files
 answer requests for their upstream URLs; without it, requests go through
