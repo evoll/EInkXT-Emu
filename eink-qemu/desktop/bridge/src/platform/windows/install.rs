@@ -24,8 +24,13 @@ fn manager(create:bool)->Result<Service,BridgeError>{
 fn open(manager:&Service)->Result<Option<Service>,BridgeError>{
     let name=wide(windows_scm::SERVICE_NAME);
     let handle=unsafe{OpenServiceW(manager.0,name.as_ptr(),SERVICE_QUERY_CONFIG|SERVICE_QUERY_STATUS|SERVICE_START|SERVICE_STOP|SERVICE_CHANGE_CONFIG|DELETE|READ_CONTROL)};
-    if handle.is_null(){if unsafe{GetLastError()}==ERROR_SERVICE_DOES_NOT_EXIST{Ok(None)}else{Err(native("Cannot open bridge support"))}}
-    else{Ok(Some(Service(handle)))}
+    if handle.is_null(){
+        match unsafe{GetLastError()}{
+            ERROR_SERVICE_DOES_NOT_EXIST=>Ok(None),
+            ERROR_SERVICE_MARKED_FOR_DELETE=>{wait_removed(manager)?;Ok(None)},
+            _=>Err(native("Cannot open bridge support")),
+        }
+    }else{Ok(Some(Service(handle)))}
 }
 fn command(helper:&InstalledHelper,cleanup:bool)->String{
     // PathBuf::join can preserve a slash in a fixed relative component even
