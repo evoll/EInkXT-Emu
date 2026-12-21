@@ -363,6 +363,8 @@ pub struct RunOptions {
     pub crash_patterns: Vec<Regex>,
     /// Keep every settled screen in frames/.
     pub frames: bool,
+    /// Replace `expect-shot` references with the actual screenshot (explicit golden refresh).
+    pub update_goldens: bool,
     /// Whether the log carries the ROM's boot banner (the USB console does;
     /// the emulated boards' ROM prints nothing on UART0). Without it a boot
     /// after `reset` shows itself by drawing.
@@ -382,6 +384,7 @@ impl RunOptions {
             elf: None,
             crash_patterns: CRASH_PATTERNS.iter().map(|p| Regex::new(p).unwrap()).collect(),
             frames: true,
+            update_goldens: false,
             rom_banner: true,
         }
     }
@@ -1514,19 +1517,27 @@ impl Runner {
                 let name = expand(name, iters);
                 let shot = self.shots.get(&name).cloned().ok_or_else(|| Failure::new(format!("no shot:{name} before this step")))?;
                 let a = image::read_png(&shot).map_err(Failure::new)?;
-                let b = image::read_png(reference).map_err(Failure::new)?;
-                let diff_file = format!("shots/{name}.diff.png");
-                let d = image::diff(&a, &b, masks, Some(&self.opts.dir.join(&diff_file))).map_err(Failure::new)?;
                 f.insert("name".into(), json!(name));
                 f.insert("reference".into(), json!(reference));
-                f.insert("diff".into(), serde_json::to_value(&d).unwrap_or_default());
-                if !d.size_matches {
-                    return Err(Failure { message: format!("shot {name} is {}x{}, the reference {}x{}", a.width, a.height, b.width, b.height), fields: f });
-                }
-                if !d.equal {
-                    f.insert("diff_file".into(), json!(diff_file));
-                    let message = format!("shot {name} differs from {}: {} pixels in {} rows (see {diff_file})", reference.display(), d.differing_pixels, d.differing_rows);
-                    return Err(Failure { message, fields: f });
+                if self.opts.update_goldens {
+                    if let Some(parent) = reference.parent().filter(|p| !p.as_os_str().is_empty()) {
+                        std::fs::create_dir_all(parent).map_err(|e| Failure::new(format!("cannot create golden directory {}: {e}", parent.display())))?;
+                    }
+                    std::fs::copy(&shot, reference).map_err(|e| Failure::new(format!("cannot update golden {}: {e}", reference.display())))?;
+                    f.insert("updated".into(), json!(true));
+                } else {
+                    let b = image::read_png(reference).map_err(Failure::new)?;
+                    let diff_file = format!("shots/{name}.diff.png");
+                    let d = image::diff(&a, &b, masks, Some(&self.opts.dir.join(&diff_file))).map_err(Failure::new)?;
+                    f.insert("diff".into(), serde_json::to_value(&d).unwrap_or_default());
+                    if !d.size_matches {
+                        return Err(Failure { message: format!("shot {name} is {}x{}, the reference {}x{}", a.width, a.height, b.width, b.height), fields: f });
+                    }
+                    if !d.equal {
+                        f.insert("diff_file".into(), json!(diff_file));
+                        let message = format!("shot {name} differs from {}: {} pixels in {} rows (see {diff_file})", reference.display(), d.differing_pixels, d.differing_rows);
+                        return Err(Failure { message, fields: f });
+                    }
                 }
             }
             Kind::Hmp { command } => {
