@@ -29,7 +29,8 @@ PANEL_SIZE = {"x3": (528, 792), "x4": (480, 800),
 
 
 class ProfileSmoke:
-    def __init__(self, machine, flash, sd, evidence, timeout, interval, turbo):
+    def __init__(self, machine, flash, sd, evidence, timeout, interval, turbo,
+                 forbid_initial_deep_sleep):
         self.machine = machine
         self.flash = flash
         self.sd = sd
@@ -37,6 +38,8 @@ class ProfileSmoke:
         self.timeout = timeout
         self.interval = interval
         self.turbo = turbo
+        self.forbid_initial_deep_sleep = forbid_initial_deep_sleep
+        self.log_tail = b""
         self.master = None
         self.process = None
         self.log = (evidence / f"{machine}.log").open("wb")
@@ -68,6 +71,12 @@ class ProfileSmoke:
                 break
             self.log.write(chunk)
             self.log.flush()
+            search = self.log_tail + chunk
+            self.log_tail = search[-32:]
+            if self.forbid_initial_deep_sleep and b'rst:0x5 (DSLEEP)' in search:
+                raise RuntimeError(
+                    f"{self.machine}: firmware entered deep sleep during startup; "
+                    f"see {self.log.name}")
         if self.process.poll() is not None:
             raise RuntimeError(f"QEMU exited with code {self.process.returncode}; see {self.log.name}")
 
@@ -135,6 +144,8 @@ def main():
     parser.add_argument("--timeout", type=int, default=300)
     parser.add_argument("--interval", type=float, default=8)
     parser.add_argument("--turbo", action="store_true", help="accelerate guest virtual time")
+    parser.add_argument("--no-initial-deep-sleep", action="store_true",
+                        help="fail if the firmware enters deep sleep before reaching Home")
     args = parser.parse_args()
     if not shutil.which("tesseract"):
         parser.error("tesseract is required for Home-screen verification")
@@ -156,7 +167,8 @@ def main():
         shutil.copyfile(flash, work_flash)
         shutil.copyfile(sd, work_sd)
         ProfileSmoke(args.machine, work_flash, work_sd, evidence.resolve(),
-                     args.timeout, args.interval, args.turbo).run()
+                     args.timeout, args.interval, args.turbo,
+                     args.no_initial_deep_sleep).run()
 
 
 if __name__ == "__main__":

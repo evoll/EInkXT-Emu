@@ -11,7 +11,9 @@ on:
 # eink-qemu: a newer push to the same branch or PR cancels the older run
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Keep a release branch's full platform matrix alive while a follow-up
+  # commit is queued; release readiness must not depend on runner timing.
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/heads/release/') }}
 
 env:
   WASM_PAGES_BRANCH: main

@@ -128,6 +128,30 @@ test('TLS 1.2 firmware compatibility', {timeout: 20000}, async () => {
     assert.equal(response.status, 200);
     assert.equal(JSON.parse(response.body).version, 1);
 });
+test('a live GitHub release request is tried before its checksum-pinned CORS fallback', {timeout: 20000}, async () => {
+    const source = 'https://github.com/crosspoint-reader/crosspoint-reader/releases/download/2.1.0/crosspoint-2.1.0-x4pro.bin';
+    const body = Buffer.from('official release bytes');
+    const digest = createHash('sha256').update(body).digest('hex');
+    const calls = [];
+    const fallbackFetch = async (url) => {
+        calls.push(String(url));
+        if (String(url).endsWith('/index.json')) {
+            return new Response(JSON.stringify({urls: {}, fallbacks: {
+                [source]: {file: 'crosspoint-2.1.0-x4pro.bin', sha256: digest}
+            }}), {headers: {'Content-Type': 'application/json'}});
+        }
+        if (String(url) === source) throw new TypeError('CORS blocked release-assets redirect');
+        if (String(url).endsWith('/crosspoint-2.1.0-x4pro.bin')) return new Response(body);
+        throw new Error(`unexpected fetch ${url}`);
+    };
+    const response = await requestFont(true,
+        '/crosspoint-reader/crosspoint-reader/releases/download/2.1.0/crosspoint-2.1.0-x4pro.bin',
+        {}, fallbackFetch, undefined, 'github.com');
+    assert.equal(response.status, 200);
+    assert.deepEqual(response.body, body);
+    assert.equal(calls.filter(url => url === source).length, 3, 'live request retries first');
+    assert.ok(calls.at(-1).endsWith('/crosspoint-2.1.0-x4pro.bin'), 'pinned fallback follows live failure');
+});
 test('guest that validates server certificates rejects the local TLS endpoint', {timeout: 20000}, async () => {
     await assert.rejects(requestFont(true, base + 'fonts.json', {rejectUnauthorized: true}), /self-signed certificate/);
 });
@@ -197,6 +221,35 @@ test('a CORS-enabled download from an arbitrary host uses direct browser fetch',
     assert.equal(response.status, 200);
     assert.deepEqual(response.body, image);
     assert.equal(requests.length, 1);
+});
+test('OPDS feed and book payload stream from CORS-enabled catalog and file hosts', {timeout: 30000}, async () => {
+    const feed = Buffer.from('<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><entry><title>Fixture</title></entry></feed>');
+    const book = Buffer.from('PK\x03\x04fixture-epub-payload');
+    const requested = [];
+    const fetchResource = async (url, options) => {
+        if (new URL(url).protocol === 'file:') return localFetch(url, options);
+        const target = new URL(url);
+        requested.push(target.href);
+        assert.equal(options.mode, 'cors');
+        assert.equal(options.credentials, 'omit');
+        if (target.hostname === 'catalog.example' && target.pathname === '/opds/search') {
+            assert.equal(target.searchParams.get('searchTerm'), 'fixture');
+            return new Response(feed, {headers: {'content-type': 'application/atom+xml'}});
+        }
+        if (target.hostname === 'books.example' && target.pathname === '/books/fixture.epub') {
+            return new Response(book, {headers: {'content-type': 'application/epub+zip'}});
+        }
+        throw new Error(`unexpected OPDS fixture request ${target.href}`);
+    };
+    const catalog = await requestFont(true, '/opds/search?searchTerm=fixture', {},
+        fetchResource, undefined, 'catalog.example');
+    assert.equal(catalog.status, 200);
+    assert.deepEqual(catalog.body, feed);
+    const download = await requestFont(true, '/books/fixture.epub', {},
+        fetchResource, undefined, 'books.example');
+    assert.equal(download.status, 200);
+    assert.deepEqual(download.body, book);
+    assert.equal(requested.length, 2);
 });
 test('a CORS-blocked arbitrary host fails visibly after direct retries', {timeout: 20000}, async () => {
     let attempts = 0;

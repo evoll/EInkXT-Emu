@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
-"""Prepare static font downloads; never runs as a proxy or runtime server.
+"""Prepare checksum-verified static downloads; never runs as a proxy/server.
 
-The browser page's Wi-Fi answers requests for these upstream URLs from the
-page itself. The default catalog is CrossPoint Reader's font downloader's;
-the files are an optional extra (package-web.sh leaves them out when they
-cannot be prepared), since the page's Wi-Fi works without them."""
+The browser page's Wi-Fi answers requests for upstream URLs from the page
+itself. The default catalog is CrossPoint Reader's font downloader's; selected
+release binaries can also be added as verified fallbacks when GitHub's asset
+redirect is blocked by browser CORS."""
 import argparse
 import concurrent.futures
 import hashlib
 import json
 from pathlib import Path
 import re
+import shutil
 import tempfile
 import urllib.request
 import zlib
@@ -37,6 +38,36 @@ def download(url):
 
 def valid_font(data, entry):
     return len(data) == entry['size'] and zlib.crc32(data) == entry['crc32']
+
+
+def add_crosspoint_fallback(destination, firmware, license_file, version,
+                           expected_sha256, expected_license_sha256):
+    """Add a verified release binary for browser CORS fallback, never first choice."""
+    destination, firmware = Path(destination), Path(firmware)
+    data = firmware.read_bytes()
+    digest = hashlib.sha256(data).hexdigest()
+    if digest != expected_sha256:
+        raise ValueError(f'CrossPoint firmware SHA-256 mismatch: {firmware}')
+    license_data = Path(license_file).read_bytes()
+    license_digest = hashlib.sha256(license_data).hexdigest()
+    if license_digest != expected_license_sha256:
+        raise ValueError(f'CrossPoint license SHA-256 mismatch: {license_file}')
+    filename = f'crosspoint-{version}-x4pro.bin'
+    license_name = f'crosspoint-{version}-LICENSE'
+    source_url = (f'https://github.com/crosspoint-reader/crosspoint-reader/releases/'
+                  f'download/{version}/{filename}')
+    target = destination / filename
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(firmware, target)
+    (destination / license_name).write_bytes(license_data)
+    index_path = destination / 'index.json'
+    index = json.loads(index_path.read_text(encoding='utf8'))
+    fallbacks = index.setdefault('fallbacks', {})
+    fallbacks[source_url] = {'file': filename, 'sha256': digest,
+                             'license': license_name, 'licenseSha256': license_digest}
+    temporary = index_path.with_suffix('.json.part')
+    temporary.write_text(json.dumps(index, indent=2) + '\n', encoding='utf8')
+    temporary.replace(index_path)
 
 
 def prepare(destination, catalog_url=CATALOG, families=None, license_dir=None):
@@ -125,15 +156,30 @@ def copy_bundle(source, destination):
             set(index['urls'].values()) != set(fonts) | {'fonts.json'} or
             index['urls'].get(index['catalog']) != 'fonts.json'):
         raise ValueError('Asset index does not match the selected catalog')
+    fallbacks = index.get('fallbacks', {})
+    if not isinstance(fallbacks, dict):
+        raise ValueError('Invalid fallback asset index')
+    fallback_files = {}
+    for url, item in fallbacks.items():
+        if (not url.startswith('https://') or not isinstance(item, dict) or
+                not re.fullmatch(r'[A-Za-z0-9_.-]+', item.get('file', '')) or
+                not re.fullmatch(r'[0-9a-f]{64}', item.get('sha256', '')) or
+                not re.fullmatch(r'[A-Za-z0-9_.-]+', item.get('license', '')) or
+                not re.fullmatch(r'[0-9a-f]{64}', item.get('licenseSha256', ''))):
+            raise ValueError('Invalid fallback asset entry')
+        fallback_files[item['file']] = item['sha256']
+        fallback_files[item['license']] = item['licenseSha256']
     destination.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='.wifi-assets-', dir=destination.parent) as temporary:
         staging = Path(temporary) / 'bundle'
         staging.mkdir()
-        for name in ['index.json', 'fonts.json', *sorted(notices), *fonts]:
+        for name in ['index.json', 'fonts.json', *sorted(notices), *fonts, *fallback_files]:
             data = (source / name).read_bytes()
             if name in fonts and (not valid_font(data, fonts[name]) or
                     hashlib.sha256(data).hexdigest() != index['sources'][name]['sha256']):
                 raise ValueError(f'Font integrity check failed: {name}')
+            if name in fallback_files and hashlib.sha256(data).hexdigest() != fallback_files[name]:
+                raise ValueError(f'Fallback firmware integrity check failed: {name}')
             target = staging / name
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(data)
@@ -156,6 +202,13 @@ def main():
     parser.add_argument('--family', action='append', help='Repeat to select families; defaults to Alef, Literata, NotoSansExtended, Pretendard')
     parser.add_argument('--license-dir', type=Path, help='Directory containing <Family>.txt license notices for other families')
     parser.add_argument('--copy-to', type=Path, help='Copy an existing prepared bundle here without downloading; omit unselected cached files')
+    parser.add_argument('--crosspoint-x4pro-firmware', type=Path,
+                        help='Add a pinned CrossPoint X4 Pro release binary as a CORS fallback')
+    parser.add_argument('--crosspoint-license', type=Path,
+                        help='The matching CrossPoint release LICENSE asset')
+    parser.add_argument('--crosspoint-version', help='CrossPoint release version for the fallback')
+    parser.add_argument('--crosspoint-sha256', help='Expected SHA-256 for the fallback firmware')
+    parser.add_argument('--crosspoint-license-sha256', help='Expected SHA-256 for the release LICENSE')
     args = parser.parse_args()
     if args.copy_to:
         if args.family or args.license_dir or args.catalog != CATALOG:
@@ -163,6 +216,13 @@ def main():
         copy_bundle(args.destination, args.copy_to)
     else:
         prepare(args.destination, args.catalog, args.family, args.license_dir)
+        if args.crosspoint_x4pro_firmware:
+            if (not args.crosspoint_license or not args.crosspoint_version or
+                    not args.crosspoint_sha256 or not args.crosspoint_license_sha256):
+                parser.error('CrossPoint fallback requires the matching license, version, and both SHA-256 values')
+            add_crosspoint_fallback(args.destination, args.crosspoint_x4pro_firmware,
+                                    args.crosspoint_license, args.crosspoint_version,
+                                    args.crosspoint_sha256, args.crosspoint_license_sha256)
 
 
 if __name__ == '__main__':
