@@ -305,9 +305,9 @@ class StockBootPeripherals(StockBootHarness):
     def test_power_held_then_released(self):
         gpio_in = 0x6000403C
         self.assertEqual(self.qmp('qom-get', path='/machine/x4pro-keys',
-                                  property='power-boot-ms'), 4000)
+                                  property='power-boot-ms'), 2800)
         self.assertEqual(self.read(gpio_in) & 8, 0)
-        self.command('clock_step 3999000000')
+        self.command('clock_step 2799000000')
         self.assertEqual(self.read(gpio_in) & 8, 0)
         self.command('clock_step 1000000')
         self.assertEqual(self.read(gpio_in) & 8, 8)
