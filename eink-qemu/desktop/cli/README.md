@@ -138,7 +138,7 @@ expect-shot:main-menu=goldens/x4pro/licorice/main-menu.png
 To intentionally refresh the expected image, rerun the same scenario with
 `--update-goldens`. This replaces only PNGs named by `expect-shot` steps,
 and creates their parent directories. The option is off by default and is
-rejected for parallel `compare` runs.
+rejected for `compare` runs.
 
 ## A first run, any firmware
 
