@@ -1,4 +1,5 @@
 //! Minimal MCP stdio adapter for driving the existing CLI.
+use crate::EXIT_SETUP;
 use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
@@ -19,7 +20,7 @@ async fn cli(args: &[String]) -> Result<String, String> {
     let output = tokio::process::Command::new(exe).args(args).output().await
         .map_err(|e| format!("cannot run eink-qemu: {e}"))?;
     let stdout = String::from_utf8_lossy(&output.stdout).trim().to_owned();
-    let stderr = String::from_utf8_lossy(&output.stderr).trim();
+    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
     if output.status.success() {
         Ok(if stdout.is_empty() { stderr.to_string() } else { stdout })
     } else {
