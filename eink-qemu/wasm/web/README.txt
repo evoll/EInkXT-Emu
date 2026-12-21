@@ -1,5 +1,5 @@
-Warning: truncated output (original token count: 5295)
-Total output lines: 325
+Warning: truncated output (original token count: 5303)
+Total output lines: 326
 
 eink-qemu browser emulator
 
@@ -152,7 +152,7 @@ Stop saves the current card. Flash changes are not exported or saved.
 
 Browser storage is local to this browser profile and site address. Clearing
 site data removes the saved card, and the browser may evict it when storage
-is scarce. Save a copy for …295 tokens truncated… SD card panel is a file explorer for the in-memory card: browse folders,
+is scarce. Save a copy for …303 tokens truncated…r for the in-memory card: browse folders,
 upload files or folders (Upload, Upload folder, or drag-and-drop), create
 folders, rename, delete, and download single files. It works before the first Start
 (the blank card or the picked image loads as soon as the page opens), while the
@@ -280,7 +280,8 @@ browser's CORS fetch, regardless of the host. A source must allow the page's
 origin with `Access-Control-Allow-Origin`; browser security prevents WASM from
 reading responses from sources that do not. HTTPS pages also cannot fetch
 insecure HTTP sources. Transient errors and upstream 502/503/504 responses are
-retried, then returned to the firmware as an HTTP error.
+retried; requests without a pinned fallback are returned to the firmware as
+HTTP errors.
 A GitHub Releases download is attempted live first. Since its asset redirect
 does not provide browser CORS headers, the packaged page also has a
 SHA-256-pinned CrossPoint X4 Pro 2.1.0 binary and matching release LICENSE for
