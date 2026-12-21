@@ -17,10 +17,13 @@ use tokio::sync::mpsc::UnboundedSender;
 pub type Tap = Arc<Mutex<Option<UnboundedSender<Value>>>>;
 
 pub async fn run(firmware: PathBuf, tokens: Vec<String>, args: RunArgs) -> u8 {
+    let printer = Arc::new(Printer::new(args.quiet, args.progress));
     if args.gui {
+        if args.update_goldens {
+            return usage(&printer, "--update-goldens is available only for headless runs");
+        }
         return crate::gui::run(firmware, tokens, args).await;
     }
-    let printer = Arc::new(Printer::new(args.quiet, args.progress));
     let (all, steps) = match collect_steps(&args, &tokens) {
         Ok(collected) => collected,
         Err(e) => return usage(&printer, &e),
