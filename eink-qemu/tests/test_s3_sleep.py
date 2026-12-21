@@ -112,10 +112,10 @@ class S3DeepSleepWake(unittest.TestCase):
     base = 0x60008000
 
     def release_boot_hold(self):
-        # X4 Pro factory firmware needs a longer hold before app startup.
+        # X4 Pro factory firmware needs the cold-boot hold before app startup.
         self.assertEqual(self.qmp('qom-get', path='/machine/x4pro-keys',
-                                  property='power-boot-ms'), 4000)
-        self.command('clock_step 4100000000')
+                                  property='power-boot-ms'), 2800)
+        self.command('clock_step 2900000000')
         self.assertEqual(self.read(GPIO_IN) & 8, 8)
 
     def deep_sleep(self, ena):
@@ -144,7 +144,7 @@ class S3DeepSleepWake(unittest.TestCase):
         # The hand that woke it is still on Power while the firmware checks.
         self.key('power', False)
         self.assertEqual(self.read(GPIO_IN) & 8, 0)
-        self.command('clock_step 4100000000')
+        self.command('clock_step 2900000000')
         self.assertEqual(self.read(GPIO_IN) & 8, 8)
 
     def test_pad_wake_by_another_key_boots_with_power_released(self):
