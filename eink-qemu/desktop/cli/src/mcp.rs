@@ -3,7 +3,7 @@ use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 fn tools() -> Vec<Value> { vec![
-    json!({"name":"emu_start","description":"Start a firmware session. Steps run before the session is returned; use ready as the default.","inputSchema":{"type":"object","properties":{"firmware":{"type":"string","description":"Firmware file or build directory"},"machine":{"type":"string","enum":["x3","x4","x4pro","x4classic","picco"]},"panel":{"type":"string","enum":["uc8279-68","uc8179","ssd1677"]},"wifi":{"type":"boolean"},"steps":{"type":"array","items":{"type":"string"}}},"required":["firmware"]}}),
+    json!({"name":"emu_start","description":"Start a firmware session. Steps run before the session is returned; use ready as the default.","inputSchema":{"type":"object","properties":{"firmware":{"type":"string","description":"Firmware file or build directory"},"machine":{"type":"string","enum":["x3","x4","x4pro","x4classic","picco"]},"panel":{"type":"string","enum":["uc8279-68","uc8179","ssd1677"]},"wifi":{"type":"boolean"},"sleep":{"type":"string","enum":["on","off"]},"steps":{"type":"array","items":{"type":"string"}}},"required":["firmware"]}}),
     json!({"name":"emu_do","description":"Run one or more CLI steps on an active session.","inputSchema":{"type":"object","properties":{"session":{"type":"string"},"steps":{"type":"array","items":{"type":"string"}}},"required":["steps"]}}),
     json!({"name":"emu_status","description":"Read the status of an active session.","inputSchema":{"type":"object","properties":{"session":{"type":"string"}}}}),
     json!({"name":"emu_stop","description":"Stop an active session.","inputSchema":{"type":"object","properties":{"session":{"type":"string"}}}}),
@@ -54,6 +54,7 @@ async fn call_tool(name: &str, args: &Value) -> Result<String, String> {
                 command.extend(["--panel".into(), panel.into()]);
             }
             if args.get("wifi").and_then(Value::as_bool) == Some(true) { command.push("--wifi".into()); }
+            command.extend(["--sleep".into(), args.get("sleep").and_then(Value::as_str).unwrap_or("on").into()]);
         }
         "emu_do" => {
             command.push("do".into());
