@@ -85,6 +85,7 @@ fn options(args: &RunArgs, p: &Prepared) -> Result<RunOptions, String> {
     opts.input_quiet = Duration::from_millis(args.input_quiet);
     opts.elf = p.elf.clone();
     opts.frames = !args.no_frames;
+    opts.update_goldens = args.update_goldens;
     opts.rom_banner = args.console != "uart0";
     if args.no_crash_check {
         opts.crash_patterns.clear();
