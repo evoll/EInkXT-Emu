@@ -180,7 +180,7 @@ GPSPI CMD reads and direct TB tail chaining from the earlier stack:
 ### Compatibility
 
 Both address modes have passed build/smoke checks; this timing series uses only
-`MEMORY64=2`. The hosted page is <https://evoll.github.io/eink-qemu/>.
+`MEMORY64=2`. The hosted page is <https://evoll.github.io/EInkXT-Emu/>.
 Official CrossPoint 1.6.5 X4 Pro now reaches Home in native, Node and Chrome,
 including accurate and turbo modes; the browser verifies Down/Up and a pointer
 tap into Library. This requires the shared-TB CPU context reload, UC8179 timer
