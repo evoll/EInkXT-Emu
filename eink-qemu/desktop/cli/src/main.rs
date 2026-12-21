@@ -454,3 +454,20 @@ mod wifi_tests {
         }
     }
 }
+
+
+#[cfg(test)]
+mod golden_cli_tests {
+    use super::*;
+
+    #[test]
+    fn golden_refresh_is_explicit_and_disabled_by_default() {
+        let normal = Cli::try_parse_from(["eink-qemu", "run", "firmware.bin"]).unwrap();
+        let Command::Run { run, .. } = normal.command else { panic!("run expected") };
+        assert!(!run.update_goldens);
+
+        let update = Cli::try_parse_from(["eink-qemu", "run", "firmware.bin", "--update-goldens"]).unwrap();
+        let Command::Run { run, .. } = update.command else { panic!("run expected") };
+        assert!(run.update_goldens);
+    }
+}
