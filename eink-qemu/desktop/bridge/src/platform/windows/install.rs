@@ -181,6 +181,23 @@ fn restart_after_crash(service:&Service)->Result<(),BridgeError>{
     Ok(())
 }
 
+fn wait_removed(manager:&Service)->Result<(),BridgeError>{
+    let name=wide(windows_scm::SERVICE_NAME);
+    let deadline=Instant::now()+Duration::from_secs(30);
+    loop{
+        let handle=unsafe{OpenServiceW(manager.0,name.as_ptr(),SERVICE_QUERY_STATUS)};
+        if !handle.is_null(){
+            unsafe{CloseServiceHandle(handle);}
+        }else{
+            let code=unsafe{GetLastError()};
+            if code==ERROR_SERVICE_DOES_NOT_EXIST{return Ok(());}
+            if code!=ERROR_SERVICE_MARKED_FOR_DELETE{return Err(native("Cannot verify bridge service removal"));}
+        }
+        if Instant::now()>=deadline{return Err(BridgeError::new("EBUSY","Windows is still removing bridge support. Keep the installation intact and retry after Services releases its handles."));}
+        std::thread::sleep(Duration::from_millis(250));
+    }
+}
+
 /// Fixed verbs for the bundled installer. No destination, executable, driver,
 /// owner, network command, or service name is accepted from the command line.
 pub fn maintain(action:&str)->Result<(),BridgeError>{
@@ -224,8 +241,11 @@ pub fn maintain(action:&str)->Result<(),BridgeError>{
     mode(&service,&helper,false)?;
     if previous_start==Some(SERVICE_DISABLED){start_type(&service,SERVICE_DISABLED)?;}
     if let Err(error)=result{if previous_start!=Some(SERVICE_DISABLED){let _=start(&service);}return Err(error);}
-    if unsafe{DeleteService(service.0)}==0{return Err(native("Cannot unregister bridge support"));}
-    Ok(())
+    if unsafe{DeleteService(service.0)}==0 && unsafe{GetLastError()}!=ERROR_SERVICE_MARKED_FOR_DELETE{return Err(native("Cannot unregister bridge support"));}
+    // DeleteService is asynchronous while other processes hold SCM handles.
+    // Close our handle and wait until the name can no longer block a reinstall.
+    drop(service);
+    wait_removed(&manager)
 }
 
 #[cfg(test)]
