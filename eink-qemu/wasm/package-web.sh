@@ -11,14 +11,26 @@ BUILD=${WASM_BUILD_DIR:-$DEFAULT_BUILD}
 DEST="$BUILD/web-dist"
 "$ROOT/eink-qemu/wasm/build-browser-net.sh"
 # Optional static files for the browser's Wi-Fi: CrossPoint Reader's font
-# catalog, which its font downloader then fetches from the page itself. The
-# page's Wi-Fi works without them (downloads go through the browser's fetch).
+# catalog and a checksum-pinned release fallback. Live network fetch stays the
+# first choice; the page's Wi-Fi works without the optional assets.
 # WIFI_ASSETS=none packages none; otherwise a catalog that cannot be prepared
 # (offline) is left out with a warning.
 ASSETS="${WIFI_ASSETS:-$ROOT/build-wasm-deps/wifi-assets}"
 if [ "$ASSETS" != none ] && [ ! -f "$ASSETS/index.json" ]; then
     python3 "$ROOT/eink-qemu/wasm/prepare-wifi-assets.py" "$ASSETS" ||
         echo "package-web.sh: could not prepare the font catalog for browser Wi-Fi; packaging without it" >&2
+fi
+if [ "$ASSETS" != none ] && [ -n "${CROSSPOINT_X4PRO_FIRMWARE:-}" ]; then
+    FIRMWARE="$CROSSPOINT_X4PRO_FIRMWARE"
+    LICENSE_FILE="${CROSSPOINT_X4PRO_LICENSE:-}"
+    [[ "$FIRMWARE" = /* ]] || FIRMWARE="$ROOT/$FIRMWARE"
+    [[ "$LICENSE_FILE" = /* ]] || LICENSE_FILE="$ROOT/$LICENSE_FILE"
+    python3 "$ROOT/eink-qemu/wasm/prepare-wifi-assets.py" "$ASSETS" \
+        --crosspoint-x4pro-firmware "$FIRMWARE" \
+        --crosspoint-license "$LICENSE_FILE" \
+        --crosspoint-version 2.1.0 \
+        --crosspoint-sha256 e815cb538285c64ec8c532bcb5b91fd327cfb2f83ae3174f2802fe005199b771 \
+        --crosspoint-license-sha256 a248ff3eaf4c2bc1a0d5cc45e66589dd20fc2e263771616038053e67e46d66fc
 fi
 mkdir -p "$DEST"
 if [ "$ASSETS" != none ] && [ -f "$ASSETS/index.json" ]; then
