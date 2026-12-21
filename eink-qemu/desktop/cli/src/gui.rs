@@ -33,7 +33,9 @@ fn find_desktop() -> Result<PathBuf, String> {
         }
     }
     if cfg!(target_os = "macos") {
-        candidates.push(PathBuf::from("/Applications/EInkXT-Emu.app/Contents/MacOS/eink-qemu-desktop"));
+        candidates.push(PathBuf::from(
+            "/Applications/EInkXT-Emu.app/Contents/MacOS/eink-qemu-desktop",
+        ));
         // Keep the pre-rename install discoverable while users upgrade.
         candidates.push(PathBuf::from("/Applications/eink-qemu.app/Contents/MacOS/eink-qemu-desktop"));
     }
