@@ -695,9 +695,18 @@ jobs:
           key: wasm64-${{ runner.os }}-${{ runner.arch }}-${{ env.EMSDK_VERSION }}-${{ hashFiles('eink-qemu/wasm/build-deps.sh', 'eink-qemu/wasm/cross.meson') }}
       - name: Build dependencies
         run: eink-qemu/wasm/build-deps.sh
+      - name: Download pinned CrossPoint X4 Pro firmware for CORS fallback
+        run: |
+          mkdir -p build-wasm/profile-firmware
+          curl -fL https://github.com/crosspoint-reader/crosspoint-reader/releases/download/2.1.0/crosspoint-2.1.0-x4pro.bin -o build-wasm/profile-firmware/x4pro-fallback.bin
+          curl -fL https://github.com/crosspoint-reader/crosspoint-reader/releases/download/2.1.0/LICENSE -o build-wasm/profile-firmware/crosspoint-2.1.0-LICENSE
+          echo 'e815cb538285c64ec8c532bcb5b91fd327cfb2f83ae3174f2802fe005199b771  build-wasm/profile-firmware/x4pro-fallback.bin' | sha256sum --check
+          echo 'a248ff3eaf4c2bc1a0d5cc45e66589dd20fc2e263771616038053e67e46d66fc  build-wasm/profile-firmware/crosspoint-2.1.0-LICENSE' | sha256sum --check
       - name: Build and package wasm
         env:
           VERSION: ${{ needs.Vars.outputs.VERSION }}
+          CROSSPOINT_X4PRO_FIRMWARE: ${{ github.workspace }}/build-wasm/profile-firmware/x4pro-fallback.bin
+          CROSSPOINT_X4PRO_LICENSE: ${{ github.workspace }}/build-wasm/profile-firmware/crosspoint-2.1.0-LICENSE
         run: eink-qemu/wasm/build.sh --web --with-pkgversion="$VERSION"
       - name: Test browser Wi-Fi TCP and TLS downloads
         run: node --test eink-qemu/wasm/test-browser-network.mjs
@@ -709,7 +718,7 @@ jobs:
           curl -fL https://github.com/crosspoint-reader/crosspoint-reader/releases/download/2.0.0/crosspoint-2.0.0-x4pro.bin -o build-wasm/profile-firmware/x4pro-2.0.0.bin
           curl -fL https://github.com/crosspoint-reader/crosspoint-reader/releases/download/2.1.0/crosspoint-2.1.0-x3-x4.bin -o build-wasm/profile-firmware/x3-x4.bin
           curl -fL https://github.com/crosspoint-reader/crosspoint-reader/releases/download/2.1.0/crosspoint-2.1.0-x4c.bin -o build-wasm/profile-firmware/x4classic.bin
-          curl -fL https://github.com/crosspoint-reader/crosspoint-reader/releases/download/2.1.0/crosspoint-2.1.0-x4pro.bin -o build-wasm/profile-firmware/x4pro.bin
+          cp build-wasm/profile-firmware/x4pro-fallback.bin build-wasm/profile-firmware/x4pro.bin
           curl -fL https://github.com/crosspoint-reader/crosspoint-reader/releases/download/2.1.0/crosspoint-2.1.0-picco.bin -o build-wasm/profile-firmware/picco.bin
           sha256sum --check <<'CHECKSUMS'
           eec8b22b96202da31c91ec73f4af3fa9e3149658c3cf38dab7aa2b810ff34b44  build-wasm/profile-firmware/x4pro-2.0.0.bin
