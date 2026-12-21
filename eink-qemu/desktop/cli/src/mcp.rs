@@ -36,6 +36,10 @@ fn session_arg(args: &Value, out: &mut Vec<String>) -> Result<(), String> {
     Ok(())
 }
 
+fn valid_shot_name(name: &str) -> bool {
+    !name.is_empty() && name != "." && name != ".." && !name.bytes().any(|byte| byte == b'/' || byte == 92)
+}
+
 async fn call_tool(name: &str, args: &Value) -> Result<String, String> {
     let mut command = Vec::<String>::new();
     match name {
@@ -138,12 +142,11 @@ pub async fn serve() -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
-    fn rejects_path_components_in_screenshot_name() {
-        for name in ["../bad", "sub/file", "sub\\file", ".", ".."] {
-            let args = json!({"name":name});
-            assert!(name.contains('/') || name.contains('\\') || name == "." || name == "..");
-            assert!(args["name"].is_string());
-        }
+    fn screenshot_names_must_be_single_safe_filename_stems() {
+        assert!(valid_shot_name("before-update_2.png"));
+        for name in ["", "../bad", "sub/file", ".", ".."] { assert!(!valid_shot_name(name)); }
+        assert!(!valid_shot_name(&format!("sub{}file", char::from(92))));
     }
 }
