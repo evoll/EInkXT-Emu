@@ -1,15 +1,14 @@
 //! Minimal MCP stdio adapter for driving the existing CLI.
 use serde_json::{json, Value};
-use std::path::PathBuf;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
-const TOOLS: &[Value] = &[
+fn tools() -> Vec<Value> { vec![
     json!({"name":"emu_start","description":"Start a firmware session. Steps run before the session is returned; use ready as the default.","inputSchema":{"type":"object","properties":{"firmware":{"type":"string","description":"Firmware file or build directory"},"machine":{"type":"string","enum":["x3","x4","x4pro","x4classic","picco"]},"panel":{"type":"string","enum":["uc8279-68","uc8179","ssd1677"]},"wifi":{"type":"boolean"},"steps":{"type":"array","items":{"type":"string"}}},"required":["firmware"]}}),
     json!({"name":"emu_do","description":"Run one or more CLI steps on an active session.","inputSchema":{"type":"object","properties":{"session":{"type":"string"},"steps":{"type":"array","items":{"type":"string"}}},"required":["steps"]}}),
     json!({"name":"emu_status","description":"Read the status of an active session.","inputSchema":{"type":"object","properties":{"session":{"type":"string"}}}}),
     json!({"name":"emu_stop","description":"Stop an active session.","inputSchema":{"type":"object","properties":{"session":{"type":"string"}}}}),
     json!({"name":"emu_screenshot","description":"Capture and save a screenshot from an active session; returns the output PNG path.","inputSchema":{"type":"object","properties":{"session":{"type":"string"},"name":{"type":"string"}},"required":["name"]}})
-];
+] }
 
 fn arg_string<'a>(args: &'a Value, key: &str) -> Result<&'a str, String> {
     args.get(key).and_then(Value::as_str).ok_or_else(|| format!("missing string argument {key}"))
@@ -89,7 +88,7 @@ async fn dispatch(message: Value) -> Option<Value> {
         "initialize" => Some(json!({"protocolVersion":"2025-03-26","capabilities":{"tools":{}},"serverInfo":{"name":"eink-qemu","version":env!("CARGO_PKG_VERSION")}})),
         "notifications/initialized" => return None,
         "ping" => Some(json!({})),
-        "tools/list" => Some(json!({"tools":TOOLS})),
+        "tools/list" => Some(json!({"tools":tools()})),
         "tools/call" => {
             let name = params.get("name").and_then(Value::as_str).unwrap_or("");
             let arguments = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
