@@ -469,10 +469,11 @@ Notes:
   See [panel calibration](eink-qemu/sdcal/panel.md) for the fit, measured waits,
   LUT repeat semantics, and limitations.
 - A power-button boot needs the button still held when the firmware checks it
-  (CrossPoint re-sleeps otherwise): `x3-keys.power-boot-ms` (default 1500, 0 =
-  off) holds Power after a cold power-on (QEMU start, an external reset) and
-  after a deep-sleep wake by a pad while Power is pressed or was pressed in the
-  last 2 s. Software and watchdog resets and timer wakes boot with it released.
+  (CrossPoint re-sleeps otherwise): the X3 default is 1500 ms, X4 Pro 2800 ms,
+  and X4 Classic 3000 ms; `power-boot-ms=0` disables the synthetic hold. Power
+  is held after a cold power-on (QEMU start, an external reset) and after a
+  deep-sleep wake by a pad while Power is pressed or was pressed in the last
+  2 s. Software and watchdog resets and timer wakes boot with it released.
 - CrossPoint up to 1.6.5 deadlocks on a first boot whose NVS has no cached device
   type: the X3 fingerprint probe runs `Wire.begin/end`, then `getWakeupReason`
   reads the gauge through raw `Wire` calls with the bus down, and the failed
