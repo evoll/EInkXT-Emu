@@ -122,7 +122,7 @@ porting branches, layer ownership, build command and commit rules.
 - Style: QEMU C style, 4-space indent. One-line comment only where the why isn't
   obvious. Each new device: a short header comment naming the registers it models
   and what it fakes.
-- Commit messages: `EInkXT-Emu: <what>`. 
+- Commit messages: `EInkXT-Emu: <what>`.
 
 ## Build and run
 
