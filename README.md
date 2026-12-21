@@ -309,9 +309,11 @@ requirements, benchmarks and limits are in the
 
 ## Contributing
 
-Read the workflow section of [EINK-QEMU.md](EINK-QEMU.md) first. Branch off
-`main`, keep one peripheral per pull request, and write commit messages as
-`EInkXT-Emu: <what>`. How the QEMU 11.1.2 port is layered is in
+Read the workflow section of [EINK-QEMU.md](EINK-QEMU.md) first. For general
+work, branch off `main`; for release-scoped changes, branch off
+`release/<version>` and open a PR into that release branch. Keep each PR focused,
+and write commit messages as `EInkXT-Emu: <what>`. How the QEMU 11.1.2 port is
+layered is in
 [eink-qemu/porting](eink-qemu/porting/README.md).
 
 ## Origins
