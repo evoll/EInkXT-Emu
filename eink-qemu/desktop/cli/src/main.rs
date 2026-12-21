@@ -283,6 +283,10 @@ pub struct RunArgs {
     /// Do not keep every settled screen in frames/.
     #[arg(long)]
     pub no_frames: bool,
+    /// Replace every referenced expect-shot PNG with the run's actual screenshot.
+    /// Use only when intentionally refreshing expected visuals.
+    #[arg(long)]
+    pub update_goldens: bool,
     /// Do not fail on guest crash lines (Guru Meditation, abort(), assert failed, ...).
     #[arg(long)]
     pub no_crash_check: bool,
