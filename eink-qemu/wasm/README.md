@@ -204,7 +204,10 @@ to the firmware. A package can also bundle static files that answer requests for
 their upstream URLs from the page itself: by default CrossPoint Reader's font
 catalog, so its **Manage Fonts** downloader works. The bundle is optional;
 without it the network still starts and every download goes through the
-browser's fetch. Build and serve the static package:
+browser's fetch. Remote OPDS feeds and book downloads have the same browser
+CORS requirement. A server may be reachable from native tools yet still reject
+the page's cross-origin `fetch`; `no-cors` responses are opaque and cannot be
+forwarded to firmware. Build and serve the static package:
 
 ```sh
 eink-qemu/wasm/build.sh --web

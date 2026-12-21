@@ -220,6 +220,23 @@ jobs:
           QEMU_RISCV32: ${{ github.workspace }}/install/qemu/bin/qemu-system-riscv32
         run: python3 -m unittest eink-qemu.tests.test_wifi_dma.WifiActionFramesC3 eink-qemu.tests.test_gpio_reset eink-qemu.tests.test_c3_perip_reset eink-qemu.tests.test_panel_counters eink-qemu.tests.test_x4_boot -v
 
+      - name: Test heaptrace receipts and SPI wire observer on X3/X4
+        if: matrix.target == 'riscv32-softmmu' && matrix.platform == 'x86_64-linux-gnu'
+        run: |
+          archive=riscv32-esp-elf-16.2.0_20261109-x86_64-linux-gnu.tar.xz
+          url=https://github.com/espressif/crosstool-NG/releases/download/esp-16.2.0_20261109/$archive
+          python3 -c 'import urllib.request,sys; urllib.request.urlretrieve(sys.argv[1], sys.argv[2])' "$url" "$RUNNER_TEMP/$archive"
+          echo '3d2c4207421b46e0b442ec294b4fed6ab8019f82e6d0c61d7e02b962c75cbcc0  '"$RUNNER_TEMP/$archive" | sha256sum --check
+          toolchain="$RUNNER_TEMP/esp-toolchain"
+          mkdir -p "$toolchain"
+          tar -xJf "$RUNNER_TEMP/$archive" -C "$toolchain"
+          export PATH="$toolchain/riscv32-esp-elf/bin:$PATH"
+          test -x build/qemu-system-riscv32
+          test -f build/contrib/plugins/libheaptrace.so
+          test -f build/contrib/plugins/libeink-wire.so
+          command -v riscv32-esp-elf-gcc
+          python3 -m unittest eink-qemu.tests.test_heaptrace_receipt eink-qemu.tests.test_eink_wire.WireTrace.test_x3 eink-qemu.tests.test_eink_wire.WireTrace.test_x4 -v
+
       - name: Bundle Windows DLLs (${{ matrix.target }} @ ${{ matrix.platform }})
         if : ${{ matrix.platform == 'x86_64-w64-mingw32' }}
         run: |
