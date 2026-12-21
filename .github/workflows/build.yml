@@ -496,8 +496,8 @@ jobs:
       - name: Verify bundled CLI (macOS)
         if: runner.os == 'macOS'
         run: |
-          codesign --verify --deep --strict target/release/bundle/macos/eink-qemu.app
-          env -i HOME="$HOME" PATH=/usr/bin:/bin target/release/bundle/macos/eink-qemu.app/Contents/MacOS/eink-qemu --version
+          codesign --verify --deep --strict target/release/bundle/macos/EInkXT-Emu.app
+          env -i HOME="$HOME" PATH=/usr/bin:/bin target/release/bundle/macos/EInkXT-Emu.app/Contents/MacOS/eink-qemu --version
 
       - name: Verify bundled CLI (Windows)
         if: runner.os == 'Windows'
