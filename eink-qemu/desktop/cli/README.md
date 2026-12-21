@@ -114,6 +114,32 @@ select X4 with `x4` but no `x3`, X3 with `x3` but no `x4`, or Picco with
 `x4pro` as an X4 hint, and hints for another chip are ignored. `--machine`
 overrides the filename and default.
 
+## Visual regression screens
+
+The script step `expect-shot:NAME=PNG` compares a preceding `shot:NAME`
+pixel-for-pixel with a checked-in reference. Add masked rectangles as
+`@X,Y,W,H` suffixes when a small region is intentionally variable. A failed
+comparison writes a difference image under the run's `shots/` directory.
+
+For example, after a known firmware reaches its main menu:
+
+```sh
+eink-qemu run firmware.bin --script menu.steps
+```
+
+where `menu.steps` contains:
+
+```text
+ready
+shot:main-menu
+expect-shot:main-menu=goldens/x4pro/licorice/main-menu.png
+```
+
+To intentionally refresh the expected image, rerun the same scenario with
+`--update-goldens`. This replaces only PNGs named by `expect-shot` steps,
+and creates their parent directories. The option is off by default and is
+rejected for `compare` runs.
+
 ## A first run, any firmware
 
 ```sh

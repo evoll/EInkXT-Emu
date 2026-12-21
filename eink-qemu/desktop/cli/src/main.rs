@@ -283,6 +283,10 @@ pub struct RunArgs {
     /// Do not keep every settled screen in frames/.
     #[arg(long)]
     pub no_frames: bool,
+    /// Replace every referenced expect-shot PNG with the run's actual screenshot.
+    /// Use only when intentionally refreshing expected visuals.
+    #[arg(long)]
+    pub update_goldens: bool,
     /// Do not fail on guest crash lines (Guru Meditation, abort(), assert failed, ...).
     #[arg(long)]
     pub no_crash_check: bool,
@@ -448,5 +452,22 @@ mod wifi_tests {
         for options in [["--wifi-mode", "bridge"], ["--wifi-mode", "nat"], ["--wifi-mode", "typo"]] {
             assert!(Cli::try_parse_from(["eink-qemu", "run", "firmware.bin"].into_iter().chain(options)).is_err());
         }
+    }
+}
+
+
+#[cfg(test)]
+mod golden_cli_tests {
+    use super::*;
+
+    #[test]
+    fn golden_refresh_is_explicit_and_disabled_by_default() {
+        let normal = Cli::try_parse_from(["eink-qemu", "run", "firmware.bin"]).unwrap();
+        let Command::Run { run, .. } = normal.command else { panic!("run expected") };
+        assert!(!run.update_goldens);
+
+        let update = Cli::try_parse_from(["eink-qemu", "run", "firmware.bin", "--update-goldens"]).unwrap();
+        let Command::Run { run, .. } = update.command else { panic!("run expected") };
+        assert!(run.update_goldens);
     }
 }
