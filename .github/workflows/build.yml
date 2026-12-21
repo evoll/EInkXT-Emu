@@ -326,6 +326,8 @@ jobs:
           name=${PROJECT_NAME}-cli-${VERSION}-${PLATFORM}.tar.xz
           tar -cJf "../../dist/$name" -C ../../cli-install qemu
           echo "dist/dist-cli-${PLATFORM}/${name}" > "../../dist/file_cli_${PLATFORM}"
+      - name: Test CLI unit tests
+        run: cargo test --locked -p eink-qemu-cli --target ${{ matrix.platform }}
       - uses: actions/upload-artifact@v7
         with:
           name: dist-cli-${{ matrix.platform }}
