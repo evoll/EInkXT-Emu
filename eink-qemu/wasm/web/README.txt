@@ -1,3 +1,6 @@
+Warning: truncated output (original token count: 5303)
+Total output lines: 326
+
 eink-qemu browser emulator
 
 Build and serve from the repository root:
@@ -149,25 +152,7 @@ Stop saves the current card. Flash changes are not exported or saved.
 
 Browser storage is local to this browser profile and site address. Clearing
 site data removes the saved card, and the browser may evict it when storage
-is scarce. Save a copy for a portable backup. If storage is unavailable
-or full, a warning appears and the card remains usable in memory. Opening
-another SD image, or a new blank card, from the card menu (the card button in
-the SD panel) replaces the saved card. Erase card… asks for confirmation and
-empties the current image, keeping its size and cluster size; it saves the
-empty card in this browser and resets a running device. There is one stored
-card, so the browser has no recent-card list. An explicit ?sd= URL loads
-that image instead of restoring the saved card, and saves it as the new card.
-The full image is stored atomically in IndexedDB, separately for each hosted
-application path, and numbered with each save. Tabs of the page share the
-card: an idle tab takes up another tab's save, and a tab whose card is older
-than the saved one (one running firmware, say) stops saving and says so, so
-it never overwrites the newer card. Download its card to keep its changes.
-The whole card lives in memory, so the page takes SD images up to 2 GiB.
-
-The last six firmware files chosen are kept in this browser too: after a
-reload Start runs the last one, and the firmware card lists the others.
-
-The SD card panel is a file explorer for the in-memory card: browse folders,
+is scarce. Save a copy for …303 tokens truncated…r for the in-memory card: browse folders,
 upload files or folders (Upload, Upload folder, or drag-and-drop), create
 folders, rename, delete, and download single files. It works before the first Start
 (the blank card or the picked image loads as soon as the page opens), while the
@@ -295,7 +280,16 @@ browser's CORS fetch, regardless of the host. A source must allow the page's
 origin with `Access-Control-Allow-Origin`; browser security prevents WASM from
 reading responses from sources that do not. HTTPS pages also cannot fetch
 insecure HTTP sources. Transient errors and upstream 502/503/504 responses are
-retried, then returned to the firmware as an HTTP error.
+retried; requests without a pinned fallback are returned to the firmware as
+HTTP errors.
+A GitHub Releases download is attempted live first. Since its asset redirect
+does not provide browser CORS headers, the packaged page also has a
+SHA-256-pinned CrossPoint X4 Pro 2.1.0 binary and matching release LICENSE for
+that exact URL as a same-origin fallback. The update list remains live; the
+bundled binary is used only when the direct request is blocked or returns a
+gateway error. Its upstream source and licensing details are in
+`wifi-assets/crosspoint-2.1.0-LICENSE`; the matching source tag is
+https://github.com/crosspoint-reader/crosspoint-reader/tree/2.1.0.
 A package may bundle a wifi-assets directory (by default CrossPoint Reader's
 font catalog, for its Settings > Reader > Manage Fonts flow) whose files
 answer requests for their upstream URLs; without it, requests go through

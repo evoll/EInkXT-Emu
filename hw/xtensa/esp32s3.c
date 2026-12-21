@@ -1373,9 +1373,10 @@ static void x4pro_board_init(Esp32s3SocState *ss, DeviceState *spi2)
 
     DeviceState *keys = qdev_new("x4pro-keys");
     object_property_add_child(qdev_get_machine(), "x4pro-keys", OBJECT(keys));
-    /* Factory V7.6.8 checks the physical Power hold about 2.1 s after boot
-     * and requires at least 600 ms of observed hold before starting the UI. */
-    object_property_set_uint(OBJECT(keys), "power-boot-ms", 4000,
+    /* Factory V7.6.8 checks Power about 2.1 s after boot and needs 600 ms
+     * of observed hold. Release shortly after that gate: some reader firmware
+     * treats a longer synthetic boot hold as a long Power press and sleeps. */
+    object_property_set_uint(OBJECT(keys), "power-boot-ms", 2800,
                             &error_abort);
     static const int key_pins[] = { 0, 7, 3 };
     for (int k = 0; k < ARRAY_SIZE(key_pins); k++) {

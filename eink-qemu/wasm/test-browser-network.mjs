@@ -128,6 +128,30 @@ test('TLS 1.2 firmware compatibility', {timeout: 20000}, async () => {
     assert.equal(response.status, 200);
     assert.equal(JSON.parse(response.body).version, 1);
 });
+test('a live GitHub release request is tried before its checksum-pinned CORS fallback', {timeout: 20000}, async () => {
+    const source = 'https://github.com/crosspoint-reader/crosspoint-reader/releases/download/2.1.0/crosspoint-2.1.0-x4pro.bin';
+    const body = Buffer.from('official release bytes');
+    const digest = createHash('sha256').update(body).digest('hex');
+    const calls = [];
+    const fallbackFetch = async (url) => {
+        calls.push(String(url));
+        if (String(url).endsWith('/index.json')) {
+            return new Response(JSON.stringify({urls: {}, fallbacks: {
+                [source]: {file: 'crosspoint-2.1.0-x4pro.bin', sha256: digest}
+            }}), {headers: {'Content-Type': 'application/json'}});
+        }
+        if (String(url) === source) throw new TypeError('CORS blocked release-assets redirect');
+        if (String(url).endsWith('/crosspoint-2.1.0-x4pro.bin')) return new Response(body);
+        throw new Error(`unexpected fetch ${url}`);
+    };
+    const response = await requestFont(true,
+        '/crosspoint-reader/crosspoint-reader/releases/download/2.1.0/crosspoint-2.1.0-x4pro.bin',
+        {}, fallbackFetch, undefined, 'github.com');
+    assert.equal(response.status, 200);
+    assert.deepEqual(response.body, body);
+    assert.equal(calls.filter(url => url === source).length, 3, 'live request retries first');
+    assert.ok(calls.at(-1).endsWith('/crosspoint-2.1.0-x4pro.bin'), 'pinned fallback follows live failure');
+});
 test('guest that validates server certificates rejects the local TLS endpoint', {timeout: 20000}, async () => {
     await assert.rejects(requestFont(true, base + 'fonts.json', {rejectUnauthorized: true}), /self-signed certificate/);
 });

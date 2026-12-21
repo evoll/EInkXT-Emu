@@ -119,13 +119,18 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
     // requests for their upstream URLs are answered from. Without them every
     // download goes to the browser's fetch.
     const indexResponse = await fetchResource(new URL('index.json', assetBase)).catch(() => null);
-    let routes = {};
+    let routes = {}, fallbacks = {};
     // A development server may answer a missing file with its HTML page:
     // only a JSON answer is a catalog.
     const isJson = indexResponse?.ok && !/html/i.test(indexResponse.headers?.get?.('content-type') ?? '');
     if (isJson) {
-        routes = (await indexResponse.json()).urls;
+        const index = await indexResponse.json();
+        routes = index.urls;
         if (!routes || typeof routes !== 'object') throw new Error('Invalid Wi-Fi asset index');
+        fallbacks = index.fallbacks ?? {};
+        if (!fallbacks || typeof fallbacks !== 'object' || Array.isArray(fallbacks)) {
+            throw new Error('Invalid Wi-Fi fallback index');
+        }
     } else {
         log('Browser Wi-Fi: no bundled static files; downloads go through the browser');
     }
@@ -227,6 +232,25 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
         }
         return lastResponse;
     }
+    async function readFallback(entry, options) {
+        if (!entry || typeof entry.file !== 'string' ||
+            !/^[A-Za-z0-9_.-]+$/.test(entry.file) || !/^[0-9a-f]{64}$/.test(entry.sha256)) {
+            throw new Error('Invalid pinned Wi-Fi fallback');
+        }
+        const target = new URL(entry.file, assetBase);
+        if (target.origin !== assetBase.origin || !target.pathname.startsWith(assetBase.pathname)) {
+            throw new Error('Wi-Fi fallback escapes the static asset directory');
+        }
+        const response = await fetchResource(target, {method: 'GET', mode: 'same-origin',
+            credentials: 'omit', signal: options.signal});
+        if (!response.ok) throw new Error(`Pinned Wi-Fi fallback returned ${response.status}`);
+        const body = await response.arrayBuffer();
+        const digest = [...new Uint8Array(await crypto.subtle.digest('SHA-256', body))]
+            .map(byte => byte.toString(16).padStart(2, '0')).join('');
+        if (digest !== entry.sha256) throw new Error('Pinned Wi-Fi fallback checksum mismatch');
+        return new Response(body, {status: response.status, statusText: response.statusText,
+            headers: response.headers});
+    }
     async function serve(id, session, end) {
         let sentHeaders = false;
         try {
@@ -236,6 +260,7 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
             // Static mirrors also cover firmware that downgrades redirects to HTTP.
             const key = new URL(request.url); key.protocol = 'https:';
             const route = Object.hasOwn(routes, key.href) ? routes[key.href] : null;
+            const fallback = Object.hasOwn(fallbacks, key.href) ? fallbacks[key.href] : null;
             let target = request.url;
             if (route) {
                 target = new URL(route, assetBase);
@@ -247,9 +272,21 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
             for (const name of ['range', 'accept']) {
                 if (request.headers.has(name)) headers.set(name, request.headers.get(name));
             }
-            const response = await fetchWithRetry(target, {method: request.method, headers,
-                signal: session.abort.signal, credentials: 'omit', redirect: 'follow'}, request.url);
-            log(`Browser Wi-Fi: ${request.method} ${request.url.hostname}${request.url.pathname} → ${response.status}${route ? ' (static asset)' : ''}`);
+            let response, fallbackUsed = false;
+            try {
+                response = await fetchWithRetry(target, {method: request.method, headers,
+                    signal: session.abort.signal, credentials: 'omit', redirect: 'follow'}, request.url);
+            } catch (error) {
+                if (!fallback || session.abort.signal.aborted || !(error instanceof TypeError)) throw error;
+                response = await readFallback(fallback, {signal: session.abort.signal});
+                fallbackUsed = true;
+            }
+            if (fallback && [502, 503, 504].includes(response.status)) {
+                await response.body?.cancel().catch(() => {});
+                response = await readFallback(fallback, {signal: session.abort.signal});
+                fallbackUsed = true;
+            }
+            log(`Browser Wi-Fi: ${request.method} ${request.url.hostname}${request.url.pathname} → ${response.status}${route ? ' (static asset)' : fallbackUsed ? ' (verified CORS fallback)' : ''}`);
             const statusText = response.statusText.replace(/[\r\n]/g, '');
             let head = `HTTP/1.1 ${response.status} ${statusText}\r\nConnection: close\r\n`;
             for (const name of ['content-type', 'content-range']) {
@@ -260,7 +297,7 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
             // Same-origin static responses expose Content-Encoding, so their
             // uncompressed Content-Length is safe to preserve for progress.
             // Cross-origin fetch can hide encoding headers: use chunks there.
-            const lengthHeader = route && !response.headers.has('content-encoding') ?
+            const lengthHeader = (route || fallbackUsed) && !response.headers.has('content-encoding') ?
                 response.headers.get('content-length') : null;
             const length = lengthHeader !== null && /^\d+$/.test(lengthHeader) &&
                 Number.isSafeInteger(Number(lengthHeader)) ? Number(lengthHeader) : null;
