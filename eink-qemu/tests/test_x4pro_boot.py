@@ -28,7 +28,9 @@ class StockBootHarness(unittest.TestCase):
         flash = Path(self.directory.name) / 'flash.bin'
         data = bytearray(b'\xff' * 0x1000000)
         data[0x10000:0x10008] = bytes.fromhex('123456789abcdef0')
-        if self.nvs_tz_min is not None:
+        nvs_tz_min = getattr(self, 'nvs_tz_min', None)
+        nvs_dst = getattr(self, 'nvs_dst', None)
+        if nvs_tz_min is not None:
             page = memoryview(data)[0x9000:0xa000]
             page[:4] = (0xfffffffe).to_bytes(4, 'little')
             page[4:8] = (0).to_bytes(4, 'little')
@@ -41,7 +43,7 @@ class StockBootHarness(unittest.TestCase):
                 page[off + 1] = kind
                 page[off + 2] = 1
                 page[off + 3] = 0xff
-                page[off + 8:off + 8 + len(key)] = key
+                page[off + 8:off + 24] = key.ljust(16, b'\0')
                 page[off + 24:off + 24 + len(value)] = value
                 checksum = zlib.crc32(page[off:off + 4].tobytes() +
                                       page[off + 8:off + 32].tobytes(),
@@ -53,9 +55,9 @@ class StockBootHarness(unittest.TestCase):
 
             put_entry(0, 0, b'fw', 0x01, b'\x01')
             put_entry(1, 1, b'tz_min', 0x14,
-                      int(self.nvs_tz_min).to_bytes(4, 'little', signed=True))
-            if self.nvs_dst is not None:
-                put_entry(2, 1, b'dst', 0x01, bytes([int(self.nvs_dst)]))
+                      int(nvs_tz_min).to_bytes(4, 'little', signed=True))
+            if nvs_dst is not None:
+                put_entry(2, 1, b'dst', 0x01, bytes([int(nvs_dst)]))
         flash.write_bytes(data)
         self.err = tempfile.TemporaryFile()
         self.addCleanup(self.err.close)
