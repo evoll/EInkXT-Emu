@@ -97,6 +97,9 @@ class StockBootHarness(unittest.TestCase):
 
 
 class StockBootPeripherals(StockBootHarness):
+    def test_s3_reports_bbpll_calibration_complete(self):
+        self.assertEqual(self.read(0x6000E040), 1 << 24)
+
     def test_x4pro_charger_status_defaults_to_not_charging(self):
         # GPIO21 is the X4 Pro's active-high charger STAT input. A connected
         # host USB serial port alone does not mean the battery is charging.
