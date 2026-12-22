@@ -589,7 +589,7 @@ the Turbo settings. `?sleep=off` permits unpaced benchmarks.
 | Buttons | active-LOW, pull-up; Up 0 (strap), Down 7, Power 3 | GPIO | done |
 | **I2C bus** | **ESP32-S3 I2C0 controller, 400 kHz** | **SDA 39, SCL 38** | done |
 | Touch | **GT911** at 0x5D (alt 0x14), INT 10, RST 4, power-enable GPIO2 active-LOW; reports X 0..480, Y 0..800 (portrait, firmware swaps XY and flips Y); has a capacitive Home key | on I2C | done |
-| RTC | **BM8563** (PCF8563-compatible) at 0x51 | on I2C | done |
+| RTC | **BM8563** (PCF8563-compatible) at 0x51 | on I2C | done; seeds Licorice local time from NVS `fw/tz_min` and `fw/dst`, UTC otherwise |
 | Fuel gauge | **CW2017** at 0x63 | on I2C | done |
 | Frontlight | LEDC PWM 25 kHz 10-bit, cool GPIO8 (ch4), warm GPIO9 (ch5) | LEDC | open |
 | Charger | STAT GPIO21, active-HIGH = charging | GPIO | open |
@@ -620,7 +620,10 @@ in the tree; existing qtests cover descriptor chains and inactive DMA phases.
    sources. Done when: no more `ESP_ERR_INVALID_STATE` in the log and an I2C probe of
    a missing address NACKs cleanly.
 2. **BM8563** `hw/rtc/bm8563.c` (PCF8563 register set, BCD time from the host clock,
-   writes kept). Done when: the firmware's RTC read gives host time.
+   writes kept). X4 Pro and Classic use the local-time convention stored by
+   XTOS Licorice in NVS (`fw/tz_min`, plus 60 minutes when `fw/dst` is set);
+   other firmware keeps UTC. Done when: the firmware's RTC read follows that
+   convention and guest writes preserve the configured offset.
 3. **CW2017** `hw/misc/cw2017.c`: chip ID, VCELL, SOC, and a profile/config
    register set that accepts the driver's init writes. Battery % and voltage as QOM
    properties (`-global`) and settable at runtime via `qom-set`. Read the
