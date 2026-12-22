@@ -695,8 +695,10 @@ static void esp32s3_soc_add_unimp_device(MemoryRegion *dest, const char* name, h
     g_free(name_apb);
 }
 
-static void x4pro_board_init(Esp32s3SocState *ss, DeviceState *spi2);
-static void x4classic_board_init(Esp32s3SocState *ss, DeviceState *spi2);
+static void x4pro_board_init(Esp32s3SocState *ss, DeviceState *spi2,
+                             BlockBackend *flash);
+static void x4classic_board_init(Esp32s3SocState *ss, DeviceState *spi2,
+                                 BlockBackend *flash);
 static void picco_board_init(Esp32s3SocState *ss, DeviceState *spi2);
 
 static ram_addr_t esp32s3_fixup_ram_size(ram_addr_t requested_size);
@@ -1147,9 +1149,9 @@ static void esp32s3_machine_init(MachineState *machine)
         sysbus_connect_irq(SYS_BUS_DEVICE(spi2), 0,
                            qdev_get_gpio_in(intmatrix_dev, ETS_SPI2_INTR_SOURCE));
         if (object_dynamic_cast(OBJECT(machine), TYPE_X4PRO_MACHINE)) {
-            x4pro_board_init(ss, spi2);
+            x4pro_board_init(ss, spi2, blk);
         } else if (object_dynamic_cast(OBJECT(machine), TYPE_X4CLASSIC_MACHINE)) {
-            x4classic_board_init(ss, spi2);
+            x4classic_board_init(ss, spi2, blk);
         } else if (object_dynamic_cast(OBJECT(machine), TYPE_PICCO_MACHINE)) {
             picco_board_init(ss, spi2);
         }
@@ -1340,6 +1342,127 @@ static DeviceState *x4pro_add_i2c(I2CBus *bus, const char *type, uint8_t addr)
     return DEVICE(dev);
 }
 
+static void x4pro_add_bm8563(I2CBus *bus, int32_t utc_offset_minutes)
+{
+    I2CSlave *rtc = i2c_slave_new("bm8563", 0x51);
+
+    object_property_set_int(OBJECT(rtc), "utc-offset-minutes",
+                            utc_offset_minutes, &error_fatal);
+    object_property_add_child(qdev_get_machine(), "bm8563", OBJECT(rtc));
+    i2c_slave_realize_and_unref(rtc, bus, &error_fatal);
+}
+
+/* XTOS Licorice stores the RTC as local time, unlike stock 7.x and
+ * CrossPoint, which keep the BM8563 in UTC. Read the small NVS partition from
+ * the flash image and use fw/tz_min (+60 minutes when fw/dst is set). */
+static int32_t x4pro_nvs_rtc_offset_minutes(BlockBackend *flash)
+{
+    enum { NVS_OFFSET = 0x9000, NVS_SIZE = 0x5000, NVS_PAGE = 4096,
+           NVS_ENTRIES = 126 };
+    uint8_t *nvs;
+    int fw_index = -1;
+    int32_t tz_min = 0;
+    bool have_tz = false;
+    bool dst = false;
+    uint32_t tz_seq = 0, dst_seq = 0;
+    unsigned tz_entry = 0, dst_entry = 0;
+
+    if (!flash || blk_getlength(flash) < NVS_OFFSET + NVS_SIZE) {
+        return 0;
+    }
+    nvs = g_malloc(NVS_SIZE);
+    if (blk_pread(flash, NVS_OFFSET, NVS_SIZE, nvs, 0) != 0) {
+        g_free(nvs);
+        return 0;
+    }
+
+    /* Namespace entries (ns=0) are stable across the partition; discover the
+     * fw index first so the following scan is independent of page order. */
+    for (unsigned p = 0; p < NVS_SIZE / NVS_PAGE; p++) {
+        uint8_t *page = nvs + p * NVS_PAGE;
+        uint32_t state = ldl_le_p(page);
+        if ((state != 0xfffffffe && state != 0xfffffffc) || page[8] != 0xfe) {
+            continue;
+        }
+        for (unsigned i = 0; i < NVS_ENTRIES;) {
+            unsigned bitmap = (page[32 + i / 4] >> ((i % 4) * 2)) & 3;
+            uint8_t *entry = page + 64 + i * 32;
+            if (bitmap == 2 && entry[0] == 0 && entry[24] != 0 &&
+                !strncmp((char *)entry + 8, "fw", 16)) {
+                fw_index = entry[24];
+            }
+            i += bitmap == 2 && entry[2] ? entry[2] : 1;
+        }
+    }
+    if (fw_index < 0) {
+        g_free(nvs);
+        return 0;
+    }
+
+    for (unsigned p = 0; p < NVS_SIZE / NVS_PAGE; p++) {
+        uint8_t *page = nvs + p * NVS_PAGE;
+        uint32_t state = ldl_le_p(page);
+        uint32_t seq = ldl_le_p(page + 4);
+        if ((state != 0xfffffffe && state != 0xfffffffc) || page[8] != 0xfe) {
+            continue;
+        }
+        for (unsigned i = 0; i < NVS_ENTRIES;) {
+            unsigned bitmap = (page[32 + i / 4] >> ((i % 4) * 2)) & 3;
+            uint8_t *entry = page + 64 + i * 32;
+            if (bitmap == 2 && entry[0] == fw_index) {
+                const char *key = (char *)entry + 8;
+                if (!strcmp(key, "tz_min") &&
+                    (entry[1] == 0x01 || entry[1] == 0x02 ||
+                     entry[1] == 0x04 || entry[1] == 0x08 ||
+                     entry[1] == 0x11 || entry[1] == 0x12 ||
+                     entry[1] == 0x14 || entry[1] == 0x18) &&
+                    (!have_tz || seq > tz_seq ||
+                     (seq == tz_seq && i >= tz_entry))) {
+                    unsigned bytes = entry[1] & 0x0f;
+                    uint64_t raw = 0;
+                    for (unsigned b = 0; b < bytes; b++) {
+                        raw |= (uint64_t)entry[24 + b] << (8 * b);
+                    }
+                    int64_t value = raw;
+                    if (entry[1] & 0x10) {
+                        if (bytes < sizeof(raw)) {
+                            value = (int64_t)(raw << (64 - bytes * 8)) >>
+                                    (64 - bytes * 8);
+                        } else {
+                            value = (int64_t)raw;
+                        }
+                    } else if (raw > INT32_MAX) {
+                        i += entry[2] ? entry[2] : 1;
+                        continue;
+                    }
+                    if (value < -14 * 60 || value > 14 * 60) {
+                        i += entry[2] ? entry[2] : 1;
+                        continue;
+                    }
+                    tz_min = value;
+                    have_tz = true;
+                    tz_seq = seq;
+                    tz_entry = i;
+                } else if (!strcmp(key, "dst") &&
+                           (entry[1] == 0x01 || entry[1] == 0x11) &&
+                           (dst_seq < seq || (dst_seq == seq && i >= dst_entry))) {
+                    dst = entry[24] != 0;
+                    dst_seq = seq;
+                    dst_entry = i;
+                }
+            }
+            i += bitmap == 2 && entry[2] ? entry[2] : 1;
+        }
+    }
+    g_free(nvs);
+
+    /* Ignore malformed values instead of applying an implausible clock shift. */
+    if (!have_tz) {
+        return 0;
+    }
+    return tz_min + (dst ? 60 : 0);
+}
+
 /* The keys hold Power after a cold power-on, or after a wake by the Power pad. */
 static void x4pro_connect_boot(Esp32s3SocState *ss, DeviceState *keys)
 {
@@ -1356,7 +1479,8 @@ static void x4pro_connect_boot(Esp32s3SocState *ss, DeviceState *keys)
  * touch (INT 10, RST 4, power enable GPIO2 active-low), BM8563 RTC and
  * CW2017 gauge.
  */
-static void x4pro_board_init(Esp32s3SocState *ss, DeviceState *spi2)
+static void x4pro_board_init(Esp32s3SocState *ss, DeviceState *spi2,
+                             BlockBackend *flash)
 {
     Esp32s3MachineState *machine = ESP32S3_MACHINE(qdev_get_machine());
     DeviceState *gpio = DEVICE(&ss->gpio);
@@ -1395,7 +1519,7 @@ static void x4pro_board_init(Esp32s3SocState *ss, DeviceState *spi2)
     DeviceState *i2c0 = DEVICE(object_resolve_path_component(OBJECT(ss), "i2c0"));
     I2CBus *i2c = I2C_BUS(qdev_get_child_bus(i2c0, "i2c"));
     DeviceState *touch = x4pro_add_i2c(i2c, "gt911", 0x5d);
-    x4pro_add_i2c(i2c, "bm8563", 0x51);
+    x4pro_add_bm8563(i2c, x4pro_nvs_rtc_offset_minutes(flash));
     x4pro_add_i2c(i2c, "cw2017", 0x63);
     qdev_connect_gpio_out_named(touch, "int", 0, qdev_get_gpio_in_named(gpio, ESP32S3_GPIO_IN, 10));
     qdev_connect_gpio_out_named(gpio, ESP32S3_GPIO_OUT, 2,
@@ -1416,7 +1540,8 @@ static void x4pro_board_init(Esp32s3SocState *ss, DeviceState *spi2)
  * enable. The SD card remains attached to the virtual SD bus, as in the
  * existing working X4 Pro path; GPIO6 is not used to hot-remove the device.
  */
-static void x4classic_board_init(Esp32s3SocState *ss, DeviceState *spi2)
+static void x4classic_board_init(Esp32s3SocState *ss, DeviceState *spi2,
+                                 BlockBackend *flash)
 {
     Esp32s3MachineState *machine = ESP32S3_MACHINE(qdev_get_machine());
     DeviceState *gpio = DEVICE(&ss->gpio);
@@ -1452,7 +1577,7 @@ static void x4classic_board_init(Esp32s3SocState *ss, DeviceState *spi2)
     qemu_set_irq(qdev_get_gpio_in_named(gpio, ESP32S3_GPIO_IN, 21), 0);
     DeviceState *i2c0 = DEVICE(object_resolve_path_component(OBJECT(ss), "i2c0"));
     I2CBus *i2c = I2C_BUS(qdev_get_child_bus(i2c0, "i2c"));
-    x4pro_add_i2c(i2c, "bm8563", 0x51);
+    x4pro_add_bm8563(i2c, x4pro_nvs_rtc_offset_minutes(flash));
     x4pro_add_i2c(i2c, "qmi8658", 0x6b);
     x4pro_add_i2c(i2c, "cw2017", 0x63);
 }
