@@ -736,7 +736,7 @@ jobs:
       - name: Upload wasm package
         uses: actions/upload-artifact@v7
         with:
-          name: eink-qemu-${{ needs.Vars.outputs.VERSION }}-wasm
+          name: ${{ needs.Vars.outputs.PROJECT_NAME }}-${{ needs.Vars.outputs.VERSION }}-wasm
           path: build-wasm-32limit/web-dist
           if-no-files-found: error
       - name: Upload smoke evidence
