@@ -1,10 +1,10 @@
 name: 'build'
 
-# eink-qemu: branches always build; only plain version tags (0.1.0, 0.2.0-rc1)
-# build a release. The tree also carries QEMU's own v* tags, which must not.
+# Build pull requests and stable project branches; publish only plain version tags.
+# The tree also carries QEMU's own v* tags, which must not.
 on:
   push:
-    branches: [ '**' ]
+    branches: [ main, 'release/**' ]
     tags: [ '[0-9]+.[0-9]+.[0-9]+*' ]
   pull_request:
 
