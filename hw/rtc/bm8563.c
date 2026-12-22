@@ -18,6 +18,7 @@
 #include "qemu/bcd.h"
 #include "qemu/module.h"
 #include "hw/i2c/i2c.h"
+#include "hw/core/qdev-properties.h"
 #include "system/rtc.h"
 
 #define TYPE_BM8563 "bm8563"
@@ -35,6 +36,7 @@ struct BM8563State {
     I2CSlave parent_obj;
 
     time_t offset;
+    int32_t utc_offset_minutes;
     uint8_t wday_offset;
     uint8_t regs[BM8563_NREGS];
     uint8_t ptr;
@@ -47,7 +49,7 @@ static void bm8563_latch_time(BM8563State *s)
     struct tm now;
     int year;
 
-    qemu_get_timedate(&now, s->offset);
+    qemu_get_timedate(&now, s->offset + s->utc_offset_minutes * 60);
     year = now.tm_year + 1900;
     s->regs[BM8563_SECONDS] = (s->regs[BM8563_SECONDS] & BM8563_VL) | to_bcd(now.tm_sec);
     s->regs[0x03] = to_bcd(now.tm_min);
@@ -71,8 +73,8 @@ static void bm8563_commit_time(BM8563State *s)
     };
     struct tm now;
 
-    s->offset = qemu_timedate_diff(&tm);
-    qemu_get_timedate(&now, s->offset);
+    s->offset = qemu_timedate_diff(&tm) - s->utc_offset_minutes * 60;
+    qemu_get_timedate(&now, s->offset + s->utc_offset_minutes * 60);
     s->wday_offset = ((s->regs[BM8563_WEEKDAYS] & 7) + 7 - now.tm_wday) % 7;
 }
 
@@ -128,10 +130,17 @@ static int bm8563_send(I2CSlave *i2c, uint8_t data)
 static void bm8563_class_init(ObjectClass *klass, const void *data)
 {
     I2CSlaveClass *sc = I2C_SLAVE_CLASS(klass);
+    DeviceClass *dc = DEVICE_CLASS(klass);
+
+    static const Property props[] = {
+        DEFINE_PROP_INT32("utc-offset-minutes", BM8563State,
+                          utc_offset_minutes, 0),
+    };
 
     sc->event = bm8563_event;
     sc->recv = bm8563_recv;
     sc->send = bm8563_send;
+    device_class_set_props(dc, props);
 }
 
 static const TypeInfo bm8563_info = {
