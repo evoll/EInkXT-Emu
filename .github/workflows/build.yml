@@ -1,10 +1,10 @@
 name: 'build'
 
-# eink-qemu: branches always build; only plain version tags (0.1.0, 0.2.0-rc1)
-# build a release. The tree also carries QEMU's own v* tags, which must not.
+# Build pull requests and stable project branches; publish only plain version tags.
+# The tree also carries QEMU's own v* tags, which must not.
 on:
   push:
-    branches: [ '**' ]
+    branches: [ main, 'release/**' ]
     tags: [ '[0-9]+.[0-9]+.[0-9]+*' ]
   pull_request:
 
@@ -68,6 +68,10 @@ jobs:
       MSYS: 'winsymlinks:native'
     strategy:
       fail-fast: false
+      # Keep the two macOS ARM64 matrix entries from occupying the small hosted
+      # runner pool at the same time. CLI and desktop ARM64 stages depend on
+      # this matrix, so each stage uses at most one macOS ARM runner.
+      max-parallel: 3
       matrix:
         # Naming MinGW platforms: https://sourceforge.net/p/mingw-w64/wiki2/TypeTriplets/
         platform:
@@ -283,9 +287,11 @@ jobs:
 
   # The CLI has no desktop/WebView dependencies, including on Linux.
   cli:
-    needs: [ Vars ]
+    needs: [ Vars, Build ]
+    timeout-minutes: 30
     strategy:
       fail-fast: false
+      max-parallel: 3
       matrix:
         include:
           - platform: aarch64-apple-darwin
@@ -365,6 +371,7 @@ jobs:
     timeout-minutes: 75
     strategy:
       fail-fast: false
+      max-parallel: 3
       matrix:
         include:
           - platform: aarch64-apple-darwin
@@ -614,6 +621,39 @@ jobs:
           pattern: dist-cli-*
           path: dist
 
+      # The browser build is a first-class release package as well as a Pages
+      # deployment. Keep it attached to every versioned release.
+      - uses: actions/download-artifact@v8
+        with:
+          name: EInkXT-Emu-${{ needs.Vars.outputs.VERSION }}-wasm
+          path: wasm-dist
+
+      - name: Package browser build
+        env:
+          PROJECT_NAME: ${{ needs.Vars.outputs.PROJECT_NAME }}
+          VERSION: ${{ needs.Vars.outputs.VERSION }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          from zipfile import ZIP_DEFLATED, ZipFile
+
+          root = Path("wasm-dist")
+          files = sorted(path for path in root.rglob("*") if path.is_file())
+          if not files:
+              raise SystemExit("WASM artifact is empty")
+
+          archive_path = Path(f"{os.environ['PROJECT_NAME']}-{os.environ['VERSION']}-wasm.zip")
+          with ZipFile(archive_path, "w", ZIP_DEFLATED, compresslevel=9) as archive:
+              for path in files:
+                  archive.write(path, path.relative_to(root))
+
+          if "index.html" not in {path.relative_to(root).as_posix() for path in files}:
+              raise SystemExit("WASM artifact is missing index.html")
+          print(f"Packaged {len(files)} browser files into {archive_path}")
+          PY
+          printf '%s\n' "${PROJECT_NAME}-${VERSION}-wasm.zip" > file_wasm
+
       - name: Create a checksum file
         env:
           RELEASE_CHECKSUM_FILE: ${{ steps.create-source.outputs.RELEASE_CHECKSUM_FILE }}
@@ -772,14 +812,14 @@ jobs:
           path: build-wasm/evidence/profile-*
           if-no-files-found: warn
       - name: Upload Pages artifact
-        if: github.ref == format('refs/heads/{0}', env.WASM_PAGES_BRANCH) && github.event_name == 'push' && github.repository == 'evoll/EInkXT-Emu'
+        if: github.event_name == 'push' && (github.ref == format('refs/heads/{0}', env.WASM_PAGES_BRANCH) || startsWith(github.ref, 'refs/tags/'))
         uses: actions/upload-pages-artifact@v5.0.0
         with:
           path: build-wasm-32limit/web-dist/
 
   deploy-wasm:
     needs: wasm
-    if: github.ref == format('refs/heads/{0}', needs.wasm.outputs.pages_branch) && github.event_name == 'push' && github.repository == 'evoll/EInkXT-Emu'
+    if: github.event_name == 'push' && (github.ref == format('refs/heads/{0}', needs.wasm.outputs.pages_branch) || startsWith(github.ref, 'refs/tags/'))
     runs-on: ubuntu-24.04
     permissions:
       pages: write
