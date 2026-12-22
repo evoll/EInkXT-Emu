@@ -5,7 +5,7 @@
   </picture>
 </h1>
 
-Eink-qemu emulates **ESP32-based e-ink readers** so you can run and debug their
+EInkXT-Emu emulates **ESP32-based e-ink readers** so you can run and debug their
 firmware without the device. It runs **unmodified firmware**: the stock
 firmware, CrossPoint, CrossInk, CrossDink, TRMNL, or your own ESP-IDF or
 Arduino app. The screen, SD card, keys, touch, clock, battery gauge and Wi-Fi
@@ -15,9 +15,9 @@ tools assume ESP-IDF and nothing more about the firmware; what they know
 about particular firmware (CrossPoint's boot milestones and render times,
 the stock firmware's boot gate) is data in [eink-qemu/profiles](eink-qemu/profiles/README.md).
 
-**Try it now in your browser:** https://evoll.github.io/eink-qemu/
+**Try it now in your browser:** https://evoll.github.io/EInkXT-Emu/
 
-<a href="https://evoll.github.io/eink-qemu/"><picture>
+<a href="https://evoll.github.io/EInkXT-Emu/"><picture>
   <source media="(prefers-color-scheme: dark)" srcset="eink-qemu/screenshots/browser-dark.png">
   <img src="eink-qemu/screenshots/browser-light.png" alt="The eink-qemu browser emulator running CrossPoint on an Xteink X4 Pro, showing a page of Aesop's Fables, with the SD card files on the left and the firmware console on the right">
 </picture></a>
@@ -45,7 +45,7 @@ filename hint does not match the device.
 
 ## Try it in the browser
 
-1. Open https://evoll.github.io/eink-qemu/ in Chrome. Firefox and Safari are
+1. Open https://evoll.github.io/EInkXT-Emu/ in Chrome. Firefox and Safari are
    untested.
 2. Choose the **Firmware**: a release app `.bin` (a CrossPoint release, for
    example), a merged firmware `.bin`, an X4 Pro `.xota` update, or a 16 MiB

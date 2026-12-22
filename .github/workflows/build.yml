@@ -1,10 +1,10 @@
 name: 'build'
 
-# eink-qemu: branches always build; only plain version tags (0.1.0, 0.2.0-rc1)
-# build a release. The tree also carries QEMU's own v* tags, which must not.
+# Build pull requests and stable project branches; publish only plain version tags.
+# The tree also carries QEMU's own v* tags, which must not.
 on:
   push:
-    branches: [ '**' ]
+    branches: [ main, 'release/**' ]
     tags: [ '[0-9]+.[0-9]+.[0-9]+*' ]
   pull_request:
 
@@ -736,7 +736,7 @@ jobs:
       - name: Upload wasm package
         uses: actions/upload-artifact@v7
         with:
-          name: eink-qemu-${{ needs.Vars.outputs.VERSION }}-wasm
+          name: ${{ needs.Vars.outputs.PROJECT_NAME }}-${{ needs.Vars.outputs.VERSION }}-wasm
           path: build-wasm-32limit/web-dist
           if-no-files-found: error
       - name: Upload smoke evidence
@@ -754,14 +754,14 @@ jobs:
           path: build-wasm/evidence/profile-*
           if-no-files-found: warn
       - name: Upload Pages artifact
-        if: github.ref == format('refs/heads/{0}', env.WASM_PAGES_BRANCH) && github.event_name == 'push' && github.repository == 'evoll/eink-qemu'
+        if: github.ref == format('refs/heads/{0}', env.WASM_PAGES_BRANCH) && github.event_name == 'push'
         uses: actions/upload-pages-artifact@v5.0.0
         with:
           path: build-wasm-32limit/web-dist/
 
   deploy-wasm:
     needs: wasm
-    if: github.ref == format('refs/heads/{0}', needs.wasm.outputs.pages_branch) && github.event_name == 'push' && github.repository == 'evoll/eink-qemu'
+    if: github.ref == format('refs/heads/{0}', needs.wasm.outputs.pages_branch) && github.event_name == 'push'
     runs-on: ubuntu-24.04
     permissions:
       pages: write
