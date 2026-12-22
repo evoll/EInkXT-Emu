@@ -754,14 +754,14 @@ jobs:
           path: build-wasm/evidence/profile-*
           if-no-files-found: warn
       - name: Upload Pages artifact
-        if: github.ref == format('refs/heads/{0}', env.WASM_PAGES_BRANCH) && github.event_name == 'push' && github.repository == 'evoll/eink-qemu'
+        if: github.ref == format('refs/heads/{0}', env.WASM_PAGES_BRANCH) && github.event_name == 'push'
         uses: actions/upload-pages-artifact@v5.0.0
         with:
           path: build-wasm-32limit/web-dist/
 
   deploy-wasm:
     needs: wasm
-    if: github.ref == format('refs/heads/{0}', needs.wasm.outputs.pages_branch) && github.event_name == 'push' && github.repository == 'evoll/eink-qemu'
+    if: github.ref == format('refs/heads/{0}', needs.wasm.outputs.pages_branch) && github.event_name == 'push'
     runs-on: ubuntu-24.04
     permissions:
       pages: write
