@@ -365,7 +365,7 @@ jobs:
   # eink-qemu: the Tauri desktop app, bundling the QEMU the Build job made for
   # the same platform. Linux packages target the Ubuntu 22.04 baseline.
   desktop:
-    needs: [ Vars, Build, cli, desktop-resources ]
+    needs: [ Vars, Build, desktop-resources ]
     # Keep macOS dependency setup and packaging from running indefinitely while
     # leaving ample room for the first native Tauri build on an Intel runner.
     timeout-minutes: 75
@@ -409,18 +409,21 @@ jobs:
           path: qemu-dist
           merge-multiple: true
 
-      - uses: actions/download-artifact@v8
-        with:
-          name: dist-cli-${{ matrix.platform }}
-          path: qemu-dist
 
       - uses: dtolnay/rust-toolchain@stable
 
-      - name: Unpack QEMU and CLI
+      - name: Unpack QEMU
         run: |
           mkdir -p ../../qemu-install
           for archive in ../../qemu-dist/*.tar.xz; do tar -xJf "$archive" -C ../../qemu-install; done
           ls -l ../../qemu-install/qemu/bin
+
+      - name: Build CLI for desktop bundle
+        run: |
+          cargo build --locked --release -p eink-qemu-cli
+          ext=
+          if [ "$RUNNER_OS" = Windows ]; then ext=.exe; fi
+          cp "target/release/eink-qemu$ext" "../../qemu-install/qemu/bin/eink-qemu$ext"
 
       # The macOS QEMU links Homebrew's libraries, which the bundle copies.
       - name: Install Homebrew libraries (macOS)
