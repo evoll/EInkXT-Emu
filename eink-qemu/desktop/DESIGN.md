@@ -1,4 +1,4 @@
-# eink-qemu desktop: design
+# EInkXT-Emu desktop: design
 
 A Tauri 2 app (SD card explorer, device stage, firmware console, a live
 heap view) that runs the native `qemu-system-*` binaries. Native QEMU is
