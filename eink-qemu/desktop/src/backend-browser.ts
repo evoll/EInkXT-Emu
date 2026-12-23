@@ -639,7 +639,7 @@ export const browser: Backend = {
     window.addEventListener('message', onMessage);
     setInterval(autosave, 10000);
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') autosave(); });
-    document.title = 'eink-qemu · Browser emulator';
+    document.title = 'EInkXT-Emu · Browser emulator';
     const problems: string[] = [];
     // A first visit reloads once the isolation service worker is active. A
     // database this page opened meanwhile can stall the reloaded page's own
