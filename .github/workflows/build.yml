@@ -68,10 +68,9 @@ jobs:
       MSYS: 'winsymlinks:native'
     strategy:
       fail-fast: false
-      # GitHub-hosted macOS ARM runners are a small pool. The matrix has no
-      # per-platform concurrency limit, so serialize it to avoid queuing both
-      # ARM targets against the same runner pool.
-      max-parallel: 1
+      # Apple Silicon macOS targets are temporarily excluded because hosted
+      # ARM runners remain unavailable; Intel macOS and other targets stay enabled.
+      max-parallel: 3
       matrix:
         # Naming MinGW platforms: https://sourceforge.net/p/mingw-w64/wiki2/TypeTriplets/
         platform:
@@ -79,7 +78,6 @@ jobs:
           - aarch64-linux-gnu
           - x86_64-w64-mingw32
           - x86_64-apple-darwin
-          - aarch64-apple-darwin
         target: [xtensa-softmmu, riscv32-softmmu]
 
         include:
@@ -105,12 +103,6 @@ jobs:
 
           - platform: x86_64-apple-darwin
             runs_on: macos-15-intel
-            shell: bash -e {0}
-            run_prerequisites: "./.github/workflows/scripts/prerequisites-macos.sh"
-            run_configure: "./.github/workflows/scripts/configure-macos.sh"
-
-          - platform: aarch64-apple-darwin
-            runs_on: macos-15
             shell: bash -e {0}
             run_prerequisites: "./.github/workflows/scripts/prerequisites-macos.sh"
             run_configure: "./.github/workflows/scripts/configure-macos.sh"
@@ -294,8 +286,6 @@ jobs:
       max-parallel: 3
       matrix:
         include:
-          - platform: aarch64-apple-darwin
-            runs_on: macos-15
           - platform: x86_64-apple-darwin
             runs_on: macos-15-intel
           - platform: x86_64-pc-windows-msvc
@@ -375,9 +365,6 @@ jobs:
       max-parallel: 3
       matrix:
         include:
-          - platform: aarch64-apple-darwin
-            runs_on: macos-15
-            qemu_platform: aarch64-apple-darwin
           - platform: x86_64-apple-darwin
             runs_on: macos-15-intel
             qemu_platform: x86_64-apple-darwin
