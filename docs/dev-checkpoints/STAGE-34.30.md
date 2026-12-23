@@ -1,7 +1,7 @@
 # Stage 34.30 — Run Stock X4 Classic in the WASM headless launcher
 
 Date: 2026-12-17
-Repository: https://github.com/evoll/eink-qemu
+Repository: https://github.com/evoll/EInkXT-Emu
 Branch: `feature/x4classic-stock-otadata-seed-stage34-25`
 Base commit: `cacdafee74a043225bf5939d9156580e02cc63a0`
 
