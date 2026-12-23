@@ -1,6 +1,6 @@
 # Firmware profiles
 
-eink-qemu emulates the hardware and assumes nothing about the firmware
+EInkXT-Emu emulates the hardware and assumes nothing about the firmware
 beyond ESP-IDF: the ROM and bootloader messages, crash reports, the
 `I (1234) tag:` log format and the heap allocator. Everything it knows
 about one particular firmware lives here, as data that every front end
