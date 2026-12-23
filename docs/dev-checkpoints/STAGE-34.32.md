@@ -1,7 +1,7 @@
 # Stage 34.32 — Clear flash WEL after program and erase
 
 Date: 2026-12-18
-Repository: https://github.com/evoll/eink-qemu
+Repository: https://github.com/evoll/EInkXT-Emu
 Branch: `feature/x4classic-stock-otadata-seed-stage34-25`
 Base: `6e8f7d388a18d4cd53e9d045b4f4214b03e6f232`
 
