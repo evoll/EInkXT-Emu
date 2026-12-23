@@ -1,10 +1,10 @@
 # Stage 34.36 — Licorice UC8279 scan correction and 0.9.6 preparation
 
 Date: 2026-12-19
-Repository: https://github.com/evoll/eink-qemu
+Repository: https://github.com/evoll/EInkXT-Emu
 Branch: `main`
 Previous checkpoint: Stage 34.35
-Pull request: #9 — https://github.com/evoll/eink-qemu/pull/9
+Pull request: #9 — https://github.com/evoll/EInkXT-Emu/pull/9
 Merge commit: `5c4f7a1de1d79b18fc1adb98d0b7e8c8f70a6e68`
 Version metadata commit: `8c4c15073f76584b8ba17ced83970b191bc85788`
 
