@@ -1,7 +1,7 @@
 # Stage 34.29 — Seed Stock X4 Classic LittleFS in the CLI
 
 Date: 2026-12-15 (CI and firmware follow-up: 2026-12-17)
-Repository: https://github.com/evoll/eink-qemu
+Repository: https://github.com/evoll/EInkXT-Emu
 Branch: `feature/x4classic-stock-otadata-seed-stage34-25`
 Base commit: `2e54a93067d6fc4b111a3d468702e390f14a0fb7`
 
