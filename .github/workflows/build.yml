@@ -68,8 +68,8 @@ jobs:
       MSYS: 'winsymlinks:native'
     strategy:
       fail-fast: false
-      # macOS targets are temporarily excluded because hosted runners are
-      # unavailable; Linux and Windows release targets remain enabled.
+      # macOS targets are temporarily excluded from 0.9.8 because hosted runners
+      # were unavailable during release validation; Linux and Windows remain enabled.
       max-parallel: 3
       matrix:
         # Naming MinGW platforms: https://sourceforge.net/p/mingw-w64/wiki2/TypeTriplets/
