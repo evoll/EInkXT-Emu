@@ -3,7 +3,7 @@
 Date: 2026-12-07
 
 ## Changes
-- PR #3 merged into `main`: https://github.com/evoll/eink-qemu/pull/3
+- PR #3 merged into `main`: https://github.com/evoll/EInkXT-Emu/pull/3
 - Merge commit: `dc58451f01f520fda78a26299dbc4b255f81da4a`
 - The shared setup UI now exposes UC8279-68, UC8179 and SSD1677 for X4 Pro (and X4 Classic).
 - Removed the X4 Pro SSD1677-to-UC8279-68 rewrite in panel selection.
