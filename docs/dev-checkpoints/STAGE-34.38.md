@@ -1,11 +1,11 @@
 # Stage 34.38 — WASM Plugin Hub network access
 
 Date: 2026-12-19  
-Repository: `https://github.com/evoll/eink-qemu`  
+Repository: `https://github.com/evoll/EInkXT-Emu`  
 Merged branch: `fix/wasm-pluginhub-fetch`  
 Base: `2f60b5645d45b532e1eee05a2e4aecea5772be7d`  
 Merge commit: `f86c9426fbb29343d04e6a612c775a55218fb6f9`  
-Pull request: [#11](https://github.com/evoll/eink-qemu/pull/11)
+Pull request: [#11](https://github.com/evoll/EInkXT-Emu/pull/11)
 
 ## Reproduced cause
 
@@ -24,7 +24,7 @@ The redirect destination on `raw.githubusercontent.com` was verified to return `
 
 ## Verification
 
-- GitHub Actions run [50470286624](https://github.com/evoll/eink-qemu/actions/runs/50470286624): WASM build/package, full browser Wi-Fi TCP/TLS test suite, smoke test, and CrossPoint firmware compatibility tests on all profiles passed.
+- GitHub Actions run [50470286624](https://github.com/evoll/EInkXT-Emu/actions/runs/50470286624): WASM build/package, full browser Wi-Fi TCP/TLS test suite, smoke test, and CrossPoint firmware compatibility tests on all profiles passed.
 - All completed QEMU/CLI jobs passed. The Apple Silicon RISC-V QEMU job remained queued at merge time due to runner availability; it does not touch the changed WASM network code.
 - Locally: JavaScript syntax checks, `git diff --check`, and three URL-mapping assertions passed. The complete WASM suite was run in GitHub Actions because the local environment does not have the Emscripten-built browser network module or prepared assets.
 
