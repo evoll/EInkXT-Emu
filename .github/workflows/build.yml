@@ -365,8 +365,9 @@ jobs:
   # eink-qemu: the Tauri desktop app, bundling the QEMU the Build job made for
   # the same platform. Linux packages target the Ubuntu 22.04 baseline.
   desktop:
-    needs: [ Vars, Build, desktop-resources ]
-    # Keep macOS dependency setup and packaging from running indefinitely while
+    needs: [ Vars, Build, cli, desktop-resources ]
+    # Wait for the CLI matrix so Apple Silicon jobs do not compete for the same
+    # hosted runner pool at the same time. Keep macOS packaging bounded while
     # leaving ample room for the first native Tauri build on an Intel runner.
     timeout-minutes: 75
     strategy:
