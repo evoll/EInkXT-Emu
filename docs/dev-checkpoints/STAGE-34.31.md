@@ -1,7 +1,7 @@
 # Stage 34.31 — Factory firmware compatibility across device profiles
 
 Date: 2026-12-17
-Repository: https://github.com/evoll/eink-qemu
+Repository: https://github.com/evoll/EInkXT-Emu
 Branch: `feature/x4classic-stock-otadata-seed-stage34-25`
 Tested emulator commit: `d8b5c02dd7c805db19432d17766e713a687b32f1`
 
@@ -86,7 +86,7 @@ emulated hardware model.
 ## Current PR artifact retest — CrossPoint development build
 
 Date: 2026-12-17. The emulator WASM artifact from Actions run
-[50146477015](https://github.com/evoll/eink-qemu/actions/runs/50146477015)
+[50146477015](https://github.com/evoll/EInkXT-Emu/actions/runs/50146477015)
 was built from PR code commit `647279840c50b8d74643c8e4bc7d26701e396b49`
 (its merge ref includes the same emulator code). The firmware came from
 CrossPoint CI run
@@ -123,7 +123,7 @@ The user-provided `x4c-stock-en.bin` is 6,420,128 bytes with SHA-256
 different from the earlier X4 Classic app in the matrix above (6,422,448 bytes,
 SHA-256 `aa3abbbabd30bd8cba1ef200394e7842812d42091e5e2b284fd14010f14d0c07`).
 
-On the PR WASM artifact from run [50146477015](https://github.com/evoll/eink-qemu/actions/runs/50146477015),
+On the PR WASM artifact from run [50146477015](https://github.com/evoll/EInkXT-Emu/actions/runs/50146477015),
 the alternate app rendered blank with the default UC8279-68 selection. When the
 flash image was composed with the SSD1677 screen type and QEMU used SSD1677, the
 stock app reached Language → First Use → Home. With a 64 MiB FAT32 card holding
@@ -164,7 +164,7 @@ were kept in temporary local test evidence and were not committed.
 ## Current artifact retest — restored user firmware images
 
 The WASM artifact `eink-qemu-g138095a4-wasm` from Actions run
-[50174528217](https://github.com/evoll/eink-qemu/actions/runs/50174528217)
+[50174528217](https://github.com/evoll/EInkXT-Emu/actions/runs/50174528217)
 was tested with user-provided inputs restored from Library after the temporary
 workspace was pruned. The artifact ZIP SHA-256 is
 `aaf8ef7ad2256b9a3ff50542a7b86995f9349b660f856092792b17c04176843a`.
