@@ -1,7 +1,7 @@
 # Development checkpoint — Stage 34.20.3
 
 Date: 2026-12-06
-Repository: https://github.com/evoll/eink-qemu
+Repository: https://github.com/evoll/EInkXT-Emu
 Branch: `main`
 Checkpoint commit: `2bca6a1edfb8b54536d800b4300dab5620f55b9c`
 Previous checkpoint: `e81a56065a32883456832796572635115ab3ae8b` (Stage 34.20.2)
