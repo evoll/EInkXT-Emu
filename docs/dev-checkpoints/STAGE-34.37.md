@@ -1,14 +1,14 @@
 # Stage 34.37 — Intel macOS desktop packaging
 
 Date: 2026-12-19  
-Repository: `https://github.com/evoll/eink-qemu`  
+Repository: `https://github.com/evoll/EInkXT-Emu`  
 Merged branch: `fix/intel-macos-build-timeouts`  
 Base: `94d373b2b5c9849b7b46ba16b5961cfc8630bd5f`  
 Merge commit: `540058a08a3595808abc2c38295cb3d7a291216e`
 
 ## Reproduced issue
 
-GitHub Actions run [50404392079](https://github.com/evoll/eink-qemu/actions/runs/50404392079)
+GitHub Actions run [50404392079](https://github.com/evoll/EInkXT-Emu/actions/runs/50404392079)
 passed the Intel macOS QEMU Xtensa and RISC-V builds and the Intel CLI build.
 Its Intel desktop job then failed during QEMU staging:
 
@@ -52,7 +52,7 @@ upstream SDL2 library with the same install name; it must not bundle SDL3.
   `bash -n .github/workflows/scripts/prerequisites-macos.sh`,
   `git diff --check`, and workflow YAML parsing passed.
 - Full PR workflow run
-  [50413008113](https://github.com/evoll/eink-qemu/actions/runs/50413008113)
+  [50413008113](https://github.com/evoll/EInkXT-Emu/actions/runs/50413008113)
   passed. It covered WASM tests/package, all QEMU and CLI targets, and all
   desktop platform tests/packages.
 - Intel macOS `xtensa-softmmu`, `riscv32-softmmu`, CLI, QEMU staging,
