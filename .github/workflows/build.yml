@@ -68,9 +68,8 @@ jobs:
       MSYS: 'winsymlinks:native'
     strategy:
       fail-fast: false
-      # Keep the two macOS ARM64 matrix entries from occupying the small hosted
-      # runner pool at the same time. CLI and desktop ARM64 stages depend on
-      # this matrix, so each stage uses at most one macOS ARM runner.
+      # macOS targets are temporarily excluded because hosted runners are
+      # unavailable; Linux and Windows release targets remain enabled.
       max-parallel: 3
       matrix:
         # Naming MinGW platforms: https://sourceforge.net/p/mingw-w64/wiki2/TypeTriplets/
@@ -78,8 +77,6 @@ jobs:
           - x86_64-linux-gnu
           - aarch64-linux-gnu
           - x86_64-w64-mingw32
-          - x86_64-apple-darwin
-          - aarch64-apple-darwin
         target: [xtensa-softmmu, riscv32-softmmu]
 
         include:
@@ -102,18 +99,6 @@ jobs:
             runs_on: windows-2022
             shell: msys2 {0}
             run_configure: "./.github/workflows/scripts/configure-win.sh"
-
-          - platform: x86_64-apple-darwin
-            runs_on: macos-15-intel
-            shell: bash -e {0}
-            run_prerequisites: "./.github/workflows/scripts/prerequisites-macos.sh"
-            run_configure: "./.github/workflows/scripts/configure-macos.sh"
-
-          - platform: aarch64-apple-darwin
-            runs_on: macos-15
-            shell: bash -e {0}
-            run_prerequisites: "./.github/workflows/scripts/prerequisites-macos.sh"
-            run_configure: "./.github/workflows/scripts/configure-macos.sh"
 
     runs-on: ${{ matrix.runs_on }}
     container:
@@ -294,10 +279,6 @@ jobs:
       max-parallel: 3
       matrix:
         include:
-          - platform: aarch64-apple-darwin
-            runs_on: macos-15
-          - platform: x86_64-apple-darwin
-            runs_on: macos-15-intel
           - platform: x86_64-pc-windows-msvc
             runs_on: windows-2022
           - platform: x86_64-unknown-linux-gnu
@@ -365,8 +346,9 @@ jobs:
   # eink-qemu: the Tauri desktop app, bundling the QEMU the Build job made for
   # the same platform. Linux packages target the Ubuntu 22.04 baseline.
   desktop:
-    needs: [ Vars, Build, desktop-resources ]
-    # Keep macOS dependency setup and packaging from running indefinitely while
+    needs: [ Vars, Build, cli, desktop-resources ]
+    # Wait for the CLI matrix before packaging to avoid concurrent duplicate
+    # builds on shared hosted runners. Keep macOS packaging bounded while
     # leaving ample room for the first native Tauri build on an Intel runner.
     timeout-minutes: 75
     strategy:
@@ -374,12 +356,6 @@ jobs:
       max-parallel: 3
       matrix:
         include:
-          - platform: aarch64-apple-darwin
-            runs_on: macos-15
-            qemu_platform: aarch64-apple-darwin
-          - platform: x86_64-apple-darwin
-            runs_on: macos-15-intel
-            qemu_platform: x86_64-apple-darwin
           - platform: x86_64-pc-windows-msvc
             runs_on: windows-2022
             qemu_platform: x86_64-w64-mingw32
@@ -518,6 +494,23 @@ jobs:
           grep -E '[[:space:]]eink-qemu\.exe$' installer-files.txt
           grep -E 'bridge[\\/]eink-bridge-helper\.exe$' installer-files.txt
           grep -E 'bridge[\\/]driver[\\/]tap0901\.sys$' installer-files.txt
+
+      - name: Normalize Debian executable permissions (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          package=$(find target/release/bundle/deb -maxdepth 1 -name '*.deb' -print -quit)
+          raw=$(mktemp -d)
+          trap 'rm -rf "$raw"' EXIT
+          dpkg-deb --contents "$package"
+          dpkg-deb --raw-extract "$package" "$raw"
+          find "$raw/usr" -type f \
+            \( -name eink-qemu -o -name qemu-system-riscv32 -o -name qemu-system-xtensa \
+              -o -name libheaptrace.so -o -name eink-qemu-bridge-helper \
+              -o -name eink-bridge-helper \) \
+            -print -exec chmod 0755 {} +
+          normalized="$package.normalized"
+          dpkg-deb --build --root-owner-group "$raw" "$normalized"
+          mv "$normalized" "$package"
 
       - name: Verify Debian package payloads (Linux)
         if: runner.os == 'Linux'

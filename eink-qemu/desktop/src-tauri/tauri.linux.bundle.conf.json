@@ -3,10 +3,7 @@
   "bundle": {
     "targets": ["deb"],
     "externalBin": ["linux/binaries/eink-qemu"],
-    "resources": {
-      "linux/qemu/": "qemu/",
-      "linux/native-dependencies.json": "native-dependencies.json"
-    },
+    "resources": {},
     "linux": {
       "deb": {
         "depends": [
@@ -16,6 +13,8 @@
           "network-manager (>= 1.36)", "policykit-1", "init-system-helpers", "systemd"
         ],
         "files": {
+          "/usr/lib/eink-qemu/qemu/": "linux/qemu/",
+          "/usr/lib/eink-qemu/native-dependencies.json": "linux/native-dependencies.json",
           "/usr/lib/eink-qemu/bridge/": "linux/bridge/",
           "/usr/lib/systemd/system/eink-bridge.service": "../scripts/bridge/linux/eink-bridge.service",
           "/usr/share/polkit-1/actions/net.serialx.eink-qemu.bridge.policy": "../scripts/bridge/linux/net.serialx.eink-qemu.bridge.policy"
