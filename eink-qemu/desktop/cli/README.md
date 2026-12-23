@@ -1,6 +1,6 @@
-# eink-qemu command-line tool
+# EInkXT-Emu command-line tool
 
-`eink-qemu` boots e-ink reader firmware in QEMU and drives it with a script
+The EInkXT-Emu command-line tool boots e-ink reader firmware in QEMU and drives it with a script
 of steps: key presses and touches, waits on the firmware log or the screen,
 screenshots, heap snapshots and allocation traces. It runs unmodified
 firmware, the same bytes you flash, with no serial-control patch and no
