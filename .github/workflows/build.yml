@@ -68,10 +68,10 @@ jobs:
       MSYS: 'winsymlinks:native'
     strategy:
       fail-fast: false
-      # Keep the two macOS ARM64 matrix entries from occupying the small hosted
-      # runner pool at the same time. CLI and desktop ARM64 stages depend on
-      # this matrix, so each stage uses at most one macOS ARM runner.
-      max-parallel: 3
+      # GitHub-hosted macOS ARM runners are a small pool. The matrix has no
+      # per-platform concurrency limit, so serialize it to avoid queuing both
+      # ARM targets against the same runner pool.
+      max-parallel: 1
       matrix:
         # Naming MinGW platforms: https://sourceforge.net/p/mingw-w64/wiki2/TypeTriplets/
         platform:
