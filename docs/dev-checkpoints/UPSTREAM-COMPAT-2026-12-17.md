@@ -3,7 +3,7 @@
 Compared with `serialx/eink-qemu` main at
 [`7697d47e55934203eecb94e2ceab2d8d84116d03`](https://github.com/serialx/eink-qemu/commit/7697d47e55934203eecb94e2ceab2d8d84116d03).
 The compatibility changes and tests were merged through `evoll/eink-qemu` PR #7
-([`feature/x4classic-stock-otadata-seed-stage34-25`](https://github.com/evoll/eink-qemu/pull/7)).
+([`feature/x4classic-stock-otadata-seed-stage34-25`](https://github.com/evoll/EInkXT-Emu/pull/7)).
 The Git histories diverge after `08ab82fc6a74e6dbde3aac9cd118f7191b543261`;
 GitHub reports 31 commits on upstream's side. That count is not a count of
 missing features: the fork already contains the functional changes below, in
@@ -83,7 +83,7 @@ Pro binary has a separate guest-side null-framebuffer fault documented in
 ## Verification status
 
 At software commit `b3c07074e8b5db1a99e59ae976657dbafc7259a1`, Actions run
-[`50141392763`](https://github.com/evoll/eink-qemu/actions/runs/50141392763)
+[`50141392763`](https://github.com/evoll/EInkXT-Emu/actions/runs/50141392763)
 passed WASM, both Linux architectures for Xtensa and C3, Windows MinGW builds,
 and the Windows/Linux CLI jobs. Several macOS build jobs were cancelled when a
 newer documentation-only commit superseded the run. The current branch CI must
