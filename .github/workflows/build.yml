@@ -501,14 +501,13 @@ jobs:
           package=$(find target/release/bundle/deb -maxdepth 1 -name '*.deb' -print -quit)
           raw=$(mktemp -d)
           trap 'rm -rf "$raw"' EXIT
+          dpkg-deb --contents "$package"
           dpkg-deb --raw-extract "$package" "$raw"
-          chmod 0755 \
-            "$raw/usr/bin/eink-qemu" \
-            "$raw/usr/lib/eink-qemu/qemu/bin/qemu-system-riscv32" \
-            "$raw/usr/lib/eink-qemu/qemu/bin/qemu-system-xtensa" \
-            "$raw/usr/lib/eink-qemu/qemu/plugins/libheaptrace.so" \
-            "$raw/usr/lib/eink-qemu/bridge/eink-qemu-bridge-helper" \
-            "$raw/usr/lib/eink-qemu/bridge/eink-bridge-helper"
+          find "$raw/usr" -type f \
+            \( -name eink-qemu -o -name qemu-system-riscv32 -o -name qemu-system-xtensa \
+              -o -name libheaptrace.so -o -name eink-qemu-bridge-helper \
+              -o -name eink-bridge-helper \) \
+            -print -exec chmod 0755 {} +
           normalized="$package.normalized"
           dpkg-deb --build --root-owner-group "$raw" "$normalized"
           mv "$normalized" "$package"
