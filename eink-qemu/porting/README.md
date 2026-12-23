@@ -1,8 +1,8 @@
-# Port of eink-qemu to QEMU 11.1.2
+# EInkXT-Emu port to QEMU 11.1.2
 
 The port to upstream **v11.1.2** is complete. The fork previously used
 Espressif's `esp-develop` (QEMU 9.2.2 plus 126 Espressif commits), followed by
-53 eink-qemu commits. The port reapplied that stack in layers and adapted it
+53 commits in the EInkXT-Emu port. The port reapplied that stack in layers and adapted it
 to QEMU 11.1 APIs. The original tree is preserved at
 `x4prosim-pre-rebase` (`f9339150cd`). These notes record the port's decisions
 and review evidence; they are not an active work assignment.
