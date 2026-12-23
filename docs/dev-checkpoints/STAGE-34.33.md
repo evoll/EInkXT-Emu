@@ -1,7 +1,7 @@
 # Stage 34.33 — X4 Pro stock cold-boot key hold
 
 Date: 2026-12-18
-Repository: https://github.com/evoll/eink-qemu
+Repository: https://github.com/evoll/EInkXT-Emu
 Branch: `feature/x4classic-stock-otadata-seed-stage34-25`
 
 ## Reproduction and diagnosis
