@@ -1,7 +1,7 @@
 # Stage 34.35 — Merge, final validation, and 0.9.5 release preparation
 
 Date: 2026-12-18
-Repository: https://github.com/evoll/eink-qemu
+Repository: https://github.com/evoll/EInkXT-Emu
 Base merge: `eefea3fe8a3fee6e338df3d5d7a3e0cef483bdb3` (PR #7)
 
 ## Result
