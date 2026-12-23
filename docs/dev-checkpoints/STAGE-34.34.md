@@ -1,7 +1,7 @@
 # Stage 34.34 — Bound Intel macOS dependency setup
 
 Date: 2026-12-18
-Repository: https://github.com/evoll/eink-qemu
+Repository: https://github.com/evoll/EInkXT-Emu
 Branch: `feature/x4classic-stock-otadata-seed-stage34-25`
 
 ## Diagnosis
