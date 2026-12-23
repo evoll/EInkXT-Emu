@@ -507,6 +507,24 @@ jobs:
           grep -E 'bridge[\\/]eink-bridge-helper\.exe$' installer-files.txt
           grep -E 'bridge[\\/]driver[\\/]tap0901\.sys$' installer-files.txt
 
+      - name: Normalize Debian executable permissions (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          package=$(find target/release/bundle/deb -maxdepth 1 -name '*.deb' -print -quit)
+          raw=$(mktemp -d)
+          trap 'rm -rf "$raw"' EXIT
+          dpkg-deb --raw-extract "$package" "$raw"
+          chmod 0755 \
+            "$raw/usr/bin/eink-qemu" \
+            "$raw/usr/lib/eink-qemu/qemu/bin/qemu-system-riscv32" \
+            "$raw/usr/lib/eink-qemu/qemu/bin/qemu-system-xtensa" \
+            "$raw/usr/lib/eink-qemu/qemu/plugins/libheaptrace.so" \
+            "$raw/usr/lib/eink-qemu/bridge/eink-qemu-bridge-helper" \
+            "$raw/usr/lib/eink-qemu/bridge/eink-bridge-helper"
+          normalized="$package.normalized"
+          dpkg-deb --build --root-owner-group "$raw" "$normalized"
+          mv "$normalized" "$package"
+
       - name: Verify Debian package payloads (Linux)
         if: runner.os == 'Linux'
         run: |
