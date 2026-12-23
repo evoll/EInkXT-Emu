@@ -11,6 +11,7 @@ import select
 import subprocess
 import tempfile
 import unittest
+import zlib
 
 ROOT = Path(__file__).resolve().parents[2]
 QEMU = Path(os.environ.get('QEMU_XTENSA', ROOT / 'build/qemu-system-xtensa'))
@@ -18,12 +19,45 @@ QEMU = Path(os.environ.get('QEMU_XTENSA', ROOT / 'build/qemu-system-xtensa'))
 
 @unittest.skipUnless(QEMU.exists(), 'build qemu-system-xtensa first')
 class StockBootHarness(unittest.TestCase):
+    nvs_tz_min = None
+    nvs_dst = None
+
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
         flash = Path(self.directory.name) / 'flash.bin'
         data = bytearray(b'\xff' * 0x1000000)
         data[0x10000:0x10008] = bytes.fromhex('123456789abcdef0')
+        nvs_tz_min = getattr(self, 'nvs_tz_min', None)
+        nvs_dst = getattr(self, 'nvs_dst', None)
+        if nvs_tz_min is not None:
+            page = memoryview(data)[0x9000:0xa000]
+            page[:4] = (0xfffffffe).to_bytes(4, 'little')
+            page[4:8] = (0).to_bytes(4, 'little')
+            page[8] = 0xfe
+            page[28:32] = (zlib.crc32(page[4:28], 0xffffffff) & 0xffffffff).to_bytes(4, 'little')
+
+            def put_entry(index, namespace, key, kind, value):
+                off = 64 + index * 32
+                page[off] = namespace
+                page[off + 1] = kind
+                page[off + 2] = 1
+                page[off + 3] = 0xff
+                page[off + 8:off + 24] = key.ljust(16, b'\0')
+                page[off + 24:off + 24 + len(value)] = value
+                checksum = zlib.crc32(page[off:off + 4].tobytes() +
+                                      page[off + 8:off + 32].tobytes(),
+                                      0xffffffff) & 0xffffffff
+                page[off + 4:off + 8] = checksum.to_bytes(4, 'little')
+                bitmap = 32 + index // 4
+                shift = (index % 4) * 2
+                page[bitmap] = (page[bitmap] & ~(3 << shift)) | (2 << shift)
+
+            put_entry(0, 0, b'fw', 0x01, b'\x01')
+            put_entry(1, 1, b'tz_min', 0x14,
+                      int(nvs_tz_min).to_bytes(4, 'little', signed=True))
+            if nvs_dst is not None:
+                put_entry(2, 1, b'dst', 0x01, bytes([int(nvs_dst)]))
         flash.write_bytes(data)
         self.err = tempfile.TemporaryFile()
         self.addCleanup(self.err.close)
@@ -97,6 +131,13 @@ class StockBootHarness(unittest.TestCase):
 
 
 class StockBootPeripherals(StockBootHarness):
+    def test_bm8563_defaults_to_utc_without_licorice_nvs(self):
+        self.assertEqual(self.qmp('qom-get', path='/machine/bm8563',
+                                  property='utc-offset-minutes'), 0)
+
+    def test_s3_reports_bbpll_calibration_complete(self):
+        self.assertEqual(self.read(0x6000E040), 1 << 24)
+
     def test_x4pro_charger_status_defaults_to_not_charging(self):
         # GPIO21 is the X4 Pro's active-high charger STAT input. A connected
         # host USB serial port alone does not mean the battery is charging.
@@ -305,9 +346,9 @@ class StockBootPeripherals(StockBootHarness):
     def test_power_held_then_released(self):
         gpio_in = 0x6000403C
         self.assertEqual(self.qmp('qom-get', path='/machine/x4pro-keys',
-                                  property='power-boot-ms'), 4000)
+                                  property='power-boot-ms'), 2800)
         self.assertEqual(self.read(gpio_in) & 8, 0)
-        self.command('clock_step 3999000000')
+        self.command('clock_step 2799000000')
         self.assertEqual(self.read(gpio_in) & 8, 0)
         self.command('clock_step 1000000')
         self.assertEqual(self.read(gpio_in) & 8, 8)
@@ -413,6 +454,15 @@ class StockBootPeripherals(StockBootHarness):
                 self.command('clock_step 1000000')
                 self.assertEqual(self.read(payload), 0x3FCE9724)
                 self.assertEqual(self.read(desc), config)
+
+
+class LicoriceClockBoot(StockBootHarness):
+    nvs_tz_min = -300
+    nvs_dst = 1
+
+    def test_bm8563_uses_timezone_and_dst_from_nvs(self):
+        self.assertEqual(self.qmp('qom-get', path='/machine/bm8563',
+                                  property='utc-offset-minutes'), -240)
 
 
 class LegacyPanelPeripherals(StockBootHarness):

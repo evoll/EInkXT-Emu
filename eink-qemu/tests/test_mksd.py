@@ -123,5 +123,25 @@ class MksdTest(unittest.TestCase):
             self.assertEqual(path.stat().st_mtime, EPOCH, str(path))
 
 
+class MksdFailureTest(unittest.TestCase):
+    def test_failed_formatter_preserves_existing_image(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            image = root / 'sd.img'
+            image.write_bytes(b'previous valid card')
+            tools = root / 'bin'
+            tools.mkdir()
+            formatter = tools / 'mkfs.vfat'
+            formatter.write_text('#!/bin/sh\nexit 1\n')
+            formatter.chmod(0o755)
+            env = dict(os.environ, PATH=str(tools), TZ='UTC')
+            result = subprocess.run(
+                [sys.executable, str(BUILDER), str(image), '64', '--cluster-size', '512'],
+                env=env, capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(image.read_bytes(), b'previous valid card')
+            self.assertEqual(sorted(path.name for path in root.iterdir()), ['bin', 'sd.img'])
+
+
 if __name__ == '__main__':
     unittest.main()

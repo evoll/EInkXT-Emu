@@ -1,4 +1,5 @@
 import importlib.util
+import hashlib
 import json
 from pathlib import Path
 import tempfile
@@ -89,6 +90,34 @@ class AssetsTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'integrity check failed'):
                 assets.copy_bundle(self.destination, package)
             self.assertEqual((package / self.entry['name']).read_bytes(), self.font)
+
+    def test_pinned_crosspoint_fallback_is_copied_and_verified(self):
+        source = self.destination / 'cache'
+        with patch.object(assets, 'download', self.download):
+            assets.prepare(source, families=['Alef'])
+        firmware = self.destination / 'crosspoint.bin'
+        firmware.write_bytes(b'verified firmware')
+        license_file = self.destination / 'LICENSE'
+        license_file.write_bytes(b'firmware license notice')
+        digest = hashlib.sha256(firmware.read_bytes()).hexdigest()
+        license_digest = hashlib.sha256(license_file.read_bytes()).hexdigest()
+        assets.add_crosspoint_fallback(source, firmware, license_file, '2.1.0',
+                                       digest, license_digest)
+        package = self.destination / 'package' / 'wifi-assets'
+        assets.copy_bundle(source, package)
+        name = 'crosspoint-2.1.0-x4pro.bin'
+        self.assertEqual((package / name).read_bytes(), b'verified firmware')
+        index = json.loads((package / 'index.json').read_text())
+        url = ('https://github.com/crosspoint-reader/crosspoint-reader/releases/'
+               'download/2.1.0/crosspoint-2.1.0-x4pro.bin')
+        self.assertEqual(index['fallbacks'][url], {
+            'file': name, 'sha256': digest, 'license': 'crosspoint-2.1.0-LICENSE',
+            'licenseSha256': license_digest})
+        self.assertEqual((package / 'crosspoint-2.1.0-LICENSE').read_bytes(),
+                         b'firmware license notice')
+        with self.assertRaisesRegex(ValueError, 'SHA-256 mismatch'):
+            assets.add_crosspoint_fallback(source, firmware, license_file, '2.1.0',
+                                           '0' * 64, license_digest)
 
     def test_packaging_rejects_overlapping_directories(self):
         with self.assertRaisesRegex(ValueError, 'must not overlap'):

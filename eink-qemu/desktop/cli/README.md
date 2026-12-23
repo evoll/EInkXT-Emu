@@ -36,7 +36,7 @@ heaptrace plugin. No Cargo installation or environment variables are needed.
 On macOS, with the app in `/Applications` and `~/.local/bin` on your PATH:
 
 ```sh
-mkdir -p ~/.local/bin && ln -s /Applications/eink-qemu.app/Contents/MacOS/eink-qemu ~/.local/bin/eink-qemu
+mkdir -p ~/.local/bin && ln -s /Applications/EInkXT-Emu.app/Contents/MacOS/eink-qemu ~/.local/bin/eink-qemu
 ```
 
 The app can also live in `~/Applications`; adjust the symlink accordingly.
@@ -165,9 +165,9 @@ with the firmware's own lines, and a boot after `reset` counts from the
 reset.
 
 The stock Xteink firmware turns itself off again unless Power is still held
-when its app starts, a few seconds into the boot: run it with
-`--power-hold 3000` (the board holds Power for 1.5 s at a cold boot by
-default).
+when its app starts, a few seconds into the boot. X4 Pro's board default is
+2.8 s, which covers the current factory boot check. Older firmware that needs
+more time can use `--power-hold 3000`.
 
 ## A first run with CrossPoint (X3)
 
@@ -673,7 +673,7 @@ Heap tab with live maps. The steps run as they would headless and their
 records still come out here, followed by a `steps-done` record when they
 finish. The window stays open after the steps; close it (or send SIGTERM to
 the app) to finish. The bundled CLI opens its own desktop app. A standalone
-CLI finds a sibling app executable or `/Applications/eink-qemu.app` on
+CLI finds a sibling app executable or `/Applications/EInkXT-Emu.app` on
 macOS; otherwise, set `EINK_QEMU_DESKTOP` to the app executable. From source,
 build it with `pnpm tauri build --no-bundle` in `eink-qemu/desktop`.
 
@@ -706,7 +706,7 @@ than calling it dead.
 | `--machine x3\|x4\|x4pro\|picco` | The board, when the chip does not decide it |
 | `--panel uc8279-68\|uc8179\|ssd1677` | Display panel; SSD1677 is X4 Classic only (default `uc8279-68`) |
 | `--partitions CSV\|BIN` | The firmware's partition table, for an app `.bin` or a build directory |
-| `--power-hold MS` | Hold Power this long at a cold boot (default 1500; stock Xteink firmware: 3000) |
+| `--power-hold MS` | Hold Power this long at a cold boot (board defaults: X3/Picco 1500, X4 Pro 2800, X4 Classic 3000 ms) |
 | `--console usb\|uart0` | Where the firmware log comes from (USB Serial/JTAG by default) |
 | `--ready-quiet SECONDS` | How long the screen must stay unchanged for `ready` (default 5) |
 | `--elf auto\|none\|PATH` | The ELF for heap sites and traces |
