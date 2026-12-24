@@ -520,8 +520,16 @@ Function .onInit
     Call RestorePreviousInstallLocation
   ${EndIf}
 
+  ; The old package owns its bridge service and recovery data. Its own
+  ; uninstaller must complete maintenance before switching installation roots.
+  ${If} ${FileExists} "$PROGRAMFILES64\eink-qemu\uninstall.exe"
+    SetErrorLevel 1
+    MessageBox MB_ICONSTOP|MB_OK "Uninstall the previous eink-qemu installation first, then install EInkXT-Emu. This preserves bridge recovery data." /SD IDOK
+    Abort
+  ${EndIf}
+
   ; Bridge service paths are fixed; ignore legacy or /D overrides.
-  StrCpy $INSTDIR "$PROGRAMFILES64\eink-qemu"
+  StrCpy $INSTDIR "$PROGRAMFILES64\EInkXT-Emu"
 
 
   !if "${INSTALLMODE}" == "both"
