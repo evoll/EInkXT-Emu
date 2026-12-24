@@ -206,21 +206,6 @@ jobs:
         run: |
           ./.github/workflows/scripts/bundle-win-dlls.sh install/qemu/bin
 
-      - name: Verify bundled Windows QEMU starts without MSYS2 libraries
-        if: matrix.platform == 'x86_64-w64-mingw32'
-        timeout-minutes: 2
-        run: |
-          if [ "${{ matrix.target }}" = xtensa-softmmu ]; then bin=qemu-system-xtensa.exe; machine=x4pro; else bin=qemu-system-riscv32.exe; machine=x3; fi
-          test -s install/qemu/bin/SDL3.dll
-          # Exclude /ucrt64/bin so dynamically loaded libraries must come from the bundle.
-          export PATH="$PWD/install/qemu/bin:/c/Windows/System32:/usr/bin"
-          head -c 16777216 /dev/zero > blank.bin
-          printf '%s\n' '{"execute":"qmp_capabilities"}' '{"execute":"quit"}' |
-            timeout 30 "install/qemu/bin/$bin" -machine "$machine" -display none -serial null -qmp stdio -S \
-              -drive file=blank.bin,if=mtd,format=raw > qmp-startup.log
-          grep -q '"QMP"' qmp-startup.log
-          grep -q '"return"' qmp-startup.log
-
       - name: Package (${{ matrix.target }} @ ${{ matrix.platform }})
         env:
           VERSION: ${{ needs.Vars.outputs.VERSION }}
@@ -418,6 +403,13 @@ jobs:
             EINK_BRIDGE_HELPER="$PWD/target/release/eink-bridge-helper" \
             sh scripts/bundle-qemu-linux.sh ../../qemu-install/qemu '${{ matrix.platform }}'
           python3 -m unittest discover -s ../tests -p test_bridge_packaging.py
+
+      - name: Smoke test staged desktop QEMU on all platforms
+        timeout-minutes: 5
+        run: |
+          root=src-tauri/qemu
+          if [ "$RUNNER_OS" = Linux ]; then root=src-tauri/linux/qemu; fi
+          python3 ../../.github/workflows/scripts/smoke-bundled-qemu.py "$root"
 
       - uses: actions/setup-node@v6
         with:
