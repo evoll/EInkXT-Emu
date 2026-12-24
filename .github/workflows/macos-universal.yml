@@ -19,7 +19,7 @@ permissions:
 
 concurrency:
   group: macos-universal-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   validate:
