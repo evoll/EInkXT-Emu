@@ -34,6 +34,11 @@ def smoke(root, target, machine):
                 "-machine", machine, "-display", f"eink,addr=127.0.0.1:{display.getsockname()[1]}",
                 "-serial", "null", "-monitor", "none", "-S",
                 "-drive", f"file={flash},if=mtd,format=raw"]
+        arch = os.environ.get("EINK_SMOKE_ARCH")
+        if arch:
+            if os.uname().sysname != "Darwin" or arch not in ("arm64", "x86_64"):
+                raise SystemExit("Invalid macOS smoke-test architecture")
+            args = ["/usr/bin/arch", "-" + arch, *args]
         out = Path(tmp) / "stdout.log"
         err = Path(tmp) / "stderr.log"
         failure = None

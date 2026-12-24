@@ -1,0 +1,17 @@
+# macOS Universal 2
+
+The Universal 2 job runs on Apple Silicon. It builds static third-party
+libraries for arm64 and x86_64 with pinned vcpkg ports, compiles QEMU for
+each host architecture, and merges the executable and heaptrace slices with
+`lipo`. Rust builds both CLI slices and Tauri builds the universal app.
+
+Run a test build with **macOS Universal 2** in GitHub Actions. Its DMG is
+available as a workflow artifact. For a future release, the core release
+workflow dispatches this workflow at the release tag. Only a DMG that passes
+both architecture smoke tests is attached to that release. A missing macOS
+runner does not prevent publication of Windows and Linux packages.
+
+The build requires Xcode command-line tools, Homebrew for build tools, and
+Rosetta for the x86_64 execution test. The app is ad-hoc signed. Static
+third-party libraries retain their respective licenses. The dependency
+versions are pinned by the vcpkg revision in `build-qemu.sh`.

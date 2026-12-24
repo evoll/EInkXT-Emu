@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# Build both host architectures on Apple Silicon using isolated static libraries.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/../../../.." && pwd)
+scripts="$root/.github/workflows/scripts/macos-universal"
+work=${RUNNER_TEMP:-${TMPDIR:-/tmp}}/eink-universal
+vcpkg="$work/vcpkg"
+mkdir -p "$work"
+[[ $(uname -m) == arm64 ]] || { echo "An Apple Silicon host is required" >&2; exit 1; }
+
+# Pin the ports and their build helpers together.
+vcpkg_revision=4a8137c3f270e790e83bf168ca4e7ddd3833e27e
+if [[ ! -x "$vcpkg/vcpkg" ]]; then
+  git init "$vcpkg"
+  git -C "$vcpkg" remote add origin https://github.com/microsoft/vcpkg.git
+  git -C "$vcpkg" fetch --depth 1 origin "$vcpkg_revision"
+  git -C "$vcpkg" checkout --detach FETCH_HEAD
+  "$vcpkg/bootstrap-vcpkg.sh" -disableMetrics
+fi
+[[ $(git -C "$vcpkg" rev-parse HEAD) == "$vcpkg_revision" ]]
+export VCPKG_MAX_CONCURRENCY=${VCPKG_MAX_CONCURRENCY:-3}
+export VCPKG_DEFAULT_BINARY_CACHE="${VCPKG_DEFAULT_BINARY_CACHE:-$work/cache}"
+mkdir -p "$VCPKG_DEFAULT_BINARY_CACHE"
+for triplet in arm64-eink x64-eink; do
+  "$vcpkg/vcpkg" install glib libgcrypt libpng libslirp pixman sdl2 \
+    --triplet "$triplet" --host-triplet arm64-osx \
+    --overlay-triplets="$scripts/triplets" --x-install-root="$work/installed"
+done
+
+# Meson asks pkg-config for both public and private static link flags. Keep
+# Homebrew libraries out of the target dependency search path.
+pkg=$(command -v pkg-config)
+cat > "$work/pkg-config-static" <<WRAPPER
+#!/bin/sh
+exec "$pkg" --static "\$@"
+WRAPPER
+chmod +x "$work/pkg-config-static"
+export PKG_CONFIG="$work/pkg-config-static"
+for pair in arm64:arm64-eink x86_64:x64-eink; do
+  arch=${pair%%:*}
+  triplet=${pair#*:}
+  prefix="$work/installed/$triplet"
+  export PKG_CONFIG_LIBDIR="$prefix/lib/pkgconfig:$prefix/share/pkgconfig"
+  unset PKG_CONFIG_PATH
+  export CFLAGS="-arch $arch -mmacosx-version-min=12.3 -I$prefix/include"
+  export CXXFLAGS="$CFLAGS"
+  export OBJCFLAGS="$CFLAGS"
+  export LDFLAGS="-arch $arch -mmacosx-version-min=12.3 -L$prefix/lib"
+  for dep in glib-2.0 libgcrypt libpng slirp pixman-1 sdl2; do
+    "$PKG_CONFIG" --modversion "$dep"
+  done
+  mkdir -p "$work/build-$arch"
+  (
+    cd "$work/build-$arch"
+    cross=()
+    if [[ $arch == x86_64 ]]; then
+      cross=(--cross-prefix= --cpu=x86_64 --host-cc=clang)
+    fi
+    "$root/configure" "${cross[@]}" --cc=clang --cxx=clang++ --objcc=clang \
+      --bindir=bin --datadir=share/qemu --prefix="$work/qemu-$arch" \
+      --target-list=xtensa-softmmu,riscv32-softmmu --with-suffix= \
+      --with-pkgversion="${VERSION:-dev}" --without-default-features \
+      --enable-fdt=internal --enable-gcrypt --enable-sdl --enable-pixman \
+      --enable-plugins --enable-png --enable-slirp --enable-vmnet \
+      --enable-stack-protector --disable-werror --disable-rust
+    ninja -j "${BUILD_JOBS:-3}"
+    ninja install
+  )
+done
+echo "QEMU slices installed in $work"
