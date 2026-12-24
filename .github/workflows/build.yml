@@ -216,7 +216,7 @@ jobs:
           export PATH="$PWD/install/qemu/bin:/c/Windows/System32:/usr/bin"
           head -c 16777216 /dev/zero > blank.bin
           printf '%s\n' '{"execute":"qmp_capabilities"}' '{"execute":"quit"}' |
-            timeout 30 "install/qemu/bin/$bin" -machine "$machine" -display none -serial null -qmp stdio -S \\
+            timeout 30 "install/qemu/bin/$bin" -machine "$machine" -display none -serial null -qmp stdio -S \
               -drive file=blank.bin,if=mtd,format=raw > qmp-startup.log
           grep -q '"QMP"' qmp-startup.log
           grep -q '"return"' qmp-startup.log
