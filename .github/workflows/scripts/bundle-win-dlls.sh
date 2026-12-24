@@ -20,7 +20,14 @@ if compgen -G "${PLUGIN_DIR}/*.dll" > /dev/null; then
     binaries+=("${PLUGIN_DIR}"/*.dll)
 fi
 
+# SDL2 compatibility builds can load SDL3 dynamically, so ldd on QEMU alone
+# does not report it. Ship it and inspect its own dependencies as well.
+sdl3="${MINGW_BIN_DIR}/SDL3.dll"
+[[ -f "${sdl3}" ]] || { echo "ERROR: SDL3 runtime missing: ${sdl3}" >&2; exit 1; }
+binaries+=("${sdl3}")
+
 declare -A dlls=()
+dlls[SDL3.dll]="${sdl3}"
 for binary in "${binaries[@]}"; do
     echo "Analyzing: ${binary}"
     while IFS= read -r line; do
