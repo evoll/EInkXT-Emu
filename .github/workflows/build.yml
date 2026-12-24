@@ -178,6 +178,12 @@ jobs:
           QEMU_XTENSA: ${{ github.workspace }}/install/qemu/bin/qemu-system-xtensa
         run: python3 -m unittest eink-qemu.tests.test_x4classic_boot eink-qemu.tests.test_esp32s3_spi_transfer eink-qemu.tests.test_mkflash eink-qemu.tests.test_wifi_dma eink-qemu.tests.test_panel_counters eink-qemu.tests.test_x4pro_boot eink-qemu.tests.test_s3_sleep eink-qemu.tests.test_esp32s3_timg -v
 
+      - name: Test native NAT HTTP and TLS firmware streams
+        if: matrix.target == 'xtensa-softmmu' && matrix.platform == 'x86_64-linux-gnu'
+        env:
+          QEMU_XTENSA: ${{ github.workspace }}/install/qemu/bin/qemu-system-xtensa
+        run: python3 -m unittest eink-qemu.tests.test_native_network.NativeNetwork.test_redirect_to_tls_stream -v
+
       - name: Test X3 Wi-Fi DMA
         if: matrix.target == 'riscv32-softmmu' && endsWith(matrix.platform, '-linux-gnu')
         env:
