@@ -39,7 +39,6 @@ jobs:
       contents: write
     env:
       MACOSX_DEPLOYMENT_TARGET: '12.3'
-      VCPKG_DEFAULT_BINARY_CACHE: ${{ runner.temp }}/eink-vcpkg-cache
       VERSION: ${{ inputs.release_tag || 'dev' }}
     steps:
       - uses: actions/checkout@v6
@@ -65,6 +64,8 @@ jobs:
           GIT_HTTP_LOW_SPEED_TIME: '30'
         run: brew install cmake ninja pkgconf meson autoconf automake libtool autoconf-archive
       - name: Build QEMU slices with static dependencies
+        env:
+          VCPKG_DEFAULT_BINARY_CACHE: ${{ runner.temp }}/eink-vcpkg-cache
         run: bash .github/workflows/scripts/macos-universal/build-qemu.sh
       - uses: dtolnay/rust-toolchain@stable
         with:
