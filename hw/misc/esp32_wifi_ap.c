@@ -43,6 +43,9 @@
 // 50ms between beacons
 #define BEACON_TIME 500000000
 #define WAIT_ACK_TIMEOUT 10000000
+/* A busy guest can temporarily stop its RX DMA ring. Bound the time a
+ * backend frame may wait so a stopped radio cannot block the queue forever. */
+#define NETWORK_RX_WAIT_NS 250000000LL
 #define DEBUG 0
 #define ENABLE_BEACON 1
 #define DEBUG_DUMPFRAMES 0
@@ -100,10 +103,18 @@ static void Esp32_WLAN_inject_timer(void *opaque)
 
     frame = s->inject_queue;
     if (frame) {
-        // remove from queue
+        bool delivered = Esp32_sendFrame(s, frame, frame->frame_length,
+                                         frame->signal_strength);
+        if (!delivered && frame->network_rx &&
+            qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) < frame->rx_deadline_ns) {
+            /* The driver has not rearmed RX yet. Keep the packet at the
+             * head, preserving order and applying backend backpressure. */
+            timer_mod(s->inject_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) +
+                      MAX(s->rx_frame_us, 1U) * 1000ULL);
+            return;
+        }
         s->inject_queue_size--;
         s->inject_queue = frame->next_frame;
-        Esp32_sendFrame(s, (void *)frame, frame->frame_length,frame->signal_strength);
         free(frame);
         /* Space is available again. Resume packets held by the network core;
          * stream backends stop reading until their queued send completes. */
@@ -540,6 +551,8 @@ static ssize_t Esp32_WLAN_receive(NetClientState *ncs,
             memcpy(frame->destination_address, buf, 6);
             memcpy(frame->bssid_address, buf + 6, 6);
         }
+        frame->network_rx = true;
+        frame->rx_deadline_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + NETWORK_RX_WAIT_NS;
         Esp32_WLAN_insert_frame(s, frame);
     }
     return size;

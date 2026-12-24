@@ -179,41 +179,45 @@ static int match_mac_address(uint8_t *a1,uint8_t *a2) {
     return 0;
 }
 // frame from ap to esp32
-void Esp32_sendFrame(Esp32WifiState *s, mac80211_frame *frame,int length, int signal_strength) {
+bool Esp32_sendFrame(Esp32WifiState *s, mac80211_frame *frame,int length, int signal_strength) {
     dma_list_item item = { 0 };
     size_t total;
     uint32_t dscr = s->dma_inlink_ptr;
 
     /* The driver clears bit 31 before it releases the receive list. */
     if (!(s->mem[R_S3_WIFI_DMA_IN_STATUS] & 0x80000000)) {
-        return;
+        return false;
     }
     if (dscr == 0) {
-        qemu_log_mask(LOG_GUEST_ERROR,
-                      "Wi-Fi RX frame dropped: no descriptor left in the list\n");
-        return;
+        if (!frame->network_rx) {
+            qemu_log_mask(LOG_GUEST_ERROR,
+                          "Wi-Fi RX frame dropped: no descriptor left in the list\n");
+        }
+        return false;
     }
     if (length < IEEE80211_HEADER_SIZE || length > IEEE80211_FRAME_CAPACITY) {
         qemu_log_mask(LOG_GUEST_ERROR, "Wi-Fi invalid RX frame length: %d\n",
                       length);
-        return;
+        return true;
     }
     total = sizeof(wifi_pkt_rx_ctrl_c3_t) + length;
     if (address_space_read(&address_space_memory, dscr,
             MEMTXATTRS_UNSPECIFIED, &item, sizeof(item)) != MEMTX_OK) {
         qemu_log_mask(LOG_GUEST_ERROR, "Wi-Fi RX descriptor read failed\n");
-        return;
+        return true;
     }
     if (!item.owner) {
-        qemu_log_mask(LOG_GUEST_ERROR,
-                      "Wi-Fi RX frame dropped: descriptor %#x not owned by the MAC\n",
-                      dscr);
-        return;
+        if (!frame->network_rx) {
+            qemu_log_mask(LOG_GUEST_ERROR,
+                          "Wi-Fi RX frame dropped: descriptor %#x not owned by the MAC\n",
+                          dscr);
+        }
+        return false;
     }
     if (total > item.size) {
         qemu_log_mask(LOG_GUEST_ERROR, "Wi-Fi RX buffer too small: %u < %zu\n",
                       item.size, total);
-        return;
+        return true;
     }
     uint8_t *header = g_malloc0(total);
     wifi_pkt_rx_ctrl_c3_t *pkt=(wifi_pkt_rx_ctrl_c3_t *)header;
@@ -253,7 +257,7 @@ void Esp32_sendFrame(Esp32WifiState *s, mac80211_frame *frame,int length, int si
             MEMTXATTRS_UNSPECIFIED, header, length) != MEMTX_OK) {
         qemu_log_mask(LOG_GUEST_ERROR, "Wi-Fi RX buffer write failed\n");
         g_free(header);
-        return;
+        return true;
     }
     item.length=length;
     item.eof=1;
@@ -264,6 +268,7 @@ void Esp32_sendFrame(Esp32WifiState *s, mac80211_frame *frame,int length, int si
     s->mem[R_S3_WIFI_NEXT_RX_DSCR] = s->dma_inlink_ptr;
     set_interrupt(s, 0x1004000);
     g_free(header);
+    return true;
 }
 
 static const MemoryRegionOps esp32s3_wifi_ops = {

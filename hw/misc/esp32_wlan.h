@@ -114,6 +114,9 @@ typedef struct mac80211_frame {
     unsigned int frame_length;
     int signal_strength;
     int pos;
+    /* Host-only metadata for frames received from the network backend. */
+    bool network_rx;
+    int64_t rx_deadline_ns;
     struct mac80211_frame *next_frame;
 }  QEMU_PACKED mac80211_frame;
 

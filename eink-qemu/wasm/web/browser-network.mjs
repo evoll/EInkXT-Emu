@@ -5,6 +5,7 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder('latin1');
 const gateway = [10, 0, 2, 2];
 const retryDelays = [250, 750];
+const maxBufferedDownload = 16 * 1024 * 1024;
 const corsRedirects = {
     'pluginhub.crosspointreader.com': {
         '/manifest.json': 'https://raw.githubusercontent.com/crosspoint-reader/crosspoint-plugin-hub/stable/manifest.json',
@@ -294,34 +295,61 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
                 if (value) head += `${name}: ${value.replace(/[\r\n]/g, '')}\r\n`;
             }
             const noBody = request.method === 'HEAD' || [204, 304].includes(response.status);
-            // Same-origin static responses expose Content-Encoding, so their
-            // uncompressed Content-Length is safe to preserve for progress.
-            // Cross-origin fetch can hide encoding headers: use chunks there.
-            const lengthHeader = (route || fallbackUsed) && !response.headers.has('content-encoding') ?
-                response.headers.get('content-length') : null;
-            const length = lengthHeader !== null && /^\d+$/.test(lengthHeader) &&
-                Number.isSafeInteger(Number(lengthHeader)) ? Number(lengthHeader) : null;
+            const declared = response.headers.get('content-length');
+            const declaredLength = declared !== null && /^\d+$/.test(declared) &&
+                Number.isSafeInteger(Number(declared)) ? Number(declared) : null;
+            // Fetch may decode a response while hiding Content-Encoding from
+            // cross-origin callers. For bounded downloads, measure the decoded
+            // body before sending a length to firmware that needs it for OTA.
+            // Large or unknown responses remain streaming and use chunk framing.
+            let length = (request.method === 'HEAD' || route || fallbackUsed) && !response.headers.has('content-encoding') ?
+                declaredLength : null;
+            let reader = !noBody ? response.body?.getReader() : null;
+            let prefix = [];
+            if (reader && length === null && declaredLength !== null && declaredLength <= maxBufferedDownload) {
+                let buffered = 0;
+                try {
+                    while (true) {
+                        const {done, value} = await reader.read();
+                        if (done) {
+                            length = buffered;
+                            await reader.cancel().catch(() => {});
+                            reader = null;
+                            break;
+                        }
+                        if (!value.length) continue;
+                        prefix.push(value);
+                        buffered += value.length;
+                        if (buffered > maxBufferedDownload) break;
+                    }
+                } catch (error) {
+                    await reader.cancel().catch(() => {});
+                    throw error;
+                }
+            }
             const chunked = !noBody && length === null;
             head += length !== null ? `Content-Length: ${length}\r\n\r\n` :
                 chunked ? 'Transfer-Encoding: chunked\r\n\r\n' : '\r\n';
             let received = 0;
-            await write(id, session, encoder.encode(head));
-            sentHeaders = true;
-            if (!noBody && response.body) {
-                const reader = response.body.getReader();
-                try {
+            async function writePart(value) {
+                received += value.length;
+                if (length !== null && received > length) throw new Error('Response exceeds Content-Length');
+                if (chunked) await write(id, session, encoder.encode(value.length.toString(16) + '\r\n'));
+                await write(id, session, value);
+                if (chunked) await write(id, session, encoder.encode('\r\n'));
+            }
+            try {
+                await write(id, session, encoder.encode(head));
+                sentHeaders = true;
+                for (const value of prefix) await writePart(value);
+                if (reader) {
                     while (true) {
                         const {done, value} = await reader.read();
                         if (done) break;
-                        if (!value.length) continue;
-                        received += value.length;
-                        if (length !== null && received > length) throw new Error('Response exceeds Content-Length');
-                        if (chunked) await write(id, session, encoder.encode(value.length.toString(16) + '\r\n'));
-                        await write(id, session, value);
-                        if (chunked) await write(id, session, encoder.encode('\r\n'));
+                        if (value.length) await writePart(value);
                     }
-                } finally { await reader.cancel().catch(() => {}); }
-            }
+                }
+            } finally { if (reader) await reader.cancel().catch(() => {}); }
             if (!noBody && length !== null && received !== length) throw new Error('Truncated download');
             if (chunked) await write(id, session, encoder.encode('0\r\n\r\n'));
             stack._net_end(id);

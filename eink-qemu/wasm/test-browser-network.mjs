@@ -251,6 +251,25 @@ test('OPDS feed and book payload stream from CORS-enabled catalog and file hosts
     assert.deepEqual(download.body, book);
     assert.equal(requested.length, 2);
 });
+test('a binary download exposes its decoded size for OTA', {timeout: 20000}, async () => {
+    const body = Buffer.alloc(512 * 1024);
+    for (let i = 0; i < body.length; i++) body[i] = (i * 17 + (i >> 8)) & 255;
+    const fetchResource = async (url, options) => {
+        if (new URL(url).protocol === 'file:') return localFetch(url, options);
+        assert.equal(new URL(url).href, 'https://updates.example/latest.bin');
+        assert.equal(options.redirect, 'follow');
+        // Browsers can expose a compressed Content-Length while returning
+        // decoded bytes. The guest must receive the actual decoded size.
+        return new Response(body, {headers: {'content-type': 'application/octet-stream',
+            'content-length': '12345'}});
+    };
+    const response = await requestFont(true, '/latest.bin', {}, fetchResource, undefined,
+        'updates.example');
+    assert.equal(response.status, 200);
+    assert.equal(Number(response.headers['content-length']), body.length);
+    assert.equal(response.headers['transfer-encoding'], undefined);
+    assert.deepEqual(response.body, body);
+});
 test('a CORS-blocked arbitrary host fails visibly after direct retries', {timeout: 20000}, async () => {
     let attempts = 0;
     const fetchResource = async (url, options) => {

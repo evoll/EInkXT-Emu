@@ -342,6 +342,37 @@ class WifiActionFrames(WifiHarness):
                                  b'\xaa\xaa\x03\x00\x00\x00' + ethertype + payload)
                 self.assertEqual(received[3] & 0xc0, 0x40)
 
+    def test_network_data_waits_for_rx_descriptor_relink(self):
+        # The guest can temporarily exhaust its DMA ring while receiving
+        # a burst. Network data must survive until the driver rearms RX.
+        desc, buf = DESC + 0x100, BUFFER + 0x2000
+        self.write(desc, (1 << 31) | 2048)
+        self.write(desc + 4, buf)
+        self.write(desc + 8, 0)
+        self.link_rx(desc)
+        header = bytes.fromhex('52540012345652550a0002020800')
+        packets = [header + bytes([i]) * 64 for i in range(2)]
+        self.net.sendall(b''.join(struct.pack('!I', len(p)) + p for p in packets))
+        time.sleep(0.05)
+        for _ in range(5):
+            self.command('clock_step 10000000')
+        self.assertNotEqual((self.read(desc) >> 12) & 0xfff, 0)
+        next_desc, next_buf = desc + 0x100, buf + 0x1000
+        self.write(next_desc, (1 << 31) | 2048)
+        self.write(next_desc + 4, next_buf)
+        self.write(next_desc + 8, 0)
+        self.write(WIFI + 0x88, next_desc)
+        self.write(WIFI + 0x84, 1 << 31)
+        for _ in range(10):
+            self.command('clock_step 10000000')
+            length = (self.read(next_desc) >> 12) & 0xfff
+            if length:
+                data = bytes.fromhex(self.command(f'read {next_buf:#x} {length}')[0][2:])
+                self.assertEqual(data[48 + 24 + 8:-4], bytes([1]) * 64)
+                return
+            time.sleep(0.005)
+        self.fail('network data was lost while the RX descriptor was unavailable')
+
     def inject(self, packet, *, error=None):
         desc, buf = DESC + 0x100, BUFFER + 0x2000
         self.write(desc, (1 << 31) | 2048)
