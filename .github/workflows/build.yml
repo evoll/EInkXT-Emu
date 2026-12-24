@@ -108,6 +108,7 @@ jobs:
             mingw-w64-ucrt-x86_64-pkg-config
             mingw-w64-ucrt-x86_64-python
             mingw-w64-ucrt-x86_64-SDL2
+            mingw-w64-ucrt-x86_64-SDL3
 
       - name: Configure (${{ matrix.target }} @ ${{ matrix.platform }})
         timeout-minutes: 20
@@ -204,6 +205,21 @@ jobs:
         if : ${{ matrix.platform == 'x86_64-w64-mingw32' }}
         run: |
           ./.github/workflows/scripts/bundle-win-dlls.sh install/qemu/bin
+
+      - name: Verify bundled Windows QEMU starts without MSYS2 libraries
+        if: matrix.platform == 'x86_64-w64-mingw32'
+        timeout-minutes: 2
+        run: |
+          if [ "${{ matrix.target }}" = xtensa-softmmu ]; then bin=qemu-system-xtensa.exe; machine=x4pro; else bin=qemu-system-riscv32.exe; machine=x3; fi
+          test -s install/qemu/bin/SDL3.dll
+          # Exclude /ucrt64/bin so dynamically loaded libraries must come from the bundle.
+          export PATH="$PWD/install/qemu/bin:/c/Windows/System32:/usr/bin"
+          head -c 16777216 /dev/zero > blank.bin
+          printf '%s\n' '{"execute":"qmp_capabilities"}' '{"execute":"quit"}' |
+            timeout 30 "install/qemu/bin/$bin" -machine "$machine" -display none -serial null -qmp stdio -S \\
+              -drive file=blank.bin,if=mtd,format=raw > qmp-startup.log
+          grep -q '"QMP"' qmp-startup.log
+          grep -q '"return"' qmp-startup.log
 
       - name: Package (${{ matrix.target }} @ ${{ matrix.platform }})
         env:
