@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import re
 import select
+import socket
 import subprocess
 import tempfile
 import unittest
@@ -15,6 +16,32 @@ import zlib
 
 ROOT = Path(__file__).resolve().parents[2]
 QEMU = Path(os.environ.get('QEMU_XTENSA', ROOT / 'build/qemu-system-xtensa'))
+
+
+class SocketLines:
+    """Unbuffered line I/O so select also observes consecutive QMP events."""
+    def __init__(self, sock):
+        self.sock = sock
+
+    def fileno(self):
+        return self.sock.fileno()
+
+    def write(self, text):
+        self.sock.sendall(text.encode())
+
+    def flush(self):
+        pass
+
+    def readline(self):
+        data = bytearray()
+        while not data.endswith(b'\n'):
+            available = self.sock.recv(4096, socket.MSG_PEEK)
+            count = available.find(b'\n') + 1
+            part = self.sock.recv(count or len(available)) if available else b''
+            if not part:
+                break
+            data.extend(part)
+        return data.decode()
 
 
 @unittest.skipUnless(QEMU.exists(), 'build qemu-system-xtensa first')
@@ -61,6 +88,43 @@ class StockBootHarness(unittest.TestCase):
         flash.write_bytes(data)
         self.err = tempfile.TemporaryFile()
         self.addCleanup(self.err.close)
+        if os.environ.get('QTEST_TCP') == '1':
+            # Windows has no POSIX FIFOs and select() only accepts sockets.
+            listeners = []
+            for _ in range(2):
+                listener = socket.socket()
+                self.addCleanup(listener.close)
+                listener.settimeout(10)
+                listener.bind(('127.0.0.1', 0))
+                listener.listen(1)
+                listeners.append(listener)
+            qtest_port, qmp_port = [s.getsockname()[1] for s in listeners]
+            self.proc = subprocess.Popen([
+                str(QEMU), '-machine', getattr(self, 'machine', 'x4pro'),
+                '-accel', 'qtest', '-display', 'none', '-monitor', 'none',
+                '-serial', 'none', '-nic', 'none',
+                '-qtest', f'tcp:127.0.0.1:{qtest_port}',
+                '-chardev', f'socket,id=qmp,host=127.0.0.1,port={qmp_port}',
+                '-mon', 'chardev=qmp,mode=control',
+                '-drive', f'file={flash},if=mtd,format=raw',
+                *getattr(self, 'extra_qemu_args', []),
+            ], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=self.err)
+            self.addCleanup(self.stop)
+            qtest, _ = listeners[0].accept()
+            self.addCleanup(qtest.close)
+            qtest.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            qmp, _ = listeners[1].accept()
+            self.addCleanup(qmp.close)
+            qmp.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            self.qtest_io = SocketLines(qtest)
+            self.qmp_in = self.qmp_out = SocketLines(qmp)
+        else:
+            self.setup_fifo(flash)
+        self.assertTrue(select.select([self.qmp_out], [], [], 5)[0])
+        self.assertIn('QMP', json.loads(self.qmp_out.readline()))
+        self.qmp('qmp_capabilities')
+
+    def setup_fifo(self, flash):
         monitor = Path(self.directory.name) / 'qmp'
         for suffix in ['in', 'out']:
             os.mkfifo(f'{monitor}.{suffix}')
@@ -81,9 +145,6 @@ class StockBootHarness(unittest.TestCase):
         ], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.err,
             text=True, bufsize=1)
         self.addCleanup(self.stop)
-        self.assertTrue(select.select([self.qmp_out], [], [], 5)[0])
-        self.assertIn('QMP', json.loads(self.qmp_out.readline()))
-        self.qmp('qmp_capabilities')
 
     def qmp(self, command, **arguments):
         self.qmp_in.write(json.dumps({'execute': command,
@@ -108,10 +169,18 @@ class StockBootHarness(unittest.TestCase):
         except subprocess.TimeoutExpired:
             self.proc.kill()
             self.proc.wait()
-        self.proc.stdin.close()
-        self.proc.stdout.close()
+        if self.proc.stdin:
+            self.proc.stdin.close()
+        if self.proc.stdout:
+            self.proc.stdout.close()
 
     def command(self, command):
+        if hasattr(self, 'qtest_io'):
+            self.qtest_io.write(command + '\n')
+            self.assertTrue(select.select([self.qtest_io], [], [], 5)[0], command)
+            response = self.qtest_io.readline().strip()
+            self.assertTrue(response.startswith('OK'), (command, response))
+            return response.split()[1:]
         self.proc.stdin.write(command + '\n')
         self.proc.stdin.flush()
         self.assertTrue(select.select([self.proc.stdout], [], [], 5)[0], command)

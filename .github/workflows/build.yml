@@ -105,6 +105,7 @@ jobs:
             mingw-w64-ucrt-x86_64-libiconv
             mingw-w64-ucrt-x86_64-libpng
             mingw-w64-ucrt-x86_64-libslirp
+            mingw-w64-ucrt-x86_64-openssl
             mingw-w64-ucrt-x86_64-ninja
             mingw-w64-ucrt-x86_64-pixman
             mingw-w64-ucrt-x86_64-pkg-config
@@ -130,6 +131,16 @@ jobs:
         run: |
           ninja -C build tests/unit/test-win32-sigjump.exe
           ./build/pyvenv/bin/meson test -C build --print-errorlogs test-win32-sigjump
+
+      - name: Test Windows native NAT HTTP and TLS firmware streams
+        if: matrix.target == 'xtensa-softmmu' && matrix.platform == 'x86_64-w64-mingw32'
+        timeout-minutes: 10
+        run: |
+          command -v openssl
+          test -f build/qemu-system-xtensa.exe
+          export QEMU_XTENSA="$(cygpath -w "$PWD/build/qemu-system-xtensa.exe")"
+          export QTEST_TCP=1
+          python3 -m unittest eink-qemu.tests.test_native_network.NativeNetwork.test_redirect_to_tls_stream -v
 
       - name: Verify native network backends and helper
         run: |
