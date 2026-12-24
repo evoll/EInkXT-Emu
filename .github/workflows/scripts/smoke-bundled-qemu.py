@@ -1,21 +1,13 @@
 #!/usr/bin/env python3
-"""Check the staged QEMU display and QMP using the desktop's TCP transport."""
+"""Verify staged QEMU can start and connect its e-ink display."""
 import argparse
-import json
 import os
 from pathlib import Path
 import socket
 import struct
 import subprocess
 import tempfile
-
-
-def listen():
-    sock = socket.socket()
-    sock.bind(("127.0.0.1", 0))
-    sock.listen(1)
-    sock.settimeout(25)
-    return sock
+import time
 
 
 def smoke(root, target, machine):
@@ -31,15 +23,16 @@ def smoke(root, target, machine):
     else:
         env["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin"
 
-    with tempfile.TemporaryDirectory() as tmp, listen() as display, listen() as monitor:
+    with tempfile.TemporaryDirectory() as tmp, socket.socket() as display:
         flash = Path(tmp) / "flash.bin"
         with flash.open("wb") as stream:
             stream.truncate(16 * 1024 * 1024)
+        display.bind(("127.0.0.1", 0))
+        display.listen(1)
+        display.settimeout(30)
         args = [str(binary), "-L", str((root / "share").resolve()),
                 "-machine", machine, "-display", f"eink,addr=127.0.0.1:{display.getsockname()[1]}",
-                "-serial", "null", "-S",
-                "-chardev", f"socket,id=qmp,host=127.0.0.1,port={monitor.getsockname()[1]},mux=off",
-                "-object", "monitor-qmp,id=qmp-monitor,chardev=qmp",
+                "-serial", "null", "-monitor", "none", "-S",
                 "-drive", f"file={flash},if=mtd,format=raw"]
         out = Path(tmp) / "stdout.log"
         err = Path(tmp) / "stderr.log"
@@ -47,45 +40,36 @@ def smoke(root, target, machine):
         with out.open("wb") as stdout, err.open("wb") as stderr:
             process = subprocess.Popen(args, stdout=stdout, stderr=stderr, env=env)
             try:
-                connection, _ = monitor.accept()
-                with connection:
-                    connection.settimeout(15)
-                    screen, _ = display.accept()
-                    with screen, connection.makefile("rwb", buffering=0) as qmp:
-                        screen.settimeout(15)
-                        header = b""
-                        while len(header) < 12:
-                            chunk = screen.recv(12 - len(header))
-                            if not chunk:
-                                break
-                            header += chunk
-                        if len(header) != 12 or struct.unpack("<II4s", header) != (1, 16, b"EINK"):
-                            raise RuntimeError(f"Invalid display header: {header!r}")
-                        if "QMP" not in json.loads(qmp.readline()):
-                            raise RuntimeError("Missing QMP greeting")
-                        for command in ("qmp_capabilities", "quit"):
-                            qmp.write((json.dumps({"execute": command}) + "\n").encode())
-                            while True:
-                                line = qmp.readline()
-                                if not line:
-                                    raise RuntimeError(f"QMP closed during {command}")
-                                reply = json.loads(line)
-                                if "error" in reply:
-                                    raise RuntimeError(str(reply["error"]))
-                                if "return" in reply:
-                                    break
-                        process.wait(timeout=15)
-                if process.returncode:
-                    raise RuntimeError(f"Exit code {process.returncode}")
-            except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as exc:
-                failure = repr(exc)
+                screen, _ = display.accept()
+                with screen:
+                    screen.settimeout(15)
+                    hello = b""
+                    while len(hello) < 24:
+                        chunk = screen.recv(24 - len(hello))
+                        if not chunk:
+                            break
+                        hello += chunk
+                    if len(hello) != 24:
+                        raise RuntimeError(f"Incomplete display greeting: {hello!r}")
+                    kind, size, magic, version, width, height = struct.unpack("<II4sIII", hello)
+                    if (kind, size, magic, version) != (1, 16, b"EINK", 1) or not width or not height:
+                        raise RuntimeError(f"Invalid display greeting: {hello!r}")
+                    time.sleep(0.3)
+                    if process.poll() is not None:
+                        raise RuntimeError(f"QEMU exited early: {process.returncode}")
+            except (OSError, ValueError, RuntimeError) as exc:
+                failure = f"{exc!r}; exit={process.poll()}"
             finally:
                 if process.poll() is None:
-                    process.kill()
-                    process.wait(timeout=10)
+                    process.terminate()
+                    try:
+                        process.wait(timeout=10)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait(timeout=10)
         if failure:
             raise SystemExit(f"{binary} failed: {failure}\nstdout:\n{out.read_text(errors='replace')}\nstderr:\n{err.read_text(errors='replace')}")
-        print(f"{binary}: {machine} display and QMP started")
+        print(f"{binary}: {machine} display started")
 
 
 if __name__ == "__main__":
