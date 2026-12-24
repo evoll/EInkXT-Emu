@@ -335,7 +335,7 @@ static int uc8179_lut_frames(Uc8179State *s)
     static const int level[4] = { 0, 1, -1, 0 };    /* GND, VDH, VDL, VDHR/float: + toward black */
     static const int row_of[4] = { 4, 2, 3, 1 };    /* class: KK, KW, WK, WW */
     LutCursor c[LUT_ROWS];
-    bool vdhr = false;
+    bool vdhr = false, vcom_float = false;
     int n = 0;
 
     for (int r = 0; r < LUT_ROWS; r++) {
@@ -354,12 +354,17 @@ static int uc8179_lut_frames(Uc8179State *s)
             qemu_log_mask(LOG_GUEST_ERROR, "uc8179: LUT over %d frames, cut\n", MAX_FRAMES);
             break;
         }
+        bool floating = l[0] == 3;
+        vcom_float |= floating;
         for (int k = 0; k < 4; k++) {
             int r = row_of[k];
-            vdhr |= l[r] == 3;
-            s->frames[n][k] = level[l[0]] - level[l[r]];
+            vdhr |= !floating && l[r] == 3;
+            s->frames[n][k] = floating ? 0 : level[l[0]] - level[l[r]];
         }
         n++;
+    }
+    if (vcom_float) {
+        qemu_log_mask(LOG_UNIMP, "uc8179: floating VCOM frames treated as undriven\n");
     }
     if (vdhr) {
         qemu_log_mask(LOG_UNIMP, "uc8179: VDHR in a LUT row not modeled\n");
