@@ -11,6 +11,11 @@ workflow dispatches this workflow at the release tag. Only a DMG that passes
 both architecture smoke tests is attached to that release. A missing macOS
 runner does not prevent publication of Windows and Linux packages.
 
+The default runner is `macos-26`. To use an available self-hosted Apple
+Silicon runner, set the repository Actions variable `MACOS_UNIVERSAL_RUNNER`
+to its unique runner label. That runner needs the same build tools and
+permissions as the hosted image.
+
 The build requires Xcode command-line tools, Homebrew for build tools, and
 Rosetta for the x86_64 execution test. The app is ad-hoc signed. Static
 third-party libraries retain their respective licenses. The dependency
