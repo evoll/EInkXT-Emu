@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import socket
+import struct
 import subprocess
 import tempfile
 
@@ -53,12 +54,12 @@ def smoke(root, target, machine):
                     with screen, connection.makefile("rwb", buffering=0) as qmp:
                         screen.settimeout(15)
                         header = b""
-                        while len(header) < 4:
-                            chunk = screen.recv(4 - len(header))
+                        while len(header) < 12:
+                            chunk = screen.recv(12 - len(header))
                             if not chunk:
                                 break
                             header += chunk
-                        if header != b"EINK":
+                        if len(header) != 12 or struct.unpack("<II4s", header) != (1, 16, b"EINK"):
                             raise RuntimeError(f"Invalid display header: {header!r}")
                         if "QMP" not in json.loads(qmp.readline()):
                             raise RuntimeError("Missing QMP greeting")
