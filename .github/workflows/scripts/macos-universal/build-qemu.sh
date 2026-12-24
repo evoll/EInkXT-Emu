@@ -54,11 +54,13 @@ for pair in arm64:arm64-eink x86_64:x64-eink; do
   mkdir -p "$work/build-$arch"
   (
     cd "$work/build-$arch"
-    cross=()
+    # macOS ships Bash 3.2, where expanding an empty array under
+    # nounset fails. Positional arguments also handle the native slice.
+    set --
     if [[ $arch == x86_64 ]]; then
-      cross=(--cross-prefix= --cpu=x86_64 --host-cc=clang)
+      set -- --cross-prefix= --cpu=x86_64 --host-cc=clang
     fi
-    "$root/configure" "${cross[@]}" --cc=clang --cxx=clang++ --objcc=clang \
+    "$root/configure" "$@" --cc=clang --cxx=clang++ --objcc=clang \
       --bindir=bin --datadir=share/qemu --prefix="$work/qemu-$arch" \
       --target-list=xtensa-softmmu,riscv32-softmmu --with-suffix= \
       --with-pkgversion="${VERSION:-dev}" --without-default-features \
