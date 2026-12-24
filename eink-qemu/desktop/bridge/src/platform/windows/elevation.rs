@@ -24,7 +24,7 @@ fn known_folder(id: &windows_sys::core::GUID) -> Result<PathBuf, BridgeError> {
     if !path.is_absolute() { return Err(BridgeError::new("EINSTALL", "Invalid Windows system directory.")); }
     Ok(path)
 }
-pub fn installation_root() -> Result<PathBuf, BridgeError> { Ok(known_folder(&FOLDERID_ProgramFilesX64)?.join("eink-qemu/bridge")) }
+pub fn installation_root() -> Result<PathBuf, BridgeError> { Ok(known_folder(&FOLDERID_ProgramFilesX64)?.join("EInkXT-Emu/bridge")) }
 pub fn journal_root() -> Result<PathBuf, BridgeError> { Ok(known_folder(&FOLDERID_ProgramData)?.join("eink-qemu/bridge")) }
 fn missing() -> BridgeError { BridgeError::new("ENEEDSSETUP", "Install or update Windows bridge support before configuring the connection.") }
 pub(crate) struct InstalledHelper { pub(crate) path: PathBuf, _locks: Vec<File> }
@@ -120,7 +120,7 @@ mod tests {
         let install = installation_root().unwrap(); let journal = journal_root().unwrap();
         assert!(install.is_absolute() && journal.is_absolute());
         assert_ne!(install, journal);
-        assert!(install.ends_with("eink-qemu/bridge"));
+        assert!(install.ends_with("EInkXT-Emu/bridge"));
         let absent = tempfile::tempdir().unwrap();
         assert!(InstalledHelper::open_at(&absent.path().join("missing")).is_err());
     }
