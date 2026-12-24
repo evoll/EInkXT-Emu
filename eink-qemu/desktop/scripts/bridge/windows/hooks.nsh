@@ -38,7 +38,7 @@ Var EinkBridgeInstallerMutex
 
 !macro NSIS_HOOK_PREINSTALL
   !insertmacro EINK_BRIDGE_PACKAGE_LOCK
-  ${If} $INSTDIR != "$PROGRAMFILES64\eink-qemu"
+  ${If} $INSTDIR != "$PROGRAMFILES64\EInkXT-Emu"
     SetErrorLevel 1
     Abort "Bridge support requires the fixed Program Files installation directory."
   ${EndIf}
@@ -51,7 +51,7 @@ Var EinkBridgeInstallerMutex
 
 !macro NSIS_HOOK_PREUNINSTALL
   !insertmacro EINK_BRIDGE_PACKAGE_LOCK
-  ${If} $INSTDIR != "$PROGRAMFILES64\eink-qemu"
+  ${If} $INSTDIR != "$PROGRAMFILES64\EInkXT-Emu"
     SetErrorLevel 1
     Abort "The installation location does not match this bridge support package."
   ${EndIf}
