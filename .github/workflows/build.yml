@@ -107,7 +107,7 @@ jobs:
             mingw-w64-ucrt-x86_64-pixman
             mingw-w64-ucrt-x86_64-pkg-config
             mingw-w64-ucrt-x86_64-python
-            mingw-w64-ucrt-x86_64-SDL2
+            mingw-w64-ucrt-x86_64-sdl2-compat
             mingw-w64-ucrt-x86_64-sdl3
 
       - name: Configure (${{ matrix.target }} @ ${{ matrix.platform }})
