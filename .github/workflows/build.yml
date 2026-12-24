@@ -732,6 +732,8 @@ jobs:
         run: python3 -m unittest eink-qemu.tests.test_panel_launchers eink-qemu.tests.test_wifi_launchers
       - name: Test floating VCOM register LUTs
         run: python3 -m unittest discover -s eink-qemu/tests -p test_uc8179_vcom.py
+      - name: Test SSD1677 grayscale protocol
+        run: python3 -m unittest eink-qemu.tests.test_ssd1677_protocol
       - name: Test Wi-Fi asset preparation and packaging
         run: python3 -m unittest discover -s eink-qemu/wasm -p test_wifi_assets.py
       - name: Cache wasm dependencies

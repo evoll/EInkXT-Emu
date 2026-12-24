@@ -28,6 +28,7 @@
 #include "hw/core/qdev-properties.h"
 #include "ui/console.h"
 #include "ui/pixel_ops.h"
+#include "ssd-ink.h"
 
 #define TYPE_SSD1677 "ssd1677"
 OBJECT_DECLARE_SIMPLE_TYPE(Ssd1677State, SSD1677)
@@ -71,6 +72,8 @@ struct Ssd1677State {
     uint8_t ctrl1[2];
     uint8_t ctrl2;
     bool gray_lut;
+    uint8_t levels[4][4]; /* selector, previous shade */
+    bool gray_fixed;
     bool gray_diff;     /* gray LUT steps the shown image by gray_step[code] */
     int8_t gray_step[4];
 
@@ -246,6 +249,46 @@ static bool ssd1677_lut_steps(const uint8_t *lut, size_t len, int8_t step[4])
     return hold;
 }
 
+/* Each group has four 2-bit voltages, four frame counts and repeat-1. */
+static void ssd1677_upload(Ssd1677State *s)
+{
+    const uint8_t *lut = s->args;
+
+    for (int code = 0; code < 4; code++) {
+        SsdInk ink = { .high = SSD_SWING };
+
+        for (int g = 0; g < 10; g++) {
+            const uint8_t *timing = lut + 50 + g * 5;
+            uint8_t phases = lut[code * 10 + g];
+            int rate = (lut[100 + g / 2] >> (g % 2 ? 0 : 4)) & 15;
+            /* Approximate a full stroke by 6 to 14 frames as rate rises. */
+            int gain = SSD_SWING / (2 * MIN(MAX(rate, 3), 7));
+
+            for (int repeat = 0; repeat <= timing[4]; repeat++) {
+                for (int p = 0; p < 4; p++) {
+                    int v = (phases >> (6 - 2 * p)) & 3;
+                    int frames = v == 2 ? timing[p] : v ? -timing[p] : 0;
+
+                    ssd_ink_drive(&ink, frames * gain);
+                }
+            }
+        }
+        ssd_ink_levels(ink, s->levels[code]);
+    }
+}
+
+/* Whether the uploaded LUT sets each pixel code to one shade. */
+static bool ssd1677_levels_fixed(Ssd1677State *s)
+{
+    for (int code = 0; code < 4; code++) {
+        /* Shades keep their order, so equal ends mean equal levels. */
+        if (s->levels[code][0] != s->levels[code][3]) {
+            return false;
+        }
+    }
+    return true;
+}
+
 static void ssd1677_activate(Ssd1677State *s)
 {
     if (s->trace) {
@@ -276,7 +319,9 @@ static void ssd1677_activate(Ssd1677State *s)
                 int lvl;
                 if (gray) {
                     lvl = (((red >> b) & 1) << 1) | ((bw >> b) & 1);
-                    if (s->gray_diff) {
+                    if (s->gray_fixed) {
+                        lvl = s->levels[lvl][(old >> (2 * b)) & 3];
+                    } else if (s->gray_diff) {
                         lvl = MIN(MAX(((old >> 2 * b) & 3) + s->gray_step[lvl], 0), 3);
                     }
                 } else {
@@ -363,6 +408,10 @@ static void ssd1677_command_start(Ssd1677State *s, uint8_t c)
     if (s->cmd == 0x32 && s->nargs) {
         s->gray_lut = ssd1677_lut_is_gray(s->args, s->nargs);
         s->gray_diff = ssd1677_lut_steps(s->args, s->nargs, s->gray_step);
+        if (s->nargs >= 105) {
+            ssd1677_upload(s);
+            s->gray_fixed = ssd1677_levels_fixed(s);
+        }
     }
     s->cmd = c;
     s->last_cmd = c;
@@ -394,6 +443,7 @@ static void ssd1677_command_start(Ssd1677State *s, uint8_t c)
     case 0x32:
         s->gray_lut = true;
         s->gray_diff = false;
+        s->gray_fixed = false;
         break;
     }
 }

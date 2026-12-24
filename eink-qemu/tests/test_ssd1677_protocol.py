@@ -165,14 +165,15 @@ static void ram_window_byte_addressing(void)
     assert(s->ram[PLANE_BW][1][0] == 0x56);
     assert(s->xc == 8 && s->yc == 1);
 
-    /* Reverse X walks byte columns without reversing bits within a byte. */
+    /* With X decrement, D7 is the addressed high pixel. The RAM byte
+     * stores pixels in ascending X order, so the wire byte is reversed. */
     command(s, 0x11, (uint8_t[]){0x02}, 1);
     command(s, 0x44, (uint8_t[]){8, 0, 0, 0}, 4);
     command(s, 0x45, (uint8_t[]){0, 0, 0, 0}, 4);
     command(s, 0x4e, (uint8_t[]){8, 0}, 2);
     command(s, 0x4f, (uint8_t[]){0, 0}, 2);
     command(s, 0x24, (uint8_t[]){0x96, 0x3c}, 2);
-    assert(s->ram[PLANE_BW][0][1] == 0x96);
+    assert(s->ram[PLANE_BW][0][1] == 0x69);
     assert(s->ram[PLANE_BW][0][0] == 0x3c);
 
     /* AM=1 changes the inner loop to Y; after rows 0..1 X advances 8 pixels. */
@@ -301,12 +302,36 @@ static void lut_pixels(void)
     free(s);
 }
 
+static void factory_gray(void)
+{
+    /* X4 factory LUT, from serialx/eink-qemu PR 35. */
+    const uint8_t lut[105] = {
+        [1]=0x4a,[2]=0x88, [10]=0x80,[11]=0x62, [20]=0x88,[21]=0x60,
+        [30]=0xa8,[31]=0x44,[32]=0x04,
+        [50]=8,[51]=11,[52]=2,[53]=3, [55]=12,[56]=2,[57]=7,[58]=2,
+        [60]=1,[62]=2, [99]=1,
+        [100]=0x22,[101]=0x22,[102]=0x22,[103]=0x22,[104]=0x22,
+    };
+    Ssd1677State *s = calloc(1, sizeof(*s));
+    command(s, 0x12, NULL, 0);
+    command(s, 0x4f, (uint8_t[]){0xdf,1}, 2);
+    command(s, 0x24, (uint8_t[]){0x55}, 1);
+    command(s, 0x4e, (uint8_t[]){0,0}, 2);
+    command(s, 0x26, (uint8_t[]){0x33}, 1);
+    command(s, 0x32, lut, sizeof(lut));
+    s->shown[0][0] = 0x1b;
+    command(s, 0x20, NULL, 0);
+    assert(s->shown[0][0] == 0xe4); /* white, light, dark, black */
+    free(s);
+}
+
 int main(int argc, char **argv)
 {
     assert(argc == 2);
     if (!strcmp(argv[1], "id")) read_id();
     else if (!strcmp(argv[1], "bitbang")) bitbang_id();
     else if (!strcmp(argv[1], "lut")) lut_pixels();
+    else if (!strcmp(argv[1], "factory")) factory_gray();
     else if (!strcmp(argv[1], "window")) ram_window_byte_addressing();
     else if (!strcmp(argv[1], "autofill")) auto_fill_respects_ram_window();
     else if (!strcmp(argv[1], "reverse-y")) reversed_y_full_frame();
@@ -326,8 +351,8 @@ class SSD1677Protocol(unittest.TestCase):
                       source.index('static bool ssd1677_update_display')]
         path = Path(cls.directory.name) / 'protocol.c'
         cls.executable = Path(cls.directory.name) / 'protocol'
-        path.write_text(PRELUDE + core + CASES)
-        subprocess.run([os.environ.get('CC', 'cc'), '-std=c11',
+        path.write_text(PRELUDE + '\n#include "ssd-ink.h"\n' + core + CASES)
+        subprocess.run([os.environ.get('CC', 'cc'), '-std=c11', '-I', str(ROOT / 'hw/display'),
                         str(path), '-o', str(cls.executable)], check=True,
                        capture_output=True, text=True)
 
@@ -344,6 +369,9 @@ class SSD1677Protocol(unittest.TestCase):
 
     def test_mono_and_gray_luts_render_the_correct_pixel_levels(self):
         self.check_case('lut')
+
+    def test_factory_gray_waveform_polarity(self):
+        self.check_case('factory')
 
     def test_ram_window_uses_pixel_x_coordinates_and_y_first_mode(self):
         self.check_case('window')
