@@ -7,6 +7,7 @@ on:
     branches: [ main, 'release/**' ]
     tags: [ '[0-9]+.[0-9]+.[0-9]+*' ]
   pull_request:
+  workflow_dispatch:
 
 # eink-qemu: a newer push to the same branch or PR cancels the older run
 concurrency:
@@ -616,11 +617,51 @@ jobs:
       - name: Release
         uses: softprops/action-gh-release@v2
         with:
-          draft: true
+          draft: false
           # eink-qemu: tags with a suffix (0.2.0-rc1) are pre-releases
           prerelease: ${{ contains(github.ref_name, '-') }}
           body_path: ${{ runner.temp }}/release-notes.md
           files: upload/*
+
+  # An explicitly marked main commit can reissue the approved 0.9.8 release.
+  # Wait for the normal platform builds and Pages deployment before replacing
+  # the old tag. Dispatch the tag build explicitly because GITHUB_TOKEN pushes
+  # do not normally trigger another push workflow.
+  reissue-0-9-8:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[reissue-0.9.8]')
+    needs: [Vars, Build, cli, desktop, wasm, deploy-wasm]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - name: Replace 0.9.8 tag and dispatch release build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TARGET_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          head=$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)
+          if [[ "$head" != "$TARGET_SHA" ]]; then
+            echo "main advanced; refusing to replace the release tag" >&2
+            exit 1
+          fi
+          tag_sha=$(gh api "repos/$GH_REPO/git/ref/tags/0.9.8" --jq .object.sha 2>/dev/null || true)
+          if [[ "$tag_sha" != "$TARGET_SHA" ]]; then
+            if gh release view 0.9.8 >/dev/null 2>&1; then
+              gh release delete 0.9.8 --cleanup-tag --yes
+            elif [[ -n "$tag_sha" ]]; then
+              gh api --method DELETE "repos/$GH_REPO/git/refs/tags/0.9.8"
+            fi
+            gh api --method POST "repos/$GH_REPO/git/refs" \
+              -f ref=refs/tags/0.9.8 -f sha="$TARGET_SHA"
+          fi
+          if gh release view 0.9.8 >/dev/null 2>&1; then
+            echo "Release already exists for the target tag; skipping dispatch."
+          else
+            gh workflow run build.yml --ref 0.9.8
+          fi
 
   wasm:
     needs: [ Vars ]
