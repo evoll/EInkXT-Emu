@@ -1,12 +1,20 @@
 #!/usr/bin/env python3
-"""Start the staged QEMU binaries with the desktop display and a clean library environment."""
+"""Check the staged QEMU display and QMP using the desktop's TCP transport."""
 import argparse
+import json
 import os
 from pathlib import Path
 import socket
 import subprocess
 import tempfile
-import threading
+
+
+def listen():
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    sock.listen(1)
+    sock.settimeout(25)
+    return sock
 
 
 def smoke(root, target, machine):
@@ -21,36 +29,61 @@ def smoke(root, target, machine):
         env["PATH"] = os.pathsep.join(map(str, (binary.parent, system / "System32", system)))
     else:
         env["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin"
-    with tempfile.TemporaryDirectory() as tmp, socket.socket() as listener:
+
+    with tempfile.TemporaryDirectory() as tmp, listen() as display, listen() as monitor:
         flash = Path(tmp) / "flash.bin"
         with flash.open("wb") as stream:
             stream.truncate(16 * 1024 * 1024)
-        listener.bind(("127.0.0.1", 0))
-        listener.listen(1)
-        listener.settimeout(45)
-        connected = threading.Event()
-
-        def drain():
-            try:
-                connection, _ = listener.accept()
-                with connection:
-                    connected.set()
-                    while connection.recv(65536):
-                        pass
-            except OSError:
-                pass
-
-        worker = threading.Thread(target=drain, daemon=True)
-        worker.start()
         args = [str(binary), "-L", str((root / "share").resolve()),
-                "-machine", machine, "-display", f"eink,addr=127.0.0.1:{listener.getsockname()[1]}",
-                "-serial", "null", "-S", "-qmp", "stdio",
+                "-machine", machine, "-display", f"eink,addr=127.0.0.1:{display.getsockname()[1]}",
+                "-serial", "null", "-S",
+                "-chardev", f"socket,id=qmp,host=127.0.0.1,port={monitor.getsockname()[1]},mux=off",
+                "-object", "monitor-qmp,id=qmp-monitor,chardev=qmp",
                 "-drive", f"file={flash},if=mtd,format=raw"]
-        result = subprocess.run(args, input='{"execute":"qmp_capabilities"}\n{"execute":"quit"}\n',
-                                capture_output=True, text=True, timeout=45, env=env)
-        worker.join(timeout=2)
-        if result.returncode or '"QMP"' not in result.stdout or '"return"' not in result.stdout or not connected.is_set():
-            raise SystemExit(f"{binary} failed ({result.returncode}):\n{result.stdout}\n{result.stderr}")
+        out = Path(tmp) / "stdout.log"
+        err = Path(tmp) / "stderr.log"
+        failure = None
+        with out.open("wb") as stdout, err.open("wb") as stderr:
+            process = subprocess.Popen(args, stdout=stdout, stderr=stderr, env=env)
+            try:
+                connection, _ = monitor.accept()
+                with connection:
+                    connection.settimeout(15)
+                    screen, _ = display.accept()
+                    with screen, connection.makefile("rwb", buffering=0) as qmp:
+                        screen.settimeout(15)
+                        header = b""
+                        while len(header) < 4:
+                            chunk = screen.recv(4 - len(header))
+                            if not chunk:
+                                break
+                            header += chunk
+                        if header != b"EINK":
+                            raise RuntimeError(f"Invalid display header: {header!r}")
+                        if "QMP" not in json.loads(qmp.readline()):
+                            raise RuntimeError("Missing QMP greeting")
+                        for command in ("qmp_capabilities", "quit"):
+                            qmp.write((json.dumps({"execute": command}) + "\n").encode())
+                            while True:
+                                line = qmp.readline()
+                                if not line:
+                                    raise RuntimeError(f"QMP closed during {command}")
+                                reply = json.loads(line)
+                                if "error" in reply:
+                                    raise RuntimeError(str(reply["error"]))
+                                if "return" in reply:
+                                    break
+                        process.wait(timeout=15)
+                if process.returncode:
+                    raise RuntimeError(f"Exit code {process.returncode}")
+            except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as exc:
+                failure = repr(exc)
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                    process.wait(timeout=10)
+        if failure:
+            raise SystemExit(f"{binary} failed: {failure}\nstdout:\n{out.read_text(errors='replace')}\nstderr:\n{err.read_text(errors='replace')}")
         print(f"{binary}: {machine} display and QMP started")
 
 
