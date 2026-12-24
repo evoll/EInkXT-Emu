@@ -119,7 +119,7 @@ class StockBootHarness(unittest.TestCase):
             self.qtest_io = SocketLines(qtest)
             self.qmp_in = self.qmp_out = SocketLines(qmp)
         else:
-            self.setup_fifo(flash)
+            StockBootHarness.setup_fifo(self, flash)
         self.assertTrue(select.select([self.qmp_out], [], [], 5)[0])
         self.assertIn('QMP', json.loads(self.qmp_out.readline()))
         self.qmp('qmp_capabilities')
