@@ -71,6 +71,7 @@ jobs:
           echo $REPOSITORY_URL
 
   Build:
+    if: needs.Vars.outputs.RECOVER != 'true'
     needs: [ Vars ]
     # Intel macOS can intermittently stall while resolving old Homebrew
     # dependencies or fetching source-only libraries. Keep a generous ceiling
@@ -261,12 +262,13 @@ jobs:
 
   # The CLI has no desktop/WebView dependencies, including on Linux.
   cli:
+    if: always() && needs.Vars.result == 'success' && (needs.Build.result == 'success' || needs.Vars.outputs.RECOVER == 'true')
     needs: [ Vars, Build ]
     timeout-minutes: 30
     strategy:
       fail-fast: false
       max-parallel: 3
-      matrix: ${{ fromJSON(needs.Vars.outputs.RELEASE_TAG != '' && '{"include":[{"platform":"x86_64-pc-windows-msvc","runs_on":"windows-2022"},{"platform":"x86_64-unknown-linux-gnu","runs_on":"ubuntu-22.04"},{"platform":"aarch64-unknown-linux-gnu","runs_on":"ubuntu-22.04-arm"},{"platform":"x86_64-apple-darwin","runs_on":"macos-15-intel"},{"platform":"aarch64-apple-darwin","runs_on":"macos-15"}]}' || '{"include":[{"platform":"x86_64-pc-windows-msvc","runs_on":"windows-2022"},{"platform":"x86_64-unknown-linux-gnu","runs_on":"ubuntu-22.04"},{"platform":"aarch64-unknown-linux-gnu","runs_on":"ubuntu-22.04-arm"}]}') }}
+      matrix: ${{ fromJSON(needs.Vars.outputs.RECOVER == 'true' && '{"include":[{"platform":"x86_64-pc-windows-msvc","runs_on":"windows-2022"},{"platform":"x86_64-unknown-linux-gnu","runs_on":"ubuntu-22.04"},{"platform":"aarch64-unknown-linux-gnu","runs_on":"ubuntu-22.04-arm"}]}' || needs.Vars.outputs.RELEASE_TAG != '' && '{"include":[{"platform":"x86_64-pc-windows-msvc","runs_on":"windows-2022"},{"platform":"x86_64-unknown-linux-gnu","runs_on":"ubuntu-22.04"},{"platform":"aarch64-unknown-linux-gnu","runs_on":"ubuntu-22.04-arm"},{"platform":"x86_64-apple-darwin","runs_on":"macos-15-intel"},{"platform":"aarch64-apple-darwin","runs_on":"macos-15"}]}' || '{"include":[{"platform":"x86_64-pc-windows-msvc","runs_on":"windows-2022"},{"platform":"x86_64-unknown-linux-gnu","runs_on":"ubuntu-22.04"},{"platform":"aarch64-unknown-linux-gnu","runs_on":"ubuntu-22.04-arm"}]}') }}
     runs-on: ${{ matrix.runs_on }}
     defaults:
       run:
@@ -328,6 +330,7 @@ jobs:
   # eink-qemu: the Tauri desktop app, bundling the QEMU the Build job made for
   # the same platform. Linux packages target the Ubuntu 22.04 baseline.
   desktop:
+    if: always() && needs.Vars.result == 'success' && needs.cli.result == 'success' && needs.desktop-resources.result == 'success' && (needs.Build.result == 'success' || needs.Vars.outputs.RECOVER == 'true')
     needs: [ Vars, Build, cli, desktop-resources ]
     # Wait for the CLI matrix before packaging to avoid concurrent duplicate
     # builds on shared hosted runners. Keep macOS packaging bounded while
@@ -336,7 +339,7 @@ jobs:
     strategy:
       fail-fast: false
       max-parallel: 3
-      matrix: ${{ fromJSON(needs.Vars.outputs.RELEASE_TAG != '' && '{"include":[{"platform":"x86_64-pc-windows-msvc","runs_on":"windows-2022","qemu_platform":"x86_64-w64-mingw32"},{"platform":"x86_64-unknown-linux-gnu","runs_on":"ubuntu-22.04","qemu_platform":"x86_64-linux-gnu"},{"platform":"aarch64-unknown-linux-gnu","runs_on":"ubuntu-22.04-arm","qemu_platform":"aarch64-linux-gnu"},{"platform":"x86_64-apple-darwin","runs_on":"macos-15-intel","qemu_platform":"x86_64-apple-darwin"},{"platform":"aarch64-apple-darwin","runs_on":"macos-15","qemu_platform":"aarch64-apple-darwin"}]}' || '{"include":[{"platform":"x86_64-pc-windows-msvc","runs_on":"windows-2022","qemu_platform":"x86_64-w64-mingw32"},{"platform":"x86_64-unknown-linux-gnu","runs_on":"ubuntu-22.04","qemu_platform":"x86_64-linux-gnu"},{"platform":"aarch64-unknown-linux-gnu","runs_on":"ubuntu-22.04-arm","qemu_platform":"aarch64-linux-gnu"}]}') }}
+      matrix: ${{ fromJSON(needs.Vars.outputs.RECOVER == 'true' && '{"include":[{"platform":"x86_64-pc-windows-msvc","runs_on":"windows-2022","qemu_platform":"x86_64-w64-mingw32"},{"platform":"x86_64-unknown-linux-gnu","runs_on":"ubuntu-22.04","qemu_platform":"x86_64-linux-gnu"},{"platform":"aarch64-unknown-linux-gnu","runs_on":"ubuntu-22.04-arm","qemu_platform":"aarch64-linux-gnu"}]}' || needs.Vars.outputs.RELEASE_TAG != '' && '{"include":[{"platform":"x86_64-pc-windows-msvc","runs_on":"windows-2022","qemu_platform":"x86_64-w64-mingw32"},{"platform":"x86_64-unknown-linux-gnu","runs_on":"ubuntu-22.04","qemu_platform":"x86_64-linux-gnu"},{"platform":"aarch64-unknown-linux-gnu","runs_on":"ubuntu-22.04-arm","qemu_platform":"aarch64-linux-gnu"},{"platform":"x86_64-apple-darwin","runs_on":"macos-15-intel","qemu_platform":"x86_64-apple-darwin"},{"platform":"aarch64-apple-darwin","runs_on":"macos-15","qemu_platform":"aarch64-apple-darwin"}]}' || '{"include":[{"platform":"x86_64-pc-windows-msvc","runs_on":"windows-2022","qemu_platform":"x86_64-w64-mingw32"},{"platform":"x86_64-unknown-linux-gnu","runs_on":"ubuntu-22.04","qemu_platform":"x86_64-linux-gnu"},{"platform":"aarch64-unknown-linux-gnu","runs_on":"ubuntu-22.04-arm","qemu_platform":"aarch64-linux-gnu"}]}') }}
     runs-on: ${{ matrix.runs_on }}
     defaults:
       run:
@@ -365,13 +368,6 @@ jobs:
           pattern: dist-qemu-*-${{ matrix.qemu_platform }}
           run-id: 51555368693
           github-token: ${{ github.token }}
-          path: qemu-dist
-          merge-multiple: true
-
-      - uses: actions/download-artifact@v8
-        if: needs.Vars.outputs.RECOVER == 'true' && matrix.qemu_platform == 'aarch64-apple-darwin'
-        with:
-          pattern: dist-qemu-*-${{ matrix.qemu_platform }}
           path: qemu-dist
           merge-multiple: true
 
@@ -542,7 +538,7 @@ jobs:
           if-no-files-found: error
 
   Upload:
-    if: needs.Vars.outputs.RELEASE_TAG != ''
+    if: always() && needs.Vars.outputs.RELEASE_TAG != '' && needs.cli.result == 'success' && needs.desktop.result == 'success' && needs.wasm.result == 'success' && (needs.Build.result == 'success' || needs.Vars.outputs.RECOVER == 'true')
     # eink-qemu: the browser build and its smoke test, and the desktop app, must pass too
     needs: [ Vars, Build, cli, wasm, desktop ]
     runs-on: ubuntu-24.04
@@ -624,7 +620,7 @@ jobs:
       - uses: actions/download-artifact@v8
         if: needs.Vars.outputs.RECOVER == 'true'
         with:
-          pattern: dist-qemu-*
+          pattern: dist-qemu-*-x86_64-linux-gnu
           run-id: 51555368693
           github-token: ${{ github.token }}
           path: dist
@@ -632,7 +628,17 @@ jobs:
       - uses: actions/download-artifact@v8
         if: needs.Vars.outputs.RECOVER == 'true'
         with:
-          pattern: dist-qemu-*
+          pattern: dist-qemu-*-aarch64-linux-gnu
+          run-id: 51555368693
+          github-token: ${{ github.token }}
+          path: dist
+
+      - uses: actions/download-artifact@v8
+        if: needs.Vars.outputs.RECOVER == 'true'
+        with:
+          pattern: dist-qemu-*-x86_64-w64-mingw32
+          run-id: 51555368693
+          github-token: ${{ github.token }}
           path: dist
 
       - uses: actions/download-artifact@v8
