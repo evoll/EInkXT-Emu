@@ -21,10 +21,12 @@ fi
 export VCPKG_MAX_CONCURRENCY=${VCPKG_MAX_CONCURRENCY:-3}
 export VCPKG_DEFAULT_BINARY_CACHE="${VCPKG_DEFAULT_BINARY_CACHE:-$work/cache}"
 mkdir -p "$VCPKG_DEFAULT_BINARY_CACHE"
+python3 "$scripts/prepare-gcrypt-port.py" "$vcpkg/ports/libgcrypt" "$work/overlay-ports/libgcrypt"
 for triplet in arm64-eink x64-eink; do
   "$vcpkg/vcpkg" install glib libgcrypt libpng libslirp pixman sdl2 \
     --triplet "$triplet" --host-triplet arm64-osx \
-    --overlay-triplets="$scripts/triplets" --x-install-root="$work/installed"
+    --overlay-triplets="$scripts/triplets" --overlay-ports="$work/overlay-ports" \
+    --x-install-root="$work/installed"
 done
 
 # Meson asks pkg-config for both public and private static link flags. Keep

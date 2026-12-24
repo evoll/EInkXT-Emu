@@ -20,3 +20,7 @@ The build requires Xcode command-line tools, Homebrew for build tools, and
 Rosetta for the x86_64 execution test. The app is ad-hoc signed. Static
 third-party libraries retain their respective licenses. The dependency
 versions are pinned by the vcpkg revision in `build-qemu.sh`.
+
+The x86_64 libgcrypt port disables assembly to avoid unresolved MPI symbols
+in the cross-built static archive. The overlay is generated from the pinned
+port and rejects unexpected port layouts. The ARM64 port retains its defaults.

@@ -30,6 +30,7 @@ jobs:
         run: |
           bash -n .github/workflows/scripts/macos-universal/build-qemu.sh
           python3 .github/workflows/scripts/macos-universal/test_stage.py -v
+          python3 .github/workflows/scripts/macos-universal/test_gcrypt_port.py -v
 
   universal:
     needs: validate
