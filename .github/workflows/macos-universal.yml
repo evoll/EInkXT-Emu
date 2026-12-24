@@ -55,6 +55,11 @@ jobs:
         with:
           path: ${{ runner.temp }}/eink-vcpkg-cache
           key: macos-universal-vcpkg-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/scripts/macos-universal/**') }}
+      - name: Enable x86_64 execution for cross-build checks
+        run: |
+          if ! arch -x86_64 /usr/bin/true; then
+            sudo softwareupdate --install-rosetta --agree-to-license
+          fi
       - name: Install build tools
         timeout-minutes: 20
         env:
@@ -102,11 +107,11 @@ jobs:
             lipo -verify_arch arm64 x86_64 "$binary"
           done
           codesign --verify --deep --strict "$app"
-          if ! arch -x86_64 /usr/bin/true; then
-            sudo softwareupdate --install-rosetta --agree-to-license
-          fi
           for cpu in arm64 x86_64; do
             arch "-$cpu" "$app/Contents/MacOS/eink-qemu" --version
+            for qemu in qemu-system-xtensa qemu-system-riscv32; do
+              arch "-$cpu" "$app/Contents/Resources/qemu/bin/$qemu" -machine none -netdev help | grep vmnet-bridged
+            done
             EINK_SMOKE_ARCH="$cpu" python3 ../../.github/workflows/scripts/smoke-bundled-qemu.py \
               "$app/Contents/Resources/qemu"
           done
