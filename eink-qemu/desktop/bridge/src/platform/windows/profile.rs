@@ -6,6 +6,11 @@ use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, ffi::OsStr, net::IpAddr, time::Duration};
 
 fn invalid() -> BridgeError { BridgeError::new("EHOSTNETWORK", "Windows returned incomplete host network settings.") }
+fn invalid_at(stage: &str) -> BridgeError {
+    let mut error = invalid();
+    error.detail = Some(format!("Network inspection: {stage}."));
+    error
+}
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all="PascalCase", deny_unknown_fields)]
 pub struct Interface<T = u32> {
@@ -126,8 +131,14 @@ impl Snapshot {
         let arguments=["-NoProfile","-NonInteractive","-Command",&script].map(OsStr::new);
         let output=windows_command::run(Tool::PowerShell,&arguments,Duration::from_secs(120))
             .and_then(|output|output.checked()).map_err(|error|error.context("Read Windows connection settings"))?;
-        let mut snapshot: Self=serde_json::from_slice(&output.stdout).map_err(|_| invalid())?;
-        snapshot.normalize()?;
+        let mut snapshot: Self=serde_json::from_slice(&output.stdout)
+            .map_err(|_| invalid_at("Windows returned an unexpected snapshot format"))?;
+        snapshot.normalize().map_err(|mut error| {
+            if error.detail.is_none() {
+                error.detail = invalid_at("a snapshot field could not be validated").detail;
+            }
+            error
+        })?;
         if snapshot.active_addresses.iter().any(|address| address.address_state.is_none()) { return Err(invalid()); }
         snapshot.require_restorable()?;
         if snapshot.guid != id || !snapshot.instance_id.eq_ignore_ascii_case(&expected.instance_id)
@@ -136,7 +147,9 @@ impl Snapshot {
     }
     pub fn normalize(&mut self) -> Result<(), BridgeError> {
         self.guid=windows_device::guid(&self.guid)?;
-        if self.interfaces.len()!=2 || self.dns.len()!=2 || self.dns_client.len()!=1 || self.manual_dns.len()!=2 { return Err(invalid()); }
+        if self.interfaces.len()!=2 || self.dns.len()!=2 || self.dns_client.len()!=1 || self.manual_dns.len()!=2 {
+            return Err(invalid_at("IPv4/IPv6 interface or DNS settings are missing"));
+        }
         self.dns.sort_by_key(|i|i.address_family);
         if self.dns.iter().map(|i|i.address_family).collect::<Vec<_>>()!=[2,23] {return Err(invalid());}
         self.interfaces.sort_by_key(|i|i.address_family);
@@ -206,7 +219,7 @@ impl Snapshot {
         if self.legacy.as_ref().is_none_or(|legacy|legacy.manual_servers.is_none()) || self.persistent_interfaces.is_none() || self.configured_dhcp.is_none()
             || self.addresses.iter().any(|value|value.valid_lifetime_ticks.is_none() || value.preferred_lifetime_ticks.is_none())
             || self.routes.iter().any(|value|value.valid_lifetime_ticks.is_none() || value.preferred_lifetime_ticks.is_none()) {
-            return Err(invalid());
+            return Err(invalid_at("restoration metadata is missing"));
         }
         Ok(())
     }

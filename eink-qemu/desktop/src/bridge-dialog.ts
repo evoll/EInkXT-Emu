@@ -62,6 +62,7 @@ export function bridgeView(state: BridgeUiState) {
         : state.error?.code === 'ECLEANUP' ? 'Removal needs attention'
         : state.error?.code === 'EAUTHCANCELLED' ? 'Authorization cancelled' : 'Setup could not finish';
       view.message = state.error?.message ?? 'Check the connection and try again.';
+      if (state.error?.detail) view.message += `\n${state.error.detail}`;
       if (state.operation) view.retryRecovery = state.error?.code === 'EROLLBACK' ? 'Retry restoration'
         : state.error?.code === 'ECLEANUP' ? 'Retry cleanup' : null;
       if (state.saveFailed) {
@@ -75,7 +76,8 @@ export function bridgeView(state: BridgeUiState) {
 
 function nativeError(error: unknown): BridgeError {
   if (error && typeof error === 'object' && 'code' in error && 'message' in error) {
-    return { code: String(error.code), message: String(error.message) };
+    return { code: String(error.code), message: String(error.message),
+      ...('detail' in error && typeof error.detail === 'string' ? { detail: error.detail } : {}) };
   }
   return { code: 'EBRIDGE', message: error instanceof Error ? error.message : String(error) };
 }

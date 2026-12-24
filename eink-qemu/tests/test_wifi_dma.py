@@ -327,6 +327,7 @@ class WifiActionFrames(WifiHarness):
             self.command(f'write {WIFI + offset:#x} 6 0x{address.hex()}')
         for destination, ethertype in [
             (bytes.fromhex('525400123456'), b'\x08\x00'),
+            (bytes.fromhex('525400123456'), b'\x08\x06'),  # unicast ARP
             (b'\xff' * 6, b'\x08\x06'),
             (bytes.fromhex('01005e0000fb'), b'\x08\x00'),
         ]:

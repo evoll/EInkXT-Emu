@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { bridgeView } from '../desktop/src/bridge-dialog.ts';
+
+test('bridge failures show the native inspection detail', () => {
+  const view = bridgeView({ ...initialBridgeState(), step: 'failed',
+    error: { code: 'EHOSTNETWORK', message: 'Windows returned incomplete host network settings.',
+      detail: 'Network inspection: IPv4/IPv6 interface or DNS settings are missing.' } });
+  assert.match(view.message, /IPv4\/IPv6 interface or DNS settings are missing/);
+});
 import { initialBridgeState, reduceBridge } from '../desktop/src/bridge-state.ts';
 
 const operation = { id:'a'.repeat(32), revision:3, state:'ready', stage:'Bridge ready', confirmationDeadline:null, rebootRequired:false, error:null };

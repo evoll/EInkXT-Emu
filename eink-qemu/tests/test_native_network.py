@@ -54,6 +54,9 @@ class NativeStation(wifi.WifiHarness):
         while time.monotonic() < deadline:
             frame = self.receive_frame(deadline)
             if frame[6:8] == b'\x08\x06' and frame[14:16] == b'\x00\x02':
+                # Ethernet source and ARP sender hardware address must agree.
+                # Rewriting the latter poisons the guest's gateway ARP cache.
+                self.assertEqual(frame[8 + 8:8 + 14], GATEWAY_MAC)
                 break
         else:
             self.fail('slirp did not answer ARP')

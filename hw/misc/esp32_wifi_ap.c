@@ -395,21 +395,16 @@ static ssize_t Esp32_WLAN_receive(NetClientState *ncs,
              memcpy(s->ap_macaddr,s->associated_ap_macaddr,6);
 
             if(s->ap_state==Esp32_WLAN__STATE_STA_ASSOCIATED) {
-                frame->frame_control.flags=1;
-                // if it's an arp request put the correct reply mac address in the packet
-                if( frame->data_and_fcs[6]==8 && frame->data_and_fcs[7]==6) {
-                    memcpy(frame->data_and_fcs+16,s->macaddr,6);
-                }
+                /* The backend supplies Ethernet frames from the AP. They
+                 * arrive at the station with FromDS set, including after
+                 * DHCP has completed. */
+                frame->frame_control.flags=2;
             }
         }
         else{
             memcpy(frame->destination_address, s->softap_macaddr,6);
             if(s->ap_state==Esp32_WLAN__STATE_STA_ASSOCIATED) {
                 frame->frame_control.flags=1;
-                // if it's an arp request put the correct reply mac address in the packet
-                if( frame->data_and_fcs[6]==8 && frame->data_and_fcs[7]==6) {
-                    memcpy(frame->data_and_fcs+16,s->ap_macaddr,6);
-                }
             }
         }
 
@@ -545,8 +540,7 @@ static ssize_t Esp32_WLAN_receive(NetClientState *ncs,
           return size;
         }
         Esp32_WLAN_init_ap_frame(s, frame);
-        if (s->mode == Esp32_Mode_Station &&
-            s->ap_state != Esp32_WLAN__STATE_STA_ASSOCIATED) {
+        if (s->mode == Esp32_Mode_Station) {
             /* FromDS: address 1 is the final destination, address 2 the AP,
              * and address 3 the original Ethernet sender. */
             memcpy(frame->destination_address, buf, 6);
@@ -851,8 +845,7 @@ void Esp32_WLAN_handle_frame(Esp32WifiState *s, struct mac80211_frame *frame)
                 memcpy(frame1->destination_address,frame->source_address,6);
                 send_single_frame(s,0,frame1);
                 //memcpy(s->ap_macaddr,(uint8_t[]){0x10,0x01,0x00,0xc4,0x0a,0x25},sizeof(s->ap_macaddr));
-                //memcpy(s->associated_ap_macaddr,s->ap_macaddr,sizeof(s->ap_macaddr));
-                memcpy(s->associated_ap_macaddr,s->macaddr,sizeof(s->macaddr));
+                memcpy(s->associated_ap_macaddr,s->ap_macaddr,6);
                 s->ap_state=Esp32_WLAN__STATE_STA_ASSOCIATED;
                 if(DEBUG) printf("Dhcp received addr %d.%d.%d.%d\n",req->dhcp.yiaddr[0],req->dhcp.yiaddr[1],req->dhcp.yiaddr[2],req->dhcp.yiaddr[3]);
             }
