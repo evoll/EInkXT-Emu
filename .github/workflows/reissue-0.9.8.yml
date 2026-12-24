@@ -1,0 +1,53 @@
+name: Reissue 0.9.8 after runner allocation failure
+
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/reissue-0.9.8.yml']
+
+jobs:
+  reissue:
+    if: contains(github.event.head_commit.message, '[core-release-retry]')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - name: Replace superseded release tag and dispatch core build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TARGET_SHA: ${{ github.sha }}
+          BASE_SHA: 468c033779aaaa0b446ed8a979860197c4b4e4b8
+        run: |
+          set -euo pipefail
+          head=$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)
+          [[ "$head" == "$TARGET_SHA" ]]
+          # Only workflow changes may reuse the previously verified source.
+          gh api "repos/$GH_REPO/compare/$BASE_SHA...$TARGET_SHA" --jq '
+            .status == "ahead" and (.files | length == 2) and
+            ([.files[].filename] | all(. == ".github/workflows/build.yml" or . == ".github/workflows/reissue-0.9.8.yml"))' | grep -qx true
+          sha=$(gh api "repos/$GH_REPO/actions/runs/51634968382" --jq .head_sha)
+          [[ "$sha" == "$BASE_SHA" ]]
+          status=$(gh api "repos/$GH_REPO/actions/runs/51634968382" --jq .status)
+          if [[ "$status" != completed ]]; then
+            gh run cancel 51634968382
+            for i in $(seq 1 60); do
+              status=$(gh api "repos/$GH_REPO/actions/runs/51634968382" --jq .status)
+              [[ "$status" == completed ]] && break
+              sleep 5
+            done
+            [[ "$status" == completed ]]
+          fi
+          tag_sha=$(gh api "repos/$GH_REPO/git/ref/tags/0.9.8" --jq .object.sha)
+          if [[ "$tag_sha" != "$TARGET_SHA" ]]; then
+            [[ "$tag_sha" == "$BASE_SHA" ]]
+            if gh release view 0.9.8 >/dev/null 2>&1; then
+              gh release delete 0.9.8 --cleanup-tag --yes
+            else
+              gh api --method DELETE "repos/$GH_REPO/git/refs/tags/0.9.8"
+            fi
+            gh api --method POST "repos/$GH_REPO/git/refs" \
+              -f ref=refs/tags/0.9.8 -f sha="$TARGET_SHA"
+          fi
+          gh workflow run build.yml --ref 0.9.8

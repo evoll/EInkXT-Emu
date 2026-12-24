@@ -8,6 +8,11 @@ on:
     tags: [ '[0-9]+.[0-9]+.[0-9]+*' ]
   pull_request:
   workflow_dispatch:
+    inputs:
+      macos_only:
+        description: Build the optional macOS package for an existing release
+        type: boolean
+        default: false
 
 # eink-qemu: a newer push to the same branch or PR cancels the older run
 concurrency:
@@ -22,6 +27,7 @@ env:
 jobs:
 
   Vars:
+    if: github.event_name != 'push' || !contains(github.event.head_commit.message, '[core-release-retry]')
     runs-on: ubuntu-24.04
     outputs:
       VERSION: ${{ steps.Vars.outputs.VERSION }}
@@ -73,7 +79,7 @@ jobs:
       # Intel runner allocation stalled before job setup; Universal 2 packaging
       # remains a separate follow-up until an x86_64 slice is available.
       max-parallel: 3
-      matrix: ${{ fromJSON(startsWith(github.ref, 'refs/tags/') && '{"include":[{"platform":"x86_64-linux-gnu","runs_on":"ubuntu-22.04","container":"ubuntu:22.04","shell":"bash -e {0}","run_prerequisites":"./.github/workflows/scripts/prerequisites-native.sh","run_configure":"./.github/workflows/scripts/configure-native.sh","target":"xtensa-softmmu"},{"platform":"x86_64-linux-gnu","runs_on":"ubuntu-22.04","container":"ubuntu:22.04","shell":"bash -e {0}","run_prerequisites":"./.github/workflows/scripts/prerequisites-native.sh","run_configure":"./.github/workflows/scripts/configure-native.sh","target":"riscv32-softmmu"},{"platform":"aarch64-linux-gnu","runs_on":"ubuntu-22.04-arm","container":"ubuntu:22.04","shell":"bash -e {0}","run_prerequisites":"./.github/workflows/scripts/prerequisites-native.sh","run_configure":"./.github/workflows/scripts/configure-native.sh","target":"xtensa-softmmu"},{"platform":"aarch64-linux-gnu","runs_on":"ubuntu-22.04-arm","container":"ubuntu:22.04","shell":"bash -e {0}","run_prerequisites":"./.github/workflows/scripts/prerequisites-native.sh","run_configure":"./.github/workflows/scripts/configure-native.sh","target":"riscv32-softmmu"},{"platform":"x86_64-w64-mingw32","runs_on":"windows-2022","shell":"msys2 {0}","run_configure":"./.github/workflows/scripts/configure-win.sh","target":"xtensa-softmmu"},{"platform":"x86_64-w64-mingw32","runs_on":"windows-2022","shell":"msys2 {0}","run_configure":"./.github/workflows/scripts/configure-win.sh","target":"riscv32-softmmu"},{"platform":"aarch64-apple-darwin","runs_on":"macos-15","shell":"bash -e {0}","run_prerequisites":"./.github/workflows/scripts/prerequisites-macos.sh","run_configure":"./.github/workflows/scripts/configure-macos.sh","target":"xtensa-softmmu"},{"platform":"aarch64-apple-darwin","runs_on":"macos-15","shell":"bash -e {0}","run_prerequisites":"./.github/workflows/scripts/prerequisites-macos.sh","run_configure":"./.github/workflows/scripts/configure-macos.sh","target":"riscv32-softmmu"}]}' || '{"include":[{"platform":"x86_64-linux-gnu","runs_on":"ubuntu-22.04","container":"ubuntu:22.04","shell":"bash -e {0}","run_prerequisites":"./.github/workflows/scripts/prerequisites-native.sh","run_configure":"./.github/workflows/scripts/configure-native.sh","target":"xtensa-softmmu"},{"platform":"x86_64-linux-gnu","runs_on":"ubuntu-22.04","container":"ubuntu:22.04","shell":"bash -e {0}","run_prerequisites":"./.github/workflows/scripts/prerequisites-native.sh","run_configure":"./.github/workflows/scripts/configure-native.sh","target":"riscv32-softmmu"},{"platform":"aarch64-linux-gnu","runs_on":"ubuntu-22.04-arm","container":"ubuntu:22.04","shell":"bash -e {0}","run_prerequisites":"./.github/workflows/scripts/prerequisites-native.sh","run_configure":"./.github/workflows/scripts/configure-native.sh","target":"xtensa-softmmu"},{"platform":"aarch64-linux-gnu","runs_on":"ubuntu-22.04-arm","container":"ubuntu:22.04","shell":"bash -e {0}","run_prerequisites":"./.github/workflows/scripts/prerequisites-native.sh","run_configure":"./.github/workflows/scripts/configure-native.sh","target":"riscv32-softmmu"},{"platform":"x86_64-w64-mingw32","runs_on":"windows-2022","shell":"msys2 {0}","run_configure":"./.github/workflows/scripts/configure-win.sh","target":"xtensa-softmmu"},{"platform":"x86_64-w64-mingw32","runs_on":"windows-2022","shell":"msys2 {0}","run_configure":"./.github/workflows/scripts/configure-win.sh","target":"riscv32-softmmu"}]}') }}
+      matrix: ${{ fromJSON(inputs.macos_only && '{"include":[{"platform":"aarch64-apple-darwin","runs_on":"macos-15","shell":"bash -e {0}","run_prerequisites":"./.github/workflows/scripts/prerequisites-macos.sh","run_configure":"./.github/workflows/scripts/configure-macos.sh","target":"xtensa-softmmu"},{"platform":"aarch64-apple-darwin","runs_on":"macos-15","shell":"bash -e {0}","run_prerequisites":"./.github/workflows/scripts/prerequisites-macos.sh","run_configure":"./.github/workflows/scripts/configure-macos.sh","target":"riscv32-softmmu"}]}' || '{"include":[{"platform":"x86_64-linux-gnu","runs_on":"ubuntu-22.04","container":"ubuntu:22.04","shell":"bash -e {0}","run_prerequisites":"./.github/workflows/scripts/prerequisites-native.sh","run_configure":"./.github/workflows/scripts/configure-native.sh","target":"xtensa-softmmu"},{"platform":"x86_64-linux-gnu","runs_on":"ubuntu-22.04","container":"ubuntu:22.04","shell":"bash -e {0}","run_prerequisites":"./.github/workflows/scripts/prerequisites-native.sh","run_configure":"./.github/workflows/scripts/configure-native.sh","target":"riscv32-softmmu"},{"platform":"aarch64-linux-gnu","runs_on":"ubuntu-22.04-arm","container":"ubuntu:22.04","shell":"bash -e {0}","run_prerequisites":"./.github/workflows/scripts/prerequisites-native.sh","run_configure":"./.github/workflows/scripts/configure-native.sh","target":"xtensa-softmmu"},{"platform":"aarch64-linux-gnu","runs_on":"ubuntu-22.04-arm","container":"ubuntu:22.04","shell":"bash -e {0}","run_prerequisites":"./.github/workflows/scripts/prerequisites-native.sh","run_configure":"./.github/workflows/scripts/configure-native.sh","target":"riscv32-softmmu"},{"platform":"x86_64-w64-mingw32","runs_on":"windows-2022","shell":"msys2 {0}","run_configure":"./.github/workflows/scripts/configure-win.sh","target":"xtensa-softmmu"},{"platform":"x86_64-w64-mingw32","runs_on":"windows-2022","shell":"msys2 {0}","run_configure":"./.github/workflows/scripts/configure-win.sh","target":"riscv32-softmmu"}]}') }}
 
     runs-on: ${{ matrix.runs_on }}
     container:
@@ -259,7 +265,7 @@ jobs:
     strategy:
       fail-fast: false
       max-parallel: 3
-      matrix: ${{ fromJSON(startsWith(github.ref, 'refs/tags/') && '{"include":[{"platform":"x86_64-pc-windows-msvc","runs_on":"windows-2022"},{"platform":"x86_64-unknown-linux-gnu","runs_on":"ubuntu-22.04"},{"platform":"aarch64-unknown-linux-gnu","runs_on":"ubuntu-22.04-arm"},{"platform":"x86_64-apple-darwin","runs_on":"macos-15-intel"},{"platform":"aarch64-apple-darwin","runs_on":"macos-15"}]}' || '{"include":[{"platform":"x86_64-pc-windows-msvc","runs_on":"windows-2022"},{"platform":"x86_64-unknown-linux-gnu","runs_on":"ubuntu-22.04"},{"platform":"aarch64-unknown-linux-gnu","runs_on":"ubuntu-22.04-arm"}]}') }}
+      matrix: ${{ fromJSON(inputs.macos_only && '{"include":[{"platform":"aarch64-apple-darwin","runs_on":"macos-15"}]}' || '{"include":[{"platform":"x86_64-pc-windows-msvc","runs_on":"windows-2022"},{"platform":"x86_64-unknown-linux-gnu","runs_on":"ubuntu-22.04"},{"platform":"aarch64-unknown-linux-gnu","runs_on":"ubuntu-22.04-arm"}]}') }}
     runs-on: ${{ matrix.runs_on }}
     defaults:
       run:
@@ -329,7 +335,7 @@ jobs:
     strategy:
       fail-fast: false
       max-parallel: 3
-      matrix: ${{ fromJSON(startsWith(github.ref, 'refs/tags/') && '{"include":[{"platform":"x86_64-pc-windows-msvc","runs_on":"windows-2022","qemu_platform":"x86_64-w64-mingw32"},{"platform":"x86_64-unknown-linux-gnu","runs_on":"ubuntu-22.04","qemu_platform":"x86_64-linux-gnu"},{"platform":"aarch64-unknown-linux-gnu","runs_on":"ubuntu-22.04-arm","qemu_platform":"aarch64-linux-gnu"},{"platform":"aarch64-apple-darwin","runs_on":"macos-15","qemu_platform":"aarch64-apple-darwin"}]}' || '{"include":[{"platform":"x86_64-pc-windows-msvc","runs_on":"windows-2022","qemu_platform":"x86_64-w64-mingw32"},{"platform":"x86_64-unknown-linux-gnu","runs_on":"ubuntu-22.04","qemu_platform":"x86_64-linux-gnu"},{"platform":"aarch64-unknown-linux-gnu","runs_on":"ubuntu-22.04-arm","qemu_platform":"aarch64-linux-gnu"}]}') }}
+      matrix: ${{ fromJSON(inputs.macos_only && '{"include":[{"platform":"aarch64-apple-darwin","runs_on":"macos-15","qemu_platform":"aarch64-apple-darwin"}]}' || '{"include":[{"platform":"x86_64-pc-windows-msvc","runs_on":"windows-2022","qemu_platform":"x86_64-w64-mingw32"},{"platform":"x86_64-unknown-linux-gnu","runs_on":"ubuntu-22.04","qemu_platform":"x86_64-linux-gnu"},{"platform":"aarch64-unknown-linux-gnu","runs_on":"ubuntu-22.04-arm","qemu_platform":"aarch64-linux-gnu"}]}') }}
     runs-on: ${{ matrix.runs_on }}
     defaults:
       run:
@@ -517,12 +523,13 @@ jobs:
           if-no-files-found: error
 
   Upload:
-    if: startsWith(github.ref, 'refs/tags/')
+    if: startsWith(github.ref, 'refs/tags/') && !inputs.macos_only
     # eink-qemu: the browser build and its smoke test, and the desktop app, must pass too
     needs: [ Vars, Build, cli, wasm, desktop ]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      actions: write
     steps :
       # eink-qemu: changelog from commit subjects since the previous version tag.
       # GitHub's generated notes list merged pull requests, and this project
@@ -625,6 +632,34 @@ jobs:
           body_path: ${{ runner.temp }}/release-notes.md
           files: upload/*
 
+      - name: Attempt optional macOS build after the core release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run build.yml --ref "$GITHUB_REF_NAME" -f macos_only=true
+
+  Upload-macos:
+    if: inputs.macos_only && startsWith(github.ref, 'refs/tags/')
+    needs: [Build, cli, desktop]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist-desktop-aarch64-apple-darwin
+          path: macos-dist
+      - name: Attach optional Apple Silicon package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          mapfile -t files < <(find macos-dist -type f -name '*.dmg')
+          [[ ${#files[@]} == 1 ]]
+          (cd "$(dirname "${files[0]}")" && sha256sum "$(basename "${files[0]}")" > "$(basename "${files[0]}").sha256")
+          gh release upload "$GITHUB_REF_NAME" "${files[0]}" "${files[0]}.sha256" --clobber
+
   # Cancel only the superseded release run after verifying its commit.
   cancel-superseded-release:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[retry-macos-arm]')
@@ -689,6 +724,7 @@ jobs:
           fi
 
   wasm:
+    if: '!inputs.macos_only'
     needs: [ Vars ]
     outputs:
       pages_branch: ${{ env.WASM_PAGES_BRANCH }}
