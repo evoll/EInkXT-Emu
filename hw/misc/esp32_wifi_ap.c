@@ -109,8 +109,9 @@ static void Esp32_WLAN_inject_timer(void *opaque)
             qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) < frame->rx_deadline_ns) {
             /* The driver has not rearmed RX yet. Keep the packet at the
              * head, preserving order and applying backend backpressure. */
+            /* Avoid a busy timer when the configured frame delay is zero. */
             timer_mod(s->inject_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) +
-                      MAX(s->rx_frame_us, 1U) * 1000ULL);
+                      MAX(s->rx_frame_us, 1000U) * 1000ULL);
             return;
         }
         s->inject_queue_size--;
