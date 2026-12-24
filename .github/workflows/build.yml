@@ -30,7 +30,7 @@ jobs:
     steps:
       - id: Vars
         env:
-          RELEASE_REQUEST: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release: 0.9.8') }}
+          RELEASE_REQUEST: "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release: 0.9.8') }}"
         run: |
           echo "ref_type: ${{ github.ref_type }}"
           echo "ref: ${{ github.ref }}"
