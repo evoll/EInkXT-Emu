@@ -17,7 +17,7 @@ def smoke(root, target, machine):
         if key.startswith(("DYLD_", "LD_")):
             del env[key]
     if os.name == "nt":
-        system = Path(env["SystemRoot"])
+        system = Path(next(value for key, value in env.items() if key.upper() == "SYSTEMROOT"))
         env["PATH"] = os.pathsep.join(map(str, (binary.parent, system / "System32", system)))
     else:
         env["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin"
