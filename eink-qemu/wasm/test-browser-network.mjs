@@ -7,7 +7,7 @@ import tls from 'node:tls';
 import http from 'node:http';
 import https from 'node:https';
 import {createHash} from 'node:crypto';
-const {createBrowserNetwork, replyDatagram, parseRequest, resolveCorsRedirect, browserFetchTarget, browserRequestHeaders} = await import(
+const {createBrowserNetwork, replyDatagram, parseRequest, resolveCorsRedirect, browserFetchTarget, browserRequestHeaders, stockXotaName, readStockXota} = await import(
     new URL('../../build-wasm-deps/browser-net/build/browser-network.mjs', import.meta.url));
 const assets = new URL('../../build-wasm-deps/wifi-assets/', import.meta.url);
 const requests = [];
@@ -445,4 +445,65 @@ test('device headers stay on the original update API and never go to mirrors', (
     assert.equal(browserRequestHeaders(request, target).get('device_id'), 'synthetic-test-id');
     assert.equal(browserRequestHeaders(request, new URL('https://mirror.example/')).has('device_id'), false);
     assert.equal(browserRequestHeaders(request, target, true).has('device_id'), false);
+});
+
+test('stock CDN fallback accepts only matching local XOTA images', async () => {
+    const url = 'https://overseas-cdn-file.xteink.com/firmware/encrypted/model/update.xota';
+    assert.equal(stockXotaName(url), 'update.xota');
+    assert.equal(stockXotaName(url.replace('https:', 'http:')), null);
+    assert.equal(stockXotaName(url.replace('xteink.com', 'xteink.com.example.org')), null);
+    assert.equal(stockXotaName(url.replace('/encrypted/', '/other/')), null);
+    const bytes = new Uint8Array(32);
+    bytes.set([88, 79, 84, 65]);
+    const file = new File([bytes], 'update.xota');
+    assert.equal((await readStockXota(file, 'update.xota')).byteLength, 32);
+    await assert.rejects(readStockXota(file, 'other.xota'));
+    await assert.rejects(readStockXota(new File([new Uint8Array(32)], 'update.xota'), 'update.xota'));
+});
+
+test('user-selected XOTA is returned on the next guest retry', {timeout: 10000}, async () => {
+    let callbacks, select, finish, parts = [], attempts = 0;
+    const url = 'https://overseas-cdn-file.xteink.com/firmware/encrypted/model/update.xota';
+    const network = await createBrowserNetwork({
+        log() {},
+        fetchResource: async target => {
+            if (String(target).endsWith('index.json')) return new Response('', {status: 404});
+            attempts++;
+            throw new TypeError('CORS blocked');
+        },
+        onStockDownload(target, name, onFile) {
+            assert.equal(target.href, url);
+            assert.equal(name, 'update.xota');
+            select = onFile;
+        },
+        stackFactory: async cb => {
+            callbacks = cb;
+            return {_malloc: () => 1, _net_init: () => 0, _net_tick() {}, _free() {}, _net_abort() {},
+                HEAPU8: new Uint8Array(8192),
+                _net_write(id, ptr, len) { parts.push(Buffer.from(this.HEAPU8.slice(ptr, ptr + len))); return len; },
+                _net_end() { finish(); }};
+        }
+    });
+    async function request(id) {
+        parts = [];
+        const done = new Promise(resolve => { finish = resolve; });
+        callbacks.onOpen(id, true);
+        callbacks.onData(id, new TextEncoder().encode(
+            'GET /firmware/encrypted/model/update.xota HTTP/1.1\r\nHost: overseas-cdn-file.xteink.com\r\n\r\n'));
+        await done;
+        return Buffer.concat(parts);
+    }
+    try {
+        assert.match((await request(1)).toString(), /HTTP\/1.1 502/);
+        assert.equal(attempts, 3);
+        assert.equal(typeof select, 'function');
+        const image = new Uint8Array(32);
+        image.set([88, 79, 84, 65]);
+        select(await readStockXota(new File([image], 'update.xota'), 'update.xota'));
+        const response = await request(2);
+        assert.match(response.toString(), /HTTP\/1.1 200/);
+        assert.match(response.toString(), /Content-Length: 32/i);
+        assert.deepEqual(response.subarray(-32), Buffer.from(image));
+        assert.equal(attempts, 3);
+    } finally { network.close(); }
 });

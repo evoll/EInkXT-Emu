@@ -53,6 +53,75 @@ export function browserRequestHeaders(request, target, isMirror = false) {
     return headers;
 }
 
+// Some stock CDN responses omit CORS headers. A user can download the
+// encrypted file directly and explicitly select it for the next guest retry.
+const stockCdnHosts = new Set([
+    'overseas-cdn-file.xteink.com',
+    'overseas-static-file.xteink.com',
+    'overseas-static-file.oss-ap-southeast-1.aliyuncs.com'
+]);
+export function stockXotaName(input) {
+    const url = new URL(input);
+    if (url.protocol !== 'https:' || url.username || url.password || url.port ||
+        !stockCdnHosts.has(url.hostname) || !url.pathname.startsWith('/firmware/encrypted/')) return null;
+    const name = url.pathname.split('/').pop();
+    return /^[A-Za-z0-9_.-]+\.xota$/i.test(name) ? name : null;
+}
+
+export async function readStockXota(file, expectedName) {
+    if (!file || file.name !== expectedName || file.size < 20 || file.size > 32 * 1024 * 1024) {
+        throw new Error('Select the matching .xota file (maximum 32 MiB).');
+    }
+    const body = await file.arrayBuffer();
+    const magic = new Uint8Array(body, 0, 4);
+    if (String.fromCharCode(...magic) !== 'XOTA') throw new Error('The selected file is not an XOTA image.');
+    return body;
+}
+
+function showStockDownload(url, name, onFile) {
+    if (typeof document === 'undefined') return;
+    let panel = document.getElementById('stock-download-panel');
+    if (panel) return;
+    panel = document.createElement('section');
+    panel.id = 'stock-download-panel';
+    panel.setAttribute('role', 'dialog');
+    panel.setAttribute('aria-label', 'Stock firmware download');
+    Object.assign(panel.style, {position: 'fixed', bottom: '8px', left: '8px', right: '8px',
+        zIndex: '10000', background: '#fff', color: '#222', border: '1px solid #888',
+        borderRadius: '8px', padding: '12px', font: '14px system-ui', boxShadow: '0 2px 12px #0005'});
+    const title = document.createElement('strong');
+    title.textContent = 'Browser could not access the stock firmware CDN';
+    const info = document.createElement('p');
+    info.textContent = 'Download the file, select it here, then retry Update on the device. ' + name;
+    const link = document.createElement('a');
+    link.href = url.href;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.textContent = '1. Download from Xteink';
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.xota';
+    input.setAttribute('aria-label', '2. Select downloaded XOTA file');
+    input.style.display = 'block';
+    input.style.marginTop = '8px';
+    const status = document.createElement('p');
+    status.setAttribute('aria-live', 'polite');
+    input.onchange = async () => {
+        if (!input.files?.[0]) return;
+        try {
+            const body = await readStockXota(input.files[0], name);
+            onFile(body);
+            status.textContent = 'File ready. Retry Update on the device.';
+            input.disabled = true;
+        } catch (error) { status.textContent = error.message; }
+    };
+    const close = document.createElement('button');
+    close.textContent = 'Close';
+    close.onclick = () => panel.remove();
+    panel.append(title, info, link, input, status, close);
+    document.body.append(panel);
+}
+
 export function replyDatagram(service, request, now = Date.now()) {
     const view = new DataView(request.buffer, request.byteOffset, request.byteLength);
     if (service === 0) {
@@ -139,9 +208,9 @@ export function parseRequest(header, tls) {
 
 export async function createBrowserNetwork({assets = new URL('./wifi-assets/', import.meta.url),
     fetchResource = fetch, log = console.info, stackFactory = createStack,
-    securePage = globalThis.location?.protocol === 'https:'} = {}) {
+    securePage = globalThis.location?.protocol === 'https:', onStockDownload = showStockDownload} = {}) {
     const sessions = new Map(), frames = [];
-    let bytes = 0, closed = false, stack, timer;
+    let bytes = 0, closed = false, stack, timer, stockFile = null;
     const assetBase = new URL(assets);
     // Static mirrors are optional: a package may bundle files (CrossPoint
     // Reader's font catalog, prepare-wifi-assets.py) that the guest's
@@ -305,12 +374,24 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
             if (target.protocol !== originalTarget.protocol) {
                 log(`Browser Wi-Fi: HTTPS transport for ${target.hostname}${target.pathname}`);
             }
-            let response, fallbackUsed = false;
-            try {
+            let response, fallbackUsed = false, manualUsed = false;
+            const stockName = request.method === 'GET' ? stockXotaName(target) : null;
+            if (stockName && stockFile?.url === target.href) {
+                response = new Response(stockFile.body, {headers: {
+                    'content-type': 'application/octet-stream', 'content-length': String(stockFile.body.byteLength)
+                }});
+                manualUsed = true;
+            } else try {
                 response = await fetchWithRetry(target, {method: request.method, headers,
                     signal: session.abort.signal, credentials: 'omit', redirect: hasDeviceHeaders ? 'error' : 'follow'}, request.url);
             } catch (error) {
-                if (!fallback || session.abort.signal.aborted || !(error instanceof TypeError)) throw error;
+                if (session.abort.signal.aborted || !(error instanceof TypeError)) throw error;
+                if (stockName) {
+                    const url = new URL(target);
+                    onStockDownload(url, stockName, body => { if (!closed) stockFile = {url: url.href, body}; });
+                    log('Browser Wi-Fi: select the downloaded XOTA file, then retry Update');
+                }
+                if (!fallback) throw error;
                 response = await readFallback(fallback, {signal: session.abort.signal});
                 fallbackUsed = true;
             }
@@ -319,7 +400,7 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
                 response = await readFallback(fallback, {signal: session.abort.signal});
                 fallbackUsed = true;
             }
-            log(`Browser Wi-Fi: ${request.method} ${request.url.hostname}${request.url.pathname} → ${response.status}${route ? ' (static asset)' : fallbackUsed ? ' (verified CORS fallback)' : ''}`);
+            log(`Browser Wi-Fi: ${request.method} ${request.url.hostname}${request.url.pathname} → ${response.status}${route ? ' (static asset)' : manualUsed ? ' (user-selected XOTA)' : fallbackUsed ? ' (verified CORS fallback)' : ''}`);
             const statusText = response.statusText.replace(/[\r\n]/g, '');
             let head = `HTTP/1.1 ${response.status} ${statusText}\r\nConnection: close\r\n`;
             for (const name of ['content-type', 'content-range']) {
@@ -334,7 +415,7 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
             // cross-origin callers. For bounded downloads, measure the decoded
             // body before sending a length to firmware that needs it for OTA.
             // Large or unknown responses remain streaming and use chunk framing.
-            let length = (request.method === 'HEAD' || route || fallbackUsed) && !response.headers.has('content-encoding') ?
+            let length = (request.method === 'HEAD' || route || fallbackUsed || manualUsed) && !response.headers.has('content-encoding') ?
                 declaredLength : null;
             let reader = !noBody ? response.body?.getReader() : null;
             let prefix = [];
@@ -415,6 +496,8 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
         close() {
             if (closed) return;
             closed = true;
+            stockFile = null;
+            if (typeof document !== 'undefined') document.getElementById('stock-download-panel')?.remove();
             clearInterval(timer);
             for (const id of [...sessions.keys()]) stack._net_abort(id);
             stack._free(scratch);
