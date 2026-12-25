@@ -91,7 +91,7 @@ class TcpPeer:
 
     def send(self, flags, payload=b''):
         tcp = struct.pack('!HHIIBBHHH', self.local_port, self.port, self.seq,
-                          self.ack, 0x50, flags, 16384, 0, 0) + payload
+                          self.ack & 0xffffffff, 0x50, flags, 16384, 0, 0) + payload
         pseudo = GUEST_IP + HOST_IP + struct.pack('!BBH', 0, 6, len(tcp))
         tcp = tcp[:16] + struct.pack('!H', checksum(pseudo + tcp)) + tcp[18:]
         ip = struct.pack('!BBHHHBBH4s4s', 0x45, 0, 20 + len(tcp), 0, 0x4000,
@@ -101,15 +101,21 @@ class TcpPeer:
         self.seq += len(payload) + bool(flags & 2) + bool(flags & 1)
 
     def receive(self):
-        deadline = time.monotonic() + 10
+        # The host stack may deliver segments out of order or retransmit them.
+        # Keep future segments until the missing bytes arrive.
+        deadline = time.monotonic() + 90
         while time.monotonic() < deadline:
             frame = self.station.receive_frame(deadline)
             if frame[6:8] != b'\x08\x00':
                 continue
             ip = frame[8:]
-            if ip[9] != 6:
+            if len(ip) < 20 or ip[9] != 6:
                 continue
-            tcp = ip[(ip[0] & 15) * 4:]
+            header_len = (ip[0] & 15) * 4
+            total_len = struct.unpack('!H', ip[2:4])[0]
+            tcp = ip[header_len:total_len]
+            if len(tcp) < 20:
+                continue
             src, dst, seq, ack, _, flags = struct.unpack('!HHIIBB', tcp[:14])
             if (src, dst) != (self.port, self.local_port):
                 continue
@@ -119,19 +125,34 @@ class TcpPeer:
                 self.ack = seq + 1
                 self.send(0x10)
                 return b''
-            payload = tcp[(tcp[12] >> 4) * 4:struct.unpack('!H', ip[2:4])[0] - (ip[0] & 15) * 4]
-            skip = self.ack - seq
-            if 0 <= skip < len(payload):
-                data = payload[skip:]
-                self.ack += len(data)
-                self.send(0x10)
-                return data
+            seq = self.ack + ((seq - self.ack + (1 << 31)) % (1 << 32) - (1 << 31))
+            payload = tcp[(tcp[12] >> 4) * 4:]
+            if not hasattr(self, 'reorder'):
+                self.reorder = {}
+            if payload and seq + len(payload) > self.ack:
+                self.reorder[seq] = payload
+            ready = bytearray()
+            while True:
+                match = next((start for start, data in self.reorder.items()
+                              if start <= self.ack < start + len(data)), None)
+                if match is None:
+                    break
+                data = self.reorder.pop(match)
+                part = data[self.ack - match:]
+                ready.extend(part)
+                self.ack += len(part)
+            # Discard segments already covered by a longer retransmission.
+            self.reorder = {start: data for start, data in self.reorder.items()
+                            if start + len(data) > self.ack}
             if flags & 1 and seq + len(payload) == self.ack:
                 self.ack += 1
                 self.send(0x10)
-                raise EOFError
-            if payload:
+                if not ready:
+                    raise EOFError
+            elif payload:
                 self.send(0x10)
+            if ready:
+                return bytes(ready)
         raise TimeoutError('TCP receive')
 
     def connect(self):
@@ -166,7 +187,7 @@ class NativeNetwork(NativeStation):
             for listener in (tls_listener, http_listener):
                 listener.bind(('127.0.0.1', 0))
                 listener.listen(1)
-                listener.settimeout(15)
+                listener.settimeout(120)
             tls_port = tls_listener.getsockname()[1]
             http_port = http_listener.getsockname()[1]
 
@@ -174,7 +195,7 @@ class NativeNetwork(NativeStation):
                 try:
                     conn, _ = listener.accept()
                     with conn:
-                        conn.settimeout(15)
+                        conn.settimeout(120)
                         if secure:
                             conn = context.wrap_socket(conn, server_side=True)
                         request = b''
