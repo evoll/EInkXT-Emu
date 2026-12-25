@@ -30,14 +30,21 @@ def verify_dependencies(path, arches=ARCHES):
             raise SystemExit(f"{path} ({arch}) depends on non-system library {name}")
 
 
+def sign_binary(path):
+    # Archive extraction and copy operations can preserve Finder/resource-fork
+    # attributes, which codesign rejects even for ad-hoc signatures.
+    subprocess.run(["xattr", "-c", str(path)], check=True)
+    subprocess.run(["codesign", "--force", "--sign", "-", str(path)], check=True)
+    subprocess.run(["codesign", "--verify", "--strict", str(path)], check=True)
+
+
 def verify_slice(path, arch):
     if not path.is_file():
         raise SystemExit(f"Missing slice: {path}")
     if output("lipo", "-archs", str(path)).split() != [arch]:
         raise SystemExit(f"Expected only {arch} in {path}")
     verify_dependencies(path, (arch,))
-    subprocess.run(["codesign", "--force", "--sign", "-", str(path)], check=True)
-    subprocess.run(["codesign", "--verify", "--strict", str(path)], check=True)
+    sign_binary(path)
 
 
 def merge(inputs, destination):
@@ -49,7 +56,7 @@ def merge(inputs, destination):
     subprocess.run(["lipo", str(destination), "-verify_arch", *ARCHES], check=True)
     destination.chmod(0o755)
     verify_dependencies(destination)
-    subprocess.run(["codesign", "--force", "--sign", "-", str(destination)], check=True)
+    sign_binary(destination)
 
 
 def unpack(archives, destination, project, version):

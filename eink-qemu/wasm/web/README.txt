@@ -102,8 +102,9 @@ picco1.0.2920.bin, or use ?device=picco. Its app is copied unchanged to 0xE0000 
 the app limit is 0xE70000 bytes. The recovery slot stays erased. Controls are
 Up, Down, Power and touch. Frontlight brightness and touch firmware updates
 are not simulated.
-Picco keeps its guest clock paced even in Turbo mode so clicks retain their
-duration. Turbo still speeds up peripheral timing; ?sleep=off disables pacing
+Picco, X4 Classic and X4 Pro keep their guest clocks paced in Turbo mode so
+clicks retain their duration. Turbo still speeds up peripheral timing;
+?sleep=off disables pacing
 for benchmarks.
 
 The server sets COOP and COEP for SharedArrayBuffer and pthreads. For a remote

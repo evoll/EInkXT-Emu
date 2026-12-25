@@ -493,7 +493,7 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
             signal.addEventListener('abort', abort, {once: true});
         });
     }
-    async function fetchWithRetry(target, options, requestUrl) {
+    async function fetchWithRetry(target, options, requestUrl, retryTypeErrors = true) {
         let lastResponse = null;
         for (let attempt = 0;; attempt++) {
             try {
@@ -505,7 +505,8 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
                 }
                 await response.body?.cancel().catch(() => {});
             } catch (error) {
-                if (!['GET', 'HEAD'].includes(options.method) || options.signal.aborted || error?.name === 'AbortError' ||
+                if (!retryTypeErrors || !['GET', 'HEAD'].includes(options.method) ||
+                    options.signal.aborted || error?.name === 'AbortError' ||
                     !(error instanceof TypeError)) throw error;
                 if (attempt >= retryDelays.length) throw error;
             }
@@ -559,6 +560,7 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
             }
             let response, fallbackUsed = false, manualUsed = false, bridgeUsed = false;
             const stockName = request.method === 'GET' ? stockXotaName(target) : null;
+            const stockBridgeUrl = stockName ? stockBridgeTarget(target, stockBridge) : null;
             if (stockName && stockFile?.url === target.href) {
                 response = new Response(stockFile.body, {headers: {
                     'content-type': 'application/octet-stream', 'content-length': String(stockFile.body.byteLength)
@@ -570,10 +572,10 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
                 response = await fetchWithRetry(target, {method: request.method, headers,
                     ...(hasBody && session.body.length ? {body: session.body} : {}),
                     signal: session.abort.signal, credentials: 'omit',
-                    redirect: sensitive || hasBody ? 'error' : 'follow'}, request.url);
+                    redirect: sensitive || hasBody ? 'error' : 'follow'}, request.url, !stockBridgeUrl);
             } catch (error) {
                 if (session.abort.signal.aborted || !(error instanceof TypeError)) throw error;
-                const bridge = stockName ? stockBridgeTarget(target, stockBridge) : null;
+                const bridge = stockBridgeUrl;
                 if (bridge) {
                     try {
                         response = await fetchWithRetry(bridge, {method: 'GET', headers: new Headers(),

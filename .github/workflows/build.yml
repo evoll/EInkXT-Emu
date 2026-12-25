@@ -423,7 +423,7 @@ jobs:
 
       - uses: actions/setup-node@v6
         with:
-          node-version: '26'
+          node-version: '24'
       - name: Install pnpm
         run: npm install --global pnpm@12.5.1
 
@@ -650,7 +650,7 @@ jobs:
         run: python3 scripts/ci/macos-universal/stage.py macos-dist "$RUNNER_TEMP/eink-desktop-slices"
       - uses: actions/setup-node@v6
         with:
-          node-version: '26'
+          node-version: '24'
       - name: Install pnpm
         run: npm install --global pnpm@12.5.1
       - name: Install front-end dependencies
@@ -801,7 +801,7 @@ jobs:
           mv -v ${DIST_FILE_LIST} upload/
 
       - name: Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           draft: false
           # eink-qemu: tags with a suffix (0.2.0-rc1) are pre-releases
@@ -835,7 +835,7 @@ jobs:
           actions-cache-folder: emsdk-cache
       - uses: actions/setup-node@v6
         with:
-          node-version: '26'
+          node-version: '24'
       # eink-qemu: the page is the desktop app's front end built for the browser (package-web.sh)
       - name: Install pnpm
         run: npm install --global pnpm@12.5.1
@@ -847,6 +847,11 @@ jobs:
           python3 scripts/ci/macos-universal/test_package.py -v
       - name: Test browser modules and shared front end
         run: node --test eink-qemu/wasm/web/*.test.mjs eink-qemu/tests/*.mjs
+      - name: Test optional TLS relay
+        run: |
+          python3 -m venv "$RUNNER_TEMP/relay-venv"
+          "$RUNNER_TEMP/relay-venv/bin/pip" install -r eink-qemu/wasm/tls-relay/requirements.txt
+          "$RUNNER_TEMP/relay-venv/bin/python" eink-qemu/wasm/tls-relay/test_server.py
       - name: Test reproducible SD images
         run: python3 -m unittest eink-qemu.tests.test_mksd
       - name: Test native launcher options

@@ -7,7 +7,7 @@ from unittest.mock import patch
 from websockets.asyncio.server import serve
 from websockets.asyncio.client import connect
 
-spec = importlib.util.spec_from_file_location("relay", str(Path(__file__).with_name("tls-relay.py")))
+spec = importlib.util.spec_from_file_location("relay", str(Path(__file__).with_name("server.py")))
 relay = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(relay)
 

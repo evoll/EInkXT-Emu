@@ -38,6 +38,17 @@ class StageTests(unittest.TestCase):
                         with self.assertRaisesRegex(SystemExit, "Expected only arm64"):
                             stage.verify_slice(binary, "arm64")
 
+    def test_signing_clears_attributes_before_signing_and_verifying(self):
+        path = Path("binary")
+        with patch.object(stage.subprocess, "run") as run:
+            stage.sign_binary(path)
+        self.assertEqual([call.args[0] for call in run.call_args_list], [
+            ["xattr", "-c", str(path)],
+            ["codesign", "--force", "--sign", "-", str(path)],
+            ["codesign", "--verify", "--strict", str(path)],
+        ])
+        self.assertTrue(all(call.kwargs["check"] for call in run.call_args_list))
+
     def test_missing_slice_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             with self.assertRaisesRegex(SystemExit, "Missing slice"):

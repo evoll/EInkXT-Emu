@@ -1,0 +1,22 @@
+[Unit]
+Description=EInkXT browser TLS relay
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=einkxt-relay
+Group=einkxt-relay
+EnvironmentFile=/etc/einkxt-relay.env
+WorkingDirectory=/opt/einkxt-relay
+ExecStart=/opt/einkxt-relay/.venv/bin/python /opt/einkxt-relay/server.py
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

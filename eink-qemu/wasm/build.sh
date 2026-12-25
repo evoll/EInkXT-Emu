@@ -32,7 +32,7 @@ esac
 # instead of crossing into JavaScript exception handlers on every access.
 export CFLAGS="-O3 -pthread -DWASM_BIGINT -sMEMORY64=$MEMORY64 -sSUPPORT_LONGJMP=wasm"
 export CXXFLAGS="$CFLAGS"
-export LDFLAGS="-pthread -sWASM_BIGINT -sASYNCIFY=1 -sMEMORY64=$MEMORY64 -sSUPPORT_LONGJMP=wasm -L$SYSROOT/lib"
+export LDFLAGS="-pthread -sASYNCIFY=1 -sMEMORY64=$MEMORY64 -sSUPPORT_LONGJMP=wasm -L$SYSROOT/lib"
 command -v emcc >/dev/null
 pkg-config --print-errors --exists glib-2.0 pixman-1 zlib libffi libgcrypt || {
     echo "Run $ROOT/eink-qemu/wasm/build-deps.sh first" >&2

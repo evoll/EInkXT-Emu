@@ -90,10 +90,9 @@ export EM_PKG_CONFIG_PATH="$PKG_CONFIG_PATH"
 export EM_PKG_CONFIG_LIBDIR="$PKG_CONFIG_LIBDIR"
 export CFLAGS='-O3 -pthread -DWASM_BIGINT -sMEMORY64=1'
 export CXXFLAGS="$CFLAGS"
-# WASM_BIGINT is now the default; Emscripten 6 accepts it with a deprecation
-# warning. Retain it to match the upstream build flags.
+# Emscripten 6 enables JavaScript BigInt integration by default.
 # Keep -pthread on links too: the static libraries contain shared-memory code.
-export LDFLAGS="-pthread -sWASM_BIGINT -sASYNCIFY=1 -sMEMORY64=1 -L$SYSROOT/lib"
+export LDFLAGS="-pthread -sASYNCIFY=1 -sMEMORY64=1 -L$SYSROOT/lib"
 
 needed() {
     if [[ "$FORCE" != 1 && -f "$SYSROOT/lib/pkgconfig/$1.pc" ]]; then

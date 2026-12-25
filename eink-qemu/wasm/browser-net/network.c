@@ -209,6 +209,11 @@ void net_tick(void)
             if (!ret) c->ready = 1;
             else if (ret != MBEDTLS_ERR_SSL_WANT_READ && ret != MBEDTLS_ERR_SSL_WANT_WRITE) {
                 fprintf(stderr, "Browser Wi-Fi TLS handshake failed: -0x%x\n", -ret);
+                if (ret == MBEDTLS_ERR_SSL_FATAL_ALERT_MESSAGE) {
+                    fprintf(stderr, "Browser Wi-Fi: peer sent a fatal TLS alert; "
+                            "firmware may reject the local certificate. "
+                            "See tls-relay/README.md for end-to-end TLS.\n");
+                }
                 net_abort(c->id);
                 continue;
             }

@@ -223,3 +223,31 @@ test('heap reads support BigInt pointers from native Memory64 builds', () => {
     assert.equal(result.ok, true);
     assert.deepEqual(Array.from(result.bytes), Array(8).fill(0x5a));
 });
+
+test('browser controls use board properties once per transition and release on reset', () => {
+    const commands = [];
+    const fs = {lookupPath: () => ({node: {notifyListeners() {}}})};
+    const module = {FS: fs};
+    const context = vm.createContext({window: {Module: module}, Module: module, TextDecoder, TextEncoder,
+        document: {querySelector: () => ({}), addEventListener() {}},
+        windowAddEventListener() {}, parent: {postMessage() {}}, location: {origin: 'http://localhost'}});
+    context.window.addEventListener = () => {};
+    vm.runInContext(readFileSync(new URL('./runtime.js', import.meta.url), 'utf8'), context);
+    const run = text => vm.runInContext(text, context);
+    assert.deepEqual(Array.from(run("deviceKeyTarget('x4classic', 'Enter')")), ['/machine/x4classic-keys', 'confirm']);
+    assert.equal(run("deviceKeyTarget('picco', 'Enter')"), null);
+    assert.deepEqual(Array.from(run("deviceKeyTarget('x4pro', 'Home')")), ['/machine/gt911', 'home']);
+    run("machineType = 'x4classic'; setDeviceKey('ArrowUp', true); setDeviceKey('ArrowUp', true);");
+    commands.push(run("monitorInput.map(x => String.fromCharCode(x)).join('')"));
+    run("releaseDeviceKeys(); setDeviceKey('ArrowUp', false);");
+    assert.equal(commands[0], 'qom-set /machine/x4classic-keys up true\n');
+    assert.equal(run("monitorInput.map(x => String.fromCharCode(x)).join('')"),
+        'qom-set /machine/x4classic-keys up true\nqom-set /machine/x4classic-keys up false\n');
+});
+
+test('interactive S3 turbo retains paced guest time unless explicitly overridden', async () => {
+    for (const machine of ['x4pro', 'x4classic', 'picco']) {
+        const {args} = await boot(machine, undefined, true);
+        assert.ok(args.some(arg => arg.endsWith(',sleep=on')), machine);
+    }
+});

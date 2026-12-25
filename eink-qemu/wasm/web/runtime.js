@@ -58,8 +58,6 @@ if (typeof CanvasRenderingContext2D === 'function') {
         return putImageData.call(this, image, ...rest);
     };
 }
-const keyCodes = {ArrowUp: 38, ArrowDown: 40, ArrowLeft: 37, ArrowRight: 39,
-    Enter: 13, Backspace: 8, Escape: 27, KeyP: 80, Home: 36};
 // Home is a capacitive key on the GT911, separate from the GPIO buttons.
 // Handle both forwarded page controls and keys typed with the canvas focused.
 function homeKey(down) {
@@ -75,6 +73,49 @@ for (const type of ['keydown', 'keyup']) document.addEventListener(type, event =
     homeKey(type === 'keydown');
 }, {capture: true});
 window.addEventListener('blur', () => homeKey(false));
+// Device controls are QOM properties. Sending synthetic DOM keyboard events
+// through SDL can race real keyboard events and replay a press after release.
+const deviceKeys = new Set();
+function deviceKeyTarget(machine, code) {
+    const keys = {Backspace: 'back', Escape: 'back', Enter: 'confirm',
+        ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', KeyP: 'power'};
+    if (machine === 'x4pro' && code === 'Home') return ['/machine/gt911', 'home'];
+    const boards = {
+        x3: ['x3-keys', Object.values(keys)], x4: ['x3-keys', Object.values(keys)],
+        x4classic: ['x4classic-keys', Object.values(keys)],
+        x4pro: ['x4pro-keys', ['up', 'down', 'power']],
+        picco: ['picco-keys', ['up', 'down', 'power']],
+    };
+    const board = boards[machine], key = keys[code];
+    return board && key && board[1].includes(key) ? ['/machine/' + board[0], key] : null;
+}
+function setDeviceKey(code, down) {
+    const target = deviceKeyTarget(machineType, code);
+    if (!target || !window.Module?.FS) return;
+    if (target[1] === 'home') { homeKey(down); return; }
+    const id = target.join('/');
+    if (deviceKeys.has(id) === down) return;
+    if (down) deviceKeys.add(id); else deviceKeys.delete(id);
+    command(`qom-set ${target[0]} ${target[1]} ${down}`);
+}
+function releaseDeviceKeys() {
+    for (const id of deviceKeys) {
+        const split = id.lastIndexOf('/');
+        command(`qom-set ${id.slice(0, split)} ${id.slice(split + 1)} false`);
+    }
+    deviceKeys.clear();
+    homeKey(false);
+}
+// The canvas may receive physical keyboard events directly. Handle these
+// through the same path as the page controls and prevent SDL from duplicating
+// them. Leave browser shortcuts and unmapped keys alone.
+for (const type of ['keydown', 'keyup']) document.addEventListener(type, event => {
+    if (event.ctrlKey || event.metaKey || event.altKey || !deviceKeyTarget(machineType, event.code)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (!event.repeat) setDeviceKey(event.code, type === 'keydown');
+}, {capture: true});
+window.addEventListener('blur', releaseDeviceKeys);
 // Keep these overrides in sync with eink-qemu/turbo-args.sh.
 function turboProperties(machine, panel) {
     const properties = [
@@ -276,13 +317,10 @@ function monitorDevice(FS) {
 window.addEventListener('message', async ({source, origin, data}) => {
     if (source !== parent || origin !== location.origin) return;
     if (data.type === 'key') {
-        document.dispatchEvent(new KeyboardEvent(data.down ? 'keydown' : 'keyup', {
-            key: data.code === 'KeyP' ? 'p' : data.code, code: data.code,
-            keyCode: keyCodes[data.code], which: keyCodes[data.code], bubbles: true
-        }));
+        setDeviceKey(data.code, data.down);
     } else if (data.type === 'reset') {
+        releaseDeviceKeys();
         newBoot();
-        homeKey(false);
         window.Module?.browserNetwork?.reset();
         command('system_reset');
     } else if (data.type === 'download' || data.type === 'stop' || data.type === 'autosave') {
@@ -299,11 +337,10 @@ window.addEventListener('message', async ({source, origin, data}) => {
         newBoot();
         const {machine, panel = 'uc8279-68', flash, sd, rom, wifi = true, turbo = false, ghosting = true} = data;
         machineType = machine;
-        // Picco distinguishes taps from long presses in guest time. Keep its
-        // interactive clock paced even with faster peripheral timings, or an
-        // ordinary host click can become a multi-second guest long press.
-        // Explicit benchmark runs can still opt out with ?sleep=off.
-        const sleep = (turbo && machine !== 'picco') ||
+        // S3 firmware distinguishes taps from holds in guest time. Keep the
+        // interactive clock paced with fast peripherals on these boards.
+        // Benchmarks may explicitly opt out with ?sleep=off.
+        const sleep = (turbo && !['picco', 'x4classic', 'x4pro'].includes(machine)) ||
             new URLSearchParams(parent.location.search).get('sleep') === 'off' ? 'off' : 'on';
         let browserNetwork = null;
         try {

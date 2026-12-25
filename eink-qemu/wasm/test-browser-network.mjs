@@ -547,7 +547,7 @@ test('blocked stock CDN is downloaded automatically through the project bridge',
         callbacks.onData(1, new TextEncoder().encode(
             'GET /firmware/encrypted/ESP32S3_X4_CLA_Licorice/id/ota_type_1/update.xota HTTP/1.1\r\nHost: overseas-cdn-file.xteink.com\r\n\r\n'));
         await done;
-        assert.equal(direct, 3);
+        assert.equal(direct, 1);
         assert.equal(proxied, 1);
         assert.equal(prompts, 0);
         const response = Buffer.concat(parts);

@@ -97,7 +97,7 @@ async def main():
     token = os.environ.get("RELAY_TOKEN", "")
     hosts = {s.strip().lower() for s in os.environ.get("RELAY_HOSTS", "").split(",") if s.strip()}
     origins = [s.strip() for s in os.environ.get("RELAY_ORIGINS", "").split(",") if s.strip()]
-    if len(token) < 32 or not hosts or not origins or "*" in origins:
+    if len(token) < 32 or token.startswith("REPLACE_") or not hosts or not origins or "*" in origins:
         raise SystemExit("Set RELAY_TOKEN (32+ characters), RELAY_HOSTS and RELAY_ORIGINS")
     limit = asyncio.Semaphore(32)
 
