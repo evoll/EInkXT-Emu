@@ -194,8 +194,16 @@ calibration remains open. X4 Pro uses
 ## Wi-Fi and downloads
 
 The browser gives the firmware an open Wi-Fi network whose HTTP and HTTPS
-downloads the page fetches, without a relay, native QEMU, or a running
-backend. The Plugin Hub's `pluginhub.crosspointreader.com` manifest endpoint
+downloads the page fetches, without native QEMU or a local backend. On the
+hosted GitHub Pages site, an official Xteink XOTA download blocked by CORS
+is retried through the project's restricted HTTPS bridge
+(https://crs-proxy.awg-home.ru). Direct fetch remains the first choice.
+The bridge receives the client IP, page origin, and requested XOTA URL
+(including any query parameters), and streams the encrypted file. It accepts
+only its allowlisted Xteink resources. If it is unavailable, the page offers
+a manual local file selection. Other hosts still require CORS permission.
+The emulated TLS endpoint uses a local certificate; firmware that requires
+a trusted server certificate can reject it before an HTTP request is made. The Plugin Hub's `pluginhub.crosspointreader.com` manifest endpoint
 redirects to raw GitHub without CORS headers, so the browser adapter maps its
 known manifest and metadata paths directly to the CORS-enabled repository
 files. Other transient fetch failures and upstream 502/503/504 responses are

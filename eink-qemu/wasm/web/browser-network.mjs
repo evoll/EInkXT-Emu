@@ -68,6 +68,20 @@ export function stockXotaName(input) {
     return /^[A-Za-z0-9_.-]+\.xota$/i.test(name) ? name : null;
 }
 
+// The project-owned bridge accepts only these official XOTA paths. It is
+// used after direct browser fetch fails, never as a general network proxy.
+export function stockBridgeTarget(input, bridgeBase) {
+    if (!bridgeBase) return null;
+    const url = new URL(input);
+    if (!stockXotaName(url) || !['overseas-cdn-file.xteink.com',
+        'overseas-static-file.oss-ap-southeast-1.aliyuncs.com'].includes(url.hostname) ||
+        !/^\/firmware\/encrypted\/(ESP32S3_X4_TL_Licorice|ESP32S3_X4_CLA_Licorice|ESP32S3_X4_TL_SSD1677|ESP32S3_X4_CLA_SSD1677)\/[^/]+\/ota_type_[01]\/[^/]+\.xota$/.test(url.pathname)) return null;
+    const base = new URL(bridgeBase);
+    if (base.protocol !== 'https:' || base.username || base.password || base.pathname !== '/' ||
+        base.search || base.hash) return null;
+    return new URL(base.origin + '/' + url.href);
+}
+
 export async function readStockXota(file, expectedName) {
     if (!file || file.name !== expectedName || file.size < 20 || file.size > 32 * 1024 * 1024) {
         throw new Error('Select the matching .xota file (maximum 32 MiB).');
@@ -208,7 +222,8 @@ export function parseRequest(header, tls) {
 
 export async function createBrowserNetwork({assets = new URL('./wifi-assets/', import.meta.url),
     fetchResource = fetch, log = console.info, stackFactory = createStack,
-    securePage = globalThis.location?.protocol === 'https:', onStockDownload = showStockDownload} = {}) {
+    securePage = globalThis.location?.protocol === 'https:', onStockDownload = showStockDownload,
+    stockBridge = globalThis.location?.origin === 'https://evoll.github.io' ? 'https://crs-proxy.awg-home.ru' : null} = {}) {
     const sessions = new Map(), frames = [];
     let bytes = 0, closed = false, stack, timer, stockFile = null;
     const assetBase = new URL(assets);
@@ -374,7 +389,7 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
             if (target.protocol !== originalTarget.protocol) {
                 log(`Browser Wi-Fi: HTTPS transport for ${target.hostname}${target.pathname}`);
             }
-            let response, fallbackUsed = false, manualUsed = false;
+            let response, fallbackUsed = false, manualUsed = false, bridgeUsed = false;
             const stockName = request.method === 'GET' ? stockXotaName(target) : null;
             if (stockName && stockFile?.url === target.href) {
                 response = new Response(stockFile.body, {headers: {
@@ -386,21 +401,39 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
                     signal: session.abort.signal, credentials: 'omit', redirect: hasDeviceHeaders ? 'error' : 'follow'}, request.url);
             } catch (error) {
                 if (session.abort.signal.aborted || !(error instanceof TypeError)) throw error;
-                if (stockName) {
-                    const url = new URL(target);
-                    onStockDownload(url, stockName, body => { if (!closed) stockFile = {url: url.href, body}; });
-                    log('Browser Wi-Fi: select the downloaded XOTA file, then retry Update');
+                const bridge = stockName ? stockBridgeTarget(target, stockBridge) : null;
+                if (bridge) {
+                    try {
+                        response = await fetchWithRetry(bridge, {method: 'GET', headers: new Headers(),
+                            signal: session.abort.signal, credentials: 'omit', redirect: 'error'}, request.url);
+                        if (!response.ok) {
+                            await response.body?.cancel().catch(() => {});
+                            throw new Error(`Stock CDN bridge returned ${response.status}`);
+                        }
+                        bridgeUsed = true;
+                        log(`Browser Wi-Fi: official XOTA via project bridge: ${target.hostname}`);
+                    } catch (bridgeError) {
+                        if (session.abort.signal.aborted) throw bridgeError;
+                        log(`Browser Wi-Fi: stock bridge unavailable: ${bridgeError.message}`);
+                    }
                 }
-                if (!fallback) throw error;
-                response = await readFallback(fallback, {signal: session.abort.signal});
-                fallbackUsed = true;
+                if (!bridgeUsed) {
+                    if (stockName) {
+                        const url = new URL(target);
+                        onStockDownload(url, stockName, body => { if (!closed) stockFile = {url: url.href, body}; });
+                        log('Browser Wi-Fi: select the downloaded XOTA file, then retry Update');
+                    }
+                    if (!fallback) throw error;
+                    response = await readFallback(fallback, {signal: session.abort.signal});
+                    fallbackUsed = true;
+                }
             }
             if (fallback && [502, 503, 504].includes(response.status)) {
                 await response.body?.cancel().catch(() => {});
                 response = await readFallback(fallback, {signal: session.abort.signal});
                 fallbackUsed = true;
             }
-            log(`Browser Wi-Fi: ${request.method} ${request.url.hostname}${request.url.pathname} → ${response.status}${route ? ' (static asset)' : manualUsed ? ' (user-selected XOTA)' : fallbackUsed ? ' (verified CORS fallback)' : ''}`);
+            log(`Browser Wi-Fi: ${request.method} ${request.url.hostname}${request.url.pathname} → ${response.status}${route ? ' (static asset)' : manualUsed ? ' (user-selected XOTA)' : bridgeUsed ? ' (project bridge)' : fallbackUsed ? ' (verified CORS fallback)' : ''}`);
             const statusText = response.statusText.replace(/[\r\n]/g, '');
             let head = `HTTP/1.1 ${response.status} ${statusText}\r\nConnection: close\r\n`;
             for (const name of ['content-type', 'content-range']) {
@@ -415,7 +448,7 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
             // cross-origin callers. For bounded downloads, measure the decoded
             // body before sending a length to firmware that needs it for OTA.
             // Large or unknown responses remain streaming and use chunk framing.
-            let length = (request.method === 'HEAD' || route || fallbackUsed || manualUsed) && !response.headers.has('content-encoding') ?
+            let length = (request.method === 'HEAD' || route || fallbackUsed || manualUsed || bridgeUsed) && !response.headers.has('content-encoding') ?
                 declaredLength : null;
             let reader = !noBody ? response.body?.getReader() : null;
             let prefix = [];

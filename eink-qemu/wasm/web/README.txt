@@ -306,3 +306,11 @@ will reject the local certificate. Uploads, incoming servers, arbitrary
 TCP/UDP, cookies and guest credentials are not forwarded.
 
 See eink-qemu/wasm/README.md in the source tree for preparation and Node usage.
+
+
+Official Xteink XOTA downloads blocked by browser CORS are retried through
+the project's restricted bridge at https://crs-proxy.awg-home.ru on the hosted
+GitHub Pages site. The bridge receives the request URL, page origin and client
+IP. If it is unavailable, the page offers local XOTA selection. Other hosts
+still need to allow cross-origin fetches. Firmware that rejects the emulator's
+local TLS certificate cannot reach the HTTP request stage.

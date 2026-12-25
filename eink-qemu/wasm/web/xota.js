@@ -13,7 +13,7 @@ globalThis.XOTA = (() => {
     const isXota = bytes => bytes.length >= 4 &&
         bytes[0] === 0x58 && bytes[1] === 0x4f && bytes[2] === 0x54 && bytes[3] === 0x41;
 
-    async function decode(bytes, maxAppSize = 0x640000) {
+    async function decode(bytes, maxAppSize = 0x7e0000) {
         if (!isXota(bytes) || bytes.length < headerSize + 24) {
             throw new Error('Invalid or truncated XOTA firmware file.');
         }
@@ -39,7 +39,7 @@ globalThis.XOTA = (() => {
                 throw new Error('XOTA firmware checksum mismatch. The file may be damaged.');
             }
             if (app[0] !== 0xe9 || app[12] !== 9 || app[13] !== 0) {
-                throw new Error('XOTA does not contain an ESP32-S3 firmware image for X4 Pro.');
+                throw new Error('XOTA does not contain an ESP32-S3 firmware image.');
             }
             return app;
         }

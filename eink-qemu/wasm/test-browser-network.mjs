@@ -7,7 +7,7 @@ import tls from 'node:tls';
 import http from 'node:http';
 import https from 'node:https';
 import {createHash} from 'node:crypto';
-const {createBrowserNetwork, replyDatagram, parseRequest, resolveCorsRedirect, browserFetchTarget, browserRequestHeaders, stockXotaName, readStockXota} = await import(
+const {createBrowserNetwork, replyDatagram, parseRequest, resolveCorsRedirect, browserFetchTarget, browserRequestHeaders, stockXotaName, readStockXota, stockBridgeTarget} = await import(
     new URL('../../build-wasm-deps/browser-net/build/browser-network.mjs', import.meta.url));
 const assets = new URL('../../build-wasm-deps/wifi-assets/', import.meta.url);
 const requests = [];
@@ -505,5 +505,53 @@ test('user-selected XOTA is returned on the next guest retry', {timeout: 10000},
         assert.match(response.toString(), /Content-Length: 32/i);
         assert.deepEqual(response.subarray(-32), Buffer.from(image));
         assert.equal(attempts, 3);
+    } finally { network.close(); }
+});
+
+test('stock bridge is restricted to official XOTA resources', () => {
+    const source = 'https://overseas-cdn-file.xteink.com/firmware/encrypted/ESP32S3_X4_CLA_Licorice/id/ota_type_1/update.xota?token=test';
+    const bridge = 'https://crs-proxy.awg-home.ru';
+    assert.equal(stockBridgeTarget(source, bridge).href, bridge + '/' + source);
+    assert.equal(stockBridgeTarget(source.replace('xteink.com', 'xteink.com.example.org'), bridge), null);
+    assert.equal(stockBridgeTarget(source, 'http://proxy.example'), null);
+    assert.equal(stockBridgeTarget(source.replace('ota_type_1', 'other'), bridge), null);
+});
+
+test('blocked stock CDN is downloaded automatically through the project bridge', {timeout: 10000}, async () => {
+    const source = 'https://overseas-cdn-file.xteink.com/firmware/encrypted/ESP32S3_X4_CLA_Licorice/id/ota_type_1/update.xota';
+    let callbacks, finish, parts = [], direct = 0, proxied = 0, prompts = 0;
+    const image = new Uint8Array([88, 79, 84, 65, 1, 2, 3]);
+    const network = await createBrowserNetwork({
+        log() {}, stockBridge: 'https://crs-proxy.awg-home.ru',
+        onStockDownload() { prompts++; },
+        fetchResource: async (target, options) => {
+            const url = String(target);
+            if (url.endsWith('index.json')) return new Response('', {status: 404});
+            if (url === source) { direct++; throw new TypeError('CORS blocked'); }
+            assert.equal(url, 'https://crs-proxy.awg-home.ru/' + source);
+            assert.equal(options.credentials, 'omit');
+            proxied++;
+            return new Response(image, {headers: {'content-length': String(image.length)}});
+        },
+        stackFactory: async cb => {
+            callbacks = cb;
+            return {_malloc: () => 1, _net_init: () => 0, _net_tick() {}, _free() {}, _net_abort() {},
+                HEAPU8: new Uint8Array(8192),
+                _net_write(id, ptr, len) { parts.push(Buffer.from(this.HEAPU8.slice(ptr, ptr + len))); return len; },
+                _net_end() { finish(); }};
+        }
+    });
+    try {
+        const done = new Promise(resolve => { finish = resolve; });
+        callbacks.onOpen(1, true);
+        callbacks.onData(1, new TextEncoder().encode(
+            'GET /firmware/encrypted/ESP32S3_X4_CLA_Licorice/id/ota_type_1/update.xota HTTP/1.1\r\nHost: overseas-cdn-file.xteink.com\r\n\r\n'));
+        await done;
+        assert.equal(direct, 3);
+        assert.equal(proxied, 1);
+        assert.equal(prompts, 0);
+        const response = Buffer.concat(parts);
+        assert.match(response.toString(), /HTTP\/1.1 200/);
+        assert.deepEqual(response.subarray(-image.length), Buffer.from(image));
     } finally { network.close(); }
 });

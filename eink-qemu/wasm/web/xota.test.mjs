@@ -68,3 +68,11 @@ test('rejects non-S3 firmware even with a valid checksum', async () => {
         await assert.rejects(XOTA.decode(wrap(app)), /ESP32-S3/);
     }
 });
+
+test('X4 OTA app larger than the generic Arduino slot fits the stock slot', async () => {
+    const app = appImage(0x6c0000);
+    const file = wrap(app, 1);
+    assert.deepEqual(Buffer.from(await XOTA.decode(file)), app);
+    await assert.rejects(XOTA.decode(file, 0x640000), /exceeds/);
+    await assert.rejects(XOTA.decode(wrap(appImage(0x7e0001))), /exceeds/);
+});
