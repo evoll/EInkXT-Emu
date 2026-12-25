@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Build both host architectures on Apple Silicon using isolated static libraries.
 set -euo pipefail
-root=$(cd "$(dirname "$0")/../../../.." && pwd)
-scripts="$root/.github/workflows/scripts/macos-universal"
+root=$(cd "$(dirname "$0")/../../.." && pwd)
+scripts="$root/scripts/ci/macos-universal"
 work=${RUNNER_TEMP:-${TMPDIR:-/tmp}}/eink-universal
 vcpkg="$work/vcpkg"
 mkdir -p "$work"

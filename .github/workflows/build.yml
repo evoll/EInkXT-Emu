@@ -8,6 +8,11 @@ on:
     tags: [ '[0-9]+.[0-9]+.[0-9]+*' ]
   pull_request:
   workflow_dispatch:
+    inputs:
+      macos_test:
+        description: Also build macOS Universal 2
+        type: boolean
+        default: false
 
 # eink-qemu: a newer push to the same branch or PR cancels the older run
 concurrency:
@@ -64,9 +69,27 @@ jobs:
       MSYS: 'winsymlinks:native'
     strategy:
       fail-fast: false
-      # macOS is built separately on Apple Silicon by macos-universal.yml.
       max-parallel: 3
-      matrix: ${{ fromJSON('{"include":[{"platform":"x86_64-linux-gnu","runs_on":"ubuntu-22.04","container":"ubuntu:22.04","shell":"bash -e {0}","run_prerequisites":"./.github/workflows/scripts/prerequisites-native.sh","run_configure":"./.github/workflows/scripts/configure-native.sh","target":"xtensa-softmmu"},{"platform":"x86_64-linux-gnu","runs_on":"ubuntu-22.04","container":"ubuntu:22.04","shell":"bash -e {0}","run_prerequisites":"./.github/workflows/scripts/prerequisites-native.sh","run_configure":"./.github/workflows/scripts/configure-native.sh","target":"riscv32-softmmu"},{"platform":"aarch64-linux-gnu","runs_on":"ubuntu-22.04-arm","container":"ubuntu:22.04","shell":"bash -e {0}","run_prerequisites":"./.github/workflows/scripts/prerequisites-native.sh","run_configure":"./.github/workflows/scripts/configure-native.sh","target":"xtensa-softmmu"},{"platform":"aarch64-linux-gnu","runs_on":"ubuntu-22.04-arm","container":"ubuntu:22.04","shell":"bash -e {0}","run_prerequisites":"./.github/workflows/scripts/prerequisites-native.sh","run_configure":"./.github/workflows/scripts/configure-native.sh","target":"riscv32-softmmu"},{"platform":"x86_64-w64-mingw32","runs_on":"windows-2022","shell":"msys2 {0}","run_configure":"./.github/workflows/scripts/configure-win.sh","target":"xtensa-softmmu"},{"platform":"x86_64-w64-mingw32","runs_on":"windows-2022","shell":"msys2 {0}","run_configure":"./.github/workflows/scripts/configure-win.sh","target":"riscv32-softmmu"}]}') }}
+      matrix:
+        platform: ["x86_64-linux-gnu", "aarch64-linux-gnu", "x86_64-w64-mingw32"]
+        target: [xtensa-softmmu, riscv32-softmmu]
+        include:
+          - platform: x86_64-linux-gnu
+            runs_on: "ubuntu-22.04"
+            container: "ubuntu:22.04"
+            shell: "bash -e {0}"
+            run_prerequisites: "./.github/workflows/scripts/prerequisites-native.sh"
+            run_configure: "./.github/workflows/scripts/configure-native.sh"
+          - platform: aarch64-linux-gnu
+            runs_on: "ubuntu-22.04-arm"
+            container: "ubuntu:22.04"
+            shell: "bash -e {0}"
+            run_prerequisites: "./.github/workflows/scripts/prerequisites-native.sh"
+            run_configure: "./.github/workflows/scripts/configure-native.sh"
+          - platform: x86_64-w64-mingw32
+            runs_on: "windows-2022"
+            shell: "msys2 {0}"
+            run_configure: "./.github/workflows/scripts/configure-win.sh"
 
     runs-on: ${{ matrix.runs_on }}
     container:
@@ -257,7 +280,14 @@ jobs:
     strategy:
       fail-fast: false
       max-parallel: 3
-      matrix: ${{ fromJSON('{"include":[{"platform":"x86_64-pc-windows-msvc","runs_on":"windows-2022"},{"platform":"x86_64-unknown-linux-gnu","runs_on":"ubuntu-22.04"},{"platform":"aarch64-unknown-linux-gnu","runs_on":"ubuntu-22.04-arm"}]}') }}
+      matrix:
+        include:
+          - platform: "x86_64-pc-windows-msvc"
+            runs_on: "windows-2022"
+          - platform: "x86_64-unknown-linux-gnu"
+            runs_on: "ubuntu-22.04"
+          - platform: "aarch64-unknown-linux-gnu"
+            runs_on: "ubuntu-22.04-arm"
     runs-on: ${{ matrix.runs_on }}
     defaults:
       run:
@@ -323,7 +353,17 @@ jobs:
     strategy:
       fail-fast: false
       max-parallel: 3
-      matrix: ${{ fromJSON('{"include":[{"platform":"x86_64-pc-windows-msvc","runs_on":"windows-2022","qemu_platform":"x86_64-w64-mingw32"},{"platform":"x86_64-unknown-linux-gnu","runs_on":"ubuntu-22.04","qemu_platform":"x86_64-linux-gnu"},{"platform":"aarch64-unknown-linux-gnu","runs_on":"ubuntu-22.04-arm","qemu_platform":"aarch64-linux-gnu"}]}') }}
+      matrix:
+        include:
+          - platform: "x86_64-pc-windows-msvc"
+            runs_on: "windows-2022"
+            qemu_platform: "x86_64-w64-mingw32"
+          - platform: "x86_64-unknown-linux-gnu"
+            runs_on: "ubuntu-22.04"
+            qemu_platform: "x86_64-linux-gnu"
+          - platform: "aarch64-unknown-linux-gnu"
+            runs_on: "ubuntu-22.04-arm"
+            qemu_platform: "aarch64-linux-gnu"
     runs-on: ${{ matrix.runs_on }}
     defaults:
       run:
@@ -488,15 +528,106 @@ jobs:
           if-no-files-found: error
 
   macos-universal:
-    if: startsWith(github.ref, 'refs/tags/')
+    if: startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && inputs.macos_test)
+    needs: [ Vars ]
+    runs-on: macos-26
+    timeout-minutes: 180
     permissions:
       contents: read
-    uses: ./.github/workflows/macos-universal.yml
-    with:
-      release_tag: ${{ github.ref_name }}
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '12.3'
+      VERSION: ${{ needs.Vars.outputs.VERSION }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/eink-vcpkg-cache
+          key: macos-universal-vcpkg-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci/macos-universal/**') }}
+      - name: Enable x86_64 execution for cross-build checks
+        run: |
+          if ! arch -x86_64 /usr/bin/true; then
+            sudo softwareupdate --install-rosetta --agree-to-license
+          fi
+      - name: Install build tools
+        timeout-minutes: 20
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_INSTALL_UPGRADE: '1'
+          GIT_HTTP_LOW_SPEED_LIMIT: '1024'
+          GIT_HTTP_LOW_SPEED_TIME: '30'
+        run: brew install cmake ninja pkgconf meson autoconf automake libtool autoconf-archive
+      - name: Build QEMU slices with static dependencies
+        env:
+          VCPKG_DEFAULT_BINARY_CACHE: ${{ runner.temp }}/eink-vcpkg-cache
+        run: bash scripts/ci/macos-universal/build-qemu.sh
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '26'
+      - name: Prepare desktop and CLI
+        working-directory: eink-qemu/desktop
+        run: |
+          npm install --global pnpm@12.5.1
+          pnpm install --frozen-lockfile
+          sh scripts/prepare-resources.sh
+          cargo build --locked --release -p eink-qemu-cli --target aarch64-apple-darwin
+          cargo build --locked --release -p eink-qemu-cli --target x86_64-apple-darwin
+      - name: Merge and verify QEMU and CLI slices
+        run: python3 scripts/ci/macos-universal/stage.py "$RUNNER_TEMP/eink-universal"
+      - name: Build Universal 2 application
+        working-directory: eink-qemu/desktop
+        run: |
+          pnpm tauri build --target universal-apple-darwin --bundles app,dmg \
+            --config src-tauri/tauri.bundle.conf.json \
+            --config '{"build":{"beforeBuildCommand":"pnpm build:web"}}'
+      - name: Verify both architectures in the application
+        working-directory: eink-qemu/desktop
+        run: |
+          set -euo pipefail
+          app=target/universal-apple-darwin/release/bundle/macos/EInkXT-Emu.app
+          executable=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Contents/Info.plist")
+          for binary in "$app/Contents/MacOS/$executable" "$app/Contents/MacOS/eink-qemu" \
+            "$app/Contents/Resources/qemu/bin/qemu-system-xtensa" \
+            "$app/Contents/Resources/qemu/bin/qemu-system-riscv32" \
+            "$app/Contents/Resources/qemu/plugins/libheaptrace.dylib"; do
+            lipo "$binary" -verify_arch arm64 x86_64
+          done
+          codesign --verify --deep --strict "$app"
+          for cpu in arm64 x86_64; do
+            arch "-$cpu" "$app/Contents/MacOS/eink-qemu" --version
+            for qemu in qemu-system-xtensa qemu-system-riscv32; do
+              arch "-$cpu" "$app/Contents/Resources/qemu/bin/$qemu" -machine none -netdev help | grep vmnet-bridged
+            done
+            EINK_SMOKE_ARCH="$cpu" python3 ../../.github/workflows/scripts/smoke-bundled-qemu.py \
+              "$app/Contents/Resources/qemu"
+          done
+      - name: Package release archives
+        run: python3 scripts/ci/macos-universal/package.py
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist-desktop-universal-apple-darwin
+          path: release-dist/desktop/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist-cli-universal-apple-darwin
+          path: release-dist/cli/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist-qemu-xtensa-softmmu-universal-apple-darwin
+          path: release-dist/qemu-xtensa-softmmu/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist-qemu-riscv32-softmmu-universal-apple-darwin
+          path: release-dist/qemu-riscv32-softmmu/
+          if-no-files-found: error
 
   Upload:
-    if: startsWith(github.ref, 'refs/tags/')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
     # eink-qemu: the browser build and its smoke test, and the desktop app, must pass too
     needs: [ Vars, Build, cli, wasm, desktop, macos-universal ]
     runs-on: ubuntu-24.04
@@ -635,6 +766,12 @@ jobs:
       # eink-qemu: the page is the desktop app's front end built for the browser (package-web.sh)
       - name: Install pnpm
         run: npm install --global pnpm@12.5.1
+      - name: Validate macOS build scripts
+        run: |
+          bash -n scripts/ci/macos-universal/build-qemu.sh
+          python3 scripts/ci/macos-universal/test_stage.py -v
+          python3 scripts/ci/macos-universal/test_gcrypt_port.py -v
+          python3 scripts/ci/macos-universal/test_package.py -v
       - name: Test browser modules and shared front end
         run: node --test eink-qemu/wasm/web/*.test.mjs eink-qemu/tests/*.mjs
       - name: Test reproducible SD images

@@ -6,7 +6,7 @@ import shutil
 import subprocess
 import sys
 
-ROOT = Path(__file__).resolve().parents[4]
+ROOT = Path(__file__).resolve().parents[3]
 WORK = Path(sys.argv[1]).resolve()
 DESKTOP = ROOT / "eink-qemu/desktop"
 STAGE = DESKTOP / "src-tauri/qemu"
