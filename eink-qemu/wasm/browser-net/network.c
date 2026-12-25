@@ -30,6 +30,7 @@ static mbedtls_pk_context key;
 static mbedtls_entropy_context entropy;
 static mbedtls_ctr_drbg_context random_state;
 static unsigned next_id;
+static int tls_passthrough;
 
 typedef struct Connection {
     struct tcp_pcb *pcb;
@@ -65,7 +66,7 @@ EM_JS(void, emit_frame, (const void *ptr, int len), {
 EM_JS(void, emit_data, (unsigned id, const void *ptr, int len), {
     Module.onData(id, HEAPU8.slice(ptr, ptr + len));
 });
-EM_JS(void, emit_open, (unsigned id, int tls), { Module.onOpen(id, !!tls); });
+EM_JS(void, emit_open, (unsigned id, int tls), { Module.onOpen(id, tls); });
 EM_JS(void, emit_close, (unsigned id), { Module.onClose(id); });
 EM_JS(void, emit_udp, (int service, const void *ptr, int len), {
     Module.onDatagram(service, HEAPU8.slice(ptr, ptr + len));
@@ -157,7 +158,7 @@ static err_t accept_connection(void *arg, struct tcp_pcb *pcb, err_t err)
     if (!c) { tcp_abort(pcb); return ERR_ABRT; }
     c->pcb = pcb;
     c->id = ++next_id;
-    c->tls = arg != NULL;
+    c->tls = arg != NULL && !tls_passthrough;
     c->ready = !c->tls;
     c->touched = sys_now();
     mbedtls_ssl_init(&c->ssl);
@@ -171,7 +172,7 @@ static err_t accept_connection(void *arg, struct tcp_pcb *pcb, err_t err)
         mbedtls_ssl_set_bio(&c->ssl, c, tls_send, tls_receive, NULL);
     }
     connections[slot] = c;
-    emit_open(c->id, c->tls);
+    emit_open(c->id, arg != NULL ? (tls_passthrough ? 2 : 1) : 0);
     tcp_arg(pcb, c);
     tcp_recv(pcb, receive);
     tcp_err(pcb, connection_error);
@@ -305,8 +306,9 @@ static void datagram(void *arg, struct udp_pcb *pcb, struct pbuf *p,
     }
     pbuf_free(p);
 }
-int net_init(void)
+int net_init(int use_tls_passthrough)
 {
+    tls_passthrough = !!use_tls_passthrough;
     if (psa_crypto_init() != PSA_SUCCESS) return -1;
     mbedtls_entropy_init(&entropy);
     mbedtls_ctr_drbg_init(&random_state);
@@ -347,3 +349,4 @@ int net_init(void)
     }
     return 0;
 }
+

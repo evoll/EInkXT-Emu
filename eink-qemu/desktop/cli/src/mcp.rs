@@ -74,7 +74,7 @@ async fn call_tool(name: &str, args: &Value) -> Result<String, String> {
         }
         "emu_screenshot" => {
             let shot_name = arg_string(args, "name")?;
-            if shot_name.is_empty() || shot_name.contains('/') || shot_name.contains('\\') || shot_name == "." || shot_name == ".." {
+            if !valid_shot_name(shot_name) {
                 return Err("name must be a simple filename stem".into());
             }
             command.push("do".into());

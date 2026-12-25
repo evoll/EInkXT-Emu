@@ -263,14 +263,15 @@ JavaScript maps prepared font URLs to static files and streams the response
 back to the guest. Sending advances on writes and TCP acknowledgements; the
 maintenance timer does not impose a per-block download delay.
 
-Other GET/HEAD requests use the browser's CORS fetch directly, including
+Other HTTP requests use the browser's CORS fetch directly, including
 requests to arbitrary hosts whose servers allow the page origin. Cross-origin
 servers that omit an `Access-Control-Allow-Origin` response cannot be read from
 WASM in a browser; browser security blocks the response body before this code
 can inspect it. HTTPS pages also cannot fetch insecure HTTP sources. Such
 requests are retried and then returned to firmware as an HTTP error, not an
-empty successful file. Uploads, incoming servers, arbitrary TCP/UDP protocols,
-and forwarding guest credentials are not supported.
+empty successful file. Requests with Content-Length bodies up to 1 MiB are
+supported. Chunked uploads, incoming servers and arbitrary TCP/UDP protocols
+are not supported. Browser-managed cookies are not forwarded.
 
 The local TLS endpoint uses an untrusted, self-signed certificate. Firmware
 that does not verify certificates, such as CrossPoint 1.6.5's wolfSSL
@@ -299,3 +300,8 @@ python3 -m unittest discover -s eink-qemu/wasm -p test_wifi_assets.py
 
 Set `BENCH_NETWORK=1` on the Node test command to also measure TCP/TLS throughput
 with a 10 ms simulated guest poll interval and verify every downloaded byte.
+
+## Optional end-to-end TLS
+
+For firmware that rejects the local certificate, see [TLS relay](tls-relay.md).
+The relay must be deployed and explicitly configured before use.

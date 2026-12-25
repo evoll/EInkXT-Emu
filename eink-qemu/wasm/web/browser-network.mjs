@@ -6,6 +6,7 @@ const decoder = new TextDecoder('latin1');
 const gateway = [10, 0, 2, 2];
 const retryDelays = [250, 750];
 const maxBufferedDownload = 16 * 1024 * 1024;
+const maxRequestBody = 1024 * 1024;
 const corsRedirects = {
     'pluginhub.crosspointreader.com': {
         '/manifest.json': 'https://raw.githubusercontent.com/crosspoint-reader/crosspoint-plugin-hub/stable/manifest.json',
@@ -40,6 +41,18 @@ export function browserRequestHeaders(request, target, isMirror = false) {
     const headers = new Headers();
     for (const name of ['range', 'accept']) {
         if (request.headers.has(name)) headers.set(name, request.headers.get(name));
+    }
+    if (!isMirror && target.origin === request.url.origin) {
+        const blocked = new Set(['host', 'connection', 'content-length', 'transfer-encoding',
+            'keep-alive', 'te', 'trailer', 'upgrade', 'cookie', 'cookie2', 'origin',
+            'referer', 'accept-encoding', 'accept-charset', 'user-agent', 'via', 'expect',
+            'access-control-request-headers', 'access-control-request-method',
+            'device_id', 'device_type', 'device_version', 'request_source']);
+        for (const [name, value] of request.headers) {
+            if (!blocked.has(name) && !name.startsWith('sec-') && !name.startsWith('proxy-')) {
+                headers.set(name, value);
+            }
+        }
     }
     const stockApi = !isMirror &&
         ['api-prod.xteink.cc', 'api-prod.xteink.cn'].includes(request.url.hostname) &&
@@ -199,8 +212,8 @@ export function replyDatagram(service, request, now = Date.now()) {
 
 export function parseRequest(header, tls) {
     const [line, ...lines] = header.split('\r\n');
-    const match = /^(GET|HEAD) (\/\S*) HTTP\/1\.[01]$/.exec(line);
-    if (!match) throw new Error('Only HTTP GET and HEAD downloads are supported');
+    const match = /^(GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS) (\/\S*) HTTP\/1\.[01]$/.exec(line);
+    if (!match) throw new Error('Unsupported HTTP request method or target');
     const headers = new Headers();
     for (const line of lines) {
         if (!line) continue;
@@ -211,19 +224,95 @@ export function parseRequest(header, tls) {
         headers.set(name, line.slice(colon + 1).trim());
     }
     const host = headers.get('host');
+    const lengthText = headers.get('content-length') ?? '0';
+    const bodyLength = Number(lengthText);
     if (!host || /[\s/@#?\\]/.test(host) || headers.has('transfer-encoding') ||
-        (headers.has('content-length') && headers.get('content-length') !== '0')) {
-        throw new Error('Invalid download request');
+        !/^\d+$/.test(lengthText) || !Number.isSafeInteger(bodyLength) || bodyLength > maxRequestBody ||
+        (['GET', 'HEAD'].includes(match[1]) && bodyLength !== 0)) {
+        throw new Error('Invalid or oversized HTTP request');
     }
     const url = new URL(`${tls ? 'https' : 'http'}://${host}${match[2]}`);
     if (url.username || url.password || url.hash) throw new Error('Invalid download URL');
-    return {url, method: match[1], headers};
+    return {url, method: match[1], headers, bodyLength};
+}
+
+// Return the SNI hostname once a complete ClientHello is available.
+// TLS handshake messages may span records and TCP segments.
+export function clientHelloServerName(bytes) {
+    const fragments = [];
+    let offset = 0, total = 0;
+    while (offset + 5 <= bytes.length) {
+        if (bytes[offset] !== 22 || bytes[offset + 1] !== 3) throw new Error('Invalid TLS record');
+        const size = (bytes[offset + 3] << 8) | bytes[offset + 4];
+        if (size > 18432) throw new Error('Oversized TLS record');
+        if (offset + 5 + size > bytes.length) return null;
+        fragments.push(bytes.subarray(offset + 5, offset + 5 + size));
+        total += size;
+        offset += 5 + size;
+        if (total < 4) continue;
+        const hello = new Uint8Array(total);
+        let cursor = 0;
+        for (const fragment of fragments) { hello.set(fragment, cursor); cursor += fragment.length; }
+        if (hello[0] !== 1) throw new Error('Expected TLS ClientHello');
+        const length = (hello[1] << 16) | (hello[2] << 8) | hello[3];
+        if (total < length + 4) continue;
+        const end = length + 4;
+        let i = 4 + 2 + 32;
+        function take8() { if (i >= end) throw new Error('Invalid ClientHello'); return hello[i++]; }
+        function take16() { return (take8() << 8) | take8(); }
+        const sessionBytes = take8(); i += sessionBytes;
+        const cipherBytes = take16(); i += cipherBytes;
+        const compressionBytes = take8(); i += compressionBytes;
+        if (i === end) throw new Error('TLS SNI is required');
+        const extensionsEnd = i + 2 + take16();
+        if (extensionsEnd > end) throw new Error('Invalid TLS extensions');
+        while (i + 4 <= extensionsEnd) {
+            const type = take16(), size = take16(), next = i + size;
+            if (next > extensionsEnd) throw new Error('Invalid TLS extension');
+            if (type === 0) {
+                const listEnd = i + 2 + take16();
+                if (listEnd > next) throw new Error('Invalid TLS SNI');
+                while (i + 3 <= listEnd) {
+                    const kind = take8(), count = take16();
+                    if (i + count > listEnd) throw new Error('Invalid TLS SNI name');
+                    if (kind === 0) {
+                        const host = new TextDecoder('ascii', {fatal: true}).decode(hello.subarray(i, i + count)).toLowerCase();
+                        if (!/^(?=.{1,253}$)[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/.test(host) ||
+                            host.split('.').some(label => !label || label.length > 63 || label.startsWith('-') || label.endsWith('-'))) {
+                            throw new Error('Invalid TLS server name');
+                        }
+                        return host;
+                    }
+                    i += count;
+                }
+            }
+            i = next;
+        }
+        throw new Error('TLS SNI is required');
+    }
+    return null;
+}
+
+function configuredRelay() {
+    let hash;
+    try { hash = globalThis.parent?.location.hash || globalThis.location?.hash; }
+    catch { hash = globalThis.location?.hash; }
+    if (!hash) return null;
+    const params = new URLSearchParams(hash.slice(1));
+    const endpoint = params.get('tlsRelay'), token = params.get('relayToken');
+    if (!endpoint || !token) return null;
+    try {
+        const url = new URL(endpoint);
+        if (url.protocol !== 'wss:' || url.username || url.password || url.search || url.hash) return null;
+        return {url: url.href, token};
+    } catch { return null; }
 }
 
 export async function createBrowserNetwork({assets = new URL('./wifi-assets/', import.meta.url),
     fetchResource = fetch, log = console.info, stackFactory = createStack,
     securePage = globalThis.location?.protocol === 'https:', onStockDownload = showStockDownload,
-    stockBridge = globalThis.location?.origin === 'https://evoll.github.io' ? 'https://crs-proxy.awg-home.ru' : null} = {}) {
+    stockBridge = globalThis.location?.origin === 'https://evoll.github.io' ? 'https://crs-proxy.awg-home.ru' : null,
+    tlsRelay = configuredRelay()} = {}) {
     const sessions = new Map(), frames = [];
     let bytes = 0, closed = false, stack, timer, stockFile = null;
     const assetBase = new URL(assets);
@@ -251,6 +340,7 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
         const session = sessions.get(id);
         if (!session) return;
         sessions.delete(id);
+        session.socket?.close();
         session.abort.abort();
         session.wake?.();
     }
@@ -265,19 +355,40 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
         onClose: shutdownSession,
         onData(id, data) {
             const session = sessions.get(id);
-            if (!session || session.started) return;
-            session.header += decoder.decode(data);
-            const end = session.header.indexOf('\r\n\r\n');
-            if (session.header.length > 16384 || end >= 0) {
+            if (!session) return;
+            if (session.tls === 2) { relayData(id, session, data); return; }
+            if (session.started) return;
+            if (!session.request) {
+                const previous = session.header.length;
+                session.header += decoder.decode(data);
+                const end = session.header.indexOf('\r\n\r\n');
+                if (end < 0 && session.header.length <= 16384) return;
+                try {
+                    if (end < 0 || end > 16384) throw new Error('Headers too large');
+                    session.request = parseRequest(session.header.slice(0, end), session.tls);
+                    session.body = new Uint8Array(session.request.bodyLength);
+                    session.bodyOffset = 0;
+                    data = data.subarray(end + 4 - previous);
+                    session.header = '';
+                } catch {
+                    session.started = true;
+                    queueMicrotask(() => serve(id, session, -1));
+                    return;
+                }
+            }
+            const remaining = session.body.length - session.bodyOffset;
+            const part = data.subarray(0, remaining);
+            session.body.set(part, session.bodyOffset);
+            session.bodyOffset += part.length;
+            if (session.bodyOffset === session.body.length) {
                 session.started = true;
-                // Never reenter the stack from its receive callback.
-                queueMicrotask(() => serve(id, session, end));
+                queueMicrotask(() => serve(id, session, 0));
             }
         },
         onDatagram(service, request) { stack.udpReply = replyDatagram(service, request); }
     });
     const scratch = stack._malloc(4096);
-    if (!scratch || stack._net_init() !== 0) throw new Error('Could not initialize browser Wi-Fi');
+    if (!scratch || stack._net_init(tlsRelay ? 1 : 0) !== 0) throw new Error('Could not initialize browser Wi-Fi');
     function pump() {
         if (closed) return;
         stack._net_tick();
@@ -308,6 +419,64 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
             } else await new Promise(resolve => { session.wake = resolve; });
         }
     }
+    function failRelay(id, session, message) {
+        log('Browser Wi-Fi TLS relay: ' + message);
+        queueMicrotask(() => { if (sessions.has(id)) stack._net_abort(id); });
+    }
+    function relayData(id, session, data) {
+        try {
+            if (session.socket) {
+                if (session.socket.readyState === 1 && session.relayReady) {
+                    if (session.socket.bufferedAmount > 4 * 1024 * 1024) throw new Error('send buffer exceeded');
+                    session.socket.send(data);
+                } else {
+                    session.relayBytes += data.length;
+                    if (session.relayBytes > 65536) throw new Error('ClientHello buffer exceeded');
+                    session.relayParts.push(data.slice());
+                }
+                return;
+            }
+            session.relayParts ??= [];
+            session.relayBytes ??= 0;
+            session.relayParts.push(data.slice());
+            session.relayBytes += data.length;
+            if (session.relayBytes > 65536) throw new Error('ClientHello buffer exceeded');
+            const hello = new Uint8Array(session.relayBytes);
+            let offset = 0;
+            for (const part of session.relayParts) { hello.set(part, offset); offset += part.length; }
+            const host = clientHelloServerName(hello);
+            if (!host) return;
+            const socket = session.socket = new WebSocket(tlsRelay.url);
+            socket.binaryType = 'arraybuffer';
+            socket.onopen = () => socket.send(JSON.stringify({host, token: tlsRelay.token}));
+            let incoming = Promise.resolve(), queued = 0;
+            socket.onmessage = event => {
+                if (typeof event.data === 'string') {
+                    try {
+                        if (session.relayReady || JSON.parse(event.data).ready !== true) throw new Error('connection rejected');
+                        session.relayReady = true;
+                        for (const part of session.relayParts) socket.send(part);
+                        session.relayParts = []; session.relayBytes = 0;
+                        log('Browser Wi-Fi: end-to-end TLS via configured relay for ' + host);
+                    } catch { failRelay(id, session, 'connection rejected'); }
+                    return;
+                }
+                if (!session.relayReady || !(event.data instanceof ArrayBuffer)) {
+                    failRelay(id, session, 'invalid relay response'); return;
+                }
+                const part = new Uint8Array(event.data);
+                queued += part.length;
+                if (queued > 4 * 1024 * 1024) { failRelay(id, session, 'receive buffer exceeded'); return; }
+                incoming = incoming.then(() => write(id, session, part))
+                    .then(() => { queued -= part.length; })
+                    .catch(error => failRelay(id, session, error.message));
+            };
+            socket.onerror = () => failRelay(id, session, 'WebSocket connection failed');
+            socket.onclose = () => {
+                incoming.then(() => { if (sessions.has(id)) stack._net_end(id); });
+            };
+        } catch (error) { failRelay(id, session, error.message); }
+    }
     async function waitBeforeRetry(delay, signal) {
         await new Promise((resolve, reject) => {
             if (signal.aborted) { reject(signal.reason); return; }
@@ -329,14 +498,14 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
         for (let attempt = 0;; attempt++) {
             try {
                 const response = await fetchResource(target, {...options, mode: 'cors'});
-                if (![502, 503, 504].includes(response.status)) return response;
+                if (!['GET', 'HEAD'].includes(options.method) || ![502, 503, 504].includes(response.status)) return response;
                 if (attempt >= retryDelays.length) {
                     lastResponse = response;
                     break;
                 }
                 await response.body?.cancel().catch(() => {});
             } catch (error) {
-                if (options.signal.aborted || error?.name === 'AbortError' ||
+                if (!['GET', 'HEAD'].includes(options.method) || options.signal.aborted || error?.name === 'AbortError' ||
                     !(error instanceof TypeError)) throw error;
                 if (attempt >= retryDelays.length) throw error;
             }
@@ -367,9 +536,8 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
     async function serve(id, session, end) {
         let sentHeaders = false;
         try {
-            if (end < 0 || end > 16384) throw new Error('HTTP headers exceed 16 KiB');
-            const request = parseRequest(session.header.slice(0, end), session.tls);
-            session.header = '';
+            if (end < 0 || !session.request) throw new Error('Invalid or oversized HTTP request');
+            const request = session.request;
             // Static mirrors also cover firmware that downgrades redirects to HTTP.
             const key = new URL(request.url); key.protocol = 'https:';
             const route = Object.hasOwn(routes, key.href) ? routes[key.href] : null;
@@ -397,8 +565,12 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
                 }});
                 manualUsed = true;
             } else try {
+                const sensitive = hasDeviceHeaders || [...headers.keys()].some(name => !['accept', 'range'].includes(name));
+                const hasBody = !['GET', 'HEAD'].includes(request.method);
                 response = await fetchWithRetry(target, {method: request.method, headers,
-                    signal: session.abort.signal, credentials: 'omit', redirect: hasDeviceHeaders ? 'error' : 'follow'}, request.url);
+                    ...(hasBody && session.body.length ? {body: session.body} : {}),
+                    signal: session.abort.signal, credentials: 'omit',
+                    redirect: sensitive || hasBody ? 'error' : 'follow'}, request.url);
             } catch (error) {
                 if (session.abort.signal.aborted || !(error instanceof TypeError)) throw error;
                 const bridge = stockName ? stockBridgeTarget(target, stockBridge) : null;

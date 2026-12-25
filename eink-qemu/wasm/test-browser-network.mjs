@@ -7,7 +7,7 @@ import tls from 'node:tls';
 import http from 'node:http';
 import https from 'node:https';
 import {createHash} from 'node:crypto';
-const {createBrowserNetwork, replyDatagram, parseRequest, resolveCorsRedirect, browserFetchTarget, browserRequestHeaders, stockXotaName, readStockXota, stockBridgeTarget} = await import(
+const {createBrowserNetwork, replyDatagram, parseRequest, resolveCorsRedirect, browserFetchTarget, browserRequestHeaders, stockXotaName, readStockXota, stockBridgeTarget, clientHelloServerName} = await import(
     new URL('../../build-wasm-deps/browser-net/build/browser-network.mjs', import.meta.url));
 const assets = new URL('../../build-wasm-deps/wifi-assets/', import.meta.url);
 const requests = [];
@@ -177,7 +177,7 @@ test('DHCP offer/ACK and browser clock NTP', () => {
 });
 test('HTTP parser rejects ambiguous requests and unsupported uploads', () => {
     assert.equal(parseRequest('GET /fonts.json HTTP/1.1\r\nHost: github.com', true).url.href, 'https://github.com/fonts.json');
-    for (const request of ['POST / HTTP/1.1\r\nHost: x', 'GET / HTTP/1.1\r\nHost: x\r\nHost: y',
+    for (const request of ['TRACE / HTTP/1.1\r\nHost: x', 'GET / HTTP/1.1\r\nHost: x\r\nHost: y',
         'GET / HTTP/1.1\r\nHost: x@y', 'GET / HTTP/1.1\r\nHost: x\r\nContent-Length: 4']) {
         assert.throws(() => parseRequest(request, true));
     }
@@ -554,4 +554,110 @@ test('blocked stock CDN is downloaded automatically through the project bridge',
         assert.match(response.toString(), /HTTP\/1.1 200/);
         assert.deepEqual(response.subarray(-image.length), Buffer.from(image));
     } finally { network.close(); }
+});
+
+test('HTTP uploads preserve binary bodies across TCP fragments without retrying mutations', {timeout: 10000}, async () => {
+    let callbacks, finish, parts = [], calls = 0;
+    const body = Uint8Array.from([0, 255, 13, 10, 128, 42]);
+    const network = await createBrowserNetwork({
+        log() {},
+        fetchResource: async (target, options) => {
+            if (String(target).endsWith('index.json')) return new Response('', {status: 404});
+            calls++;
+            assert.equal(String(target), 'https://example.org/api');
+            assert.equal(options.method, 'POST');
+            assert.equal(options.redirect, 'error');
+            assert.equal(options.headers.get('content-type'), 'application/octet-stream');
+            assert.deepEqual(options.body, body);
+            return new Response('ok', {headers: {'content-length': '2'}});
+        },
+        stackFactory: async cb => {
+            callbacks = cb;
+            return {_malloc: () => 1, _net_init: () => 0, _net_tick() {}, _free() {}, _net_abort() {},
+                HEAPU8: new Uint8Array(8192),
+                _net_write(id, ptr, len) { parts.push(Buffer.from(this.HEAPU8.slice(ptr, ptr + len))); return len; },
+                _net_end() { finish(); }};
+        }
+    });
+    try {
+        const done = new Promise(resolve => { finish = resolve; });
+        callbacks.onOpen(1, true);
+        const header = new TextEncoder().encode('POST /api HTTP/1.1\r\nHost: example.org\r\nContent-Type: application/octet-stream\r\nContent-Length: 6\r\n\r\n');
+        callbacks.onData(1, header.subarray(0, header.length - 2));
+        callbacks.onData(1, Uint8Array.from([...header.subarray(header.length - 2), ...body.subarray(0, 2)]));
+        callbacks.onData(1, body.subarray(2));
+        await done;
+        assert.equal(calls, 1);
+        assert.match(Buffer.concat(parts).toString(), /HTTP\/1.1 200/);
+    } finally { network.close(); }
+});
+
+test('HTTP uploads reject unsupported framing and excessive lengths', () => {
+    assert.equal(parseRequest('POST / HTTP/1.1\r\nHost: example.org\r\nContent-Length: 6', true).bodyLength, 6);
+    for (const header of ['Content-Length: 1048577', 'Content-Length: -1', 'Transfer-Encoding: chunked']) {
+        assert.throws(() => parseRequest('POST / HTTP/1.1\r\nHost: example.org\r\n' + header, true));
+    }
+});
+
+test('TLS relay reads SNI across records and TCP fragments', () => {
+    const host = Buffer.from('api-prod.xteink.cc');
+    const u16 = n => Buffer.from([n >> 8, n & 255]);
+    const entry = Buffer.concat([Buffer.from([0]), u16(host.length), host]);
+    const sni = Buffer.concat([u16(entry.length), entry]);
+    const extension = Buffer.concat([u16(0), u16(sni.length), sni]);
+    const body = Buffer.concat([Buffer.from([3, 3]), Buffer.alloc(32), Buffer.from([0]),
+        u16(2), Buffer.from([0x13, 1, 1, 0]), u16(extension.length), extension]);
+    const hello = Buffer.concat([Buffer.from([1, 0, body.length >> 8, body.length & 255]), body]);
+    const record = part => Buffer.concat([Buffer.from([22, 3, 3]), u16(part.length), part]);
+    const wire = Buffer.concat([record(hello.subarray(0, 9)), record(hello.subarray(9))]);
+    for (let i = 0; i < wire.length; i++) assert.equal(clientHelloServerName(wire.subarray(0, i)), null);
+    assert.equal(clientHelloServerName(wire), host.toString());
+    assert.throws(() => clientHelloServerName(Buffer.from([23, 3, 3, 0, 0])), /Invalid TLS/);
+});
+
+test('configured TLS relay forwards encrypted bytes without terminating TLS', async () => {
+    const original = globalThis.WebSocket;
+    let callbacks, socket, written = [], ended = false;
+    class FakeSocket {
+        constructor(url) { this.url = url; this.readyState = 0; this.sent = []; socket = this; }
+        send(data) { this.sent.push(typeof data === 'string' ? data : Uint8Array.from(data)); }
+        close() { this.readyState = 3; }
+    }
+    globalThis.WebSocket = FakeSocket;
+    let network;
+    try {
+        network = await createBrowserNetwork({
+            tlsRelay: {url: 'wss://relay.example/ws', token: 'test-token'},
+            log() {}, fetchResource: async () => new Response('', {status: 404}),
+            stackFactory: async cb => {
+                callbacks = cb;
+                return {_malloc: () => 1, _net_init(mode) { assert.equal(mode, 1); return 0; },
+                    _net_tick() {}, _free() {}, _net_abort() {}, HEAPU8: new Uint8Array(8192),
+                    _net_write(id, ptr, len) { written.push(this.HEAPU8.slice(ptr, ptr + len)); return len; },
+                    _net_end() { ended = true; }};
+            }
+        });
+        const host = Buffer.from('example.org'), u16 = n => Buffer.from([n >> 8, n & 255]);
+        const entry = Buffer.concat([Buffer.from([0]), u16(host.length), host]);
+        const ext = Buffer.concat([u16(0), u16(entry.length + 2), u16(entry.length), entry]);
+        const body = Buffer.concat([Buffer.from([3, 3]), Buffer.alloc(32), Buffer.from([0]),
+            u16(2), Buffer.from([0x13, 1, 1, 0]), u16(ext.length), ext]);
+        const hello = Buffer.concat([Buffer.from([1, 0, body.length >> 8, body.length & 255]), body]);
+        const wire = Buffer.concat([Buffer.from([22, 3, 3]), u16(hello.length), hello]);
+        callbacks.onOpen(1, 2);
+        callbacks.onData(1, wire.subarray(0, 7));
+        assert.equal(socket, undefined);
+        callbacks.onData(1, wire.subarray(7));
+        assert.equal(socket.url, 'wss://relay.example/ws');
+        socket.readyState = 1; socket.onopen();
+        assert.deepEqual(JSON.parse(socket.sent[0]), {host: 'example.org', token: 'test-token'});
+        socket.onmessage({data: '{"ready":true}'});
+        assert.deepEqual(Buffer.concat(socket.sent.slice(1)), wire);
+        socket.onmessage({data: Uint8Array.from([22, 3, 3, 0, 1, 42]).buffer});
+        await new Promise(resolve => setImmediate(resolve));
+        assert.deepEqual(Buffer.concat(written), Buffer.from([22, 3, 3, 0, 1, 42]));
+        socket.onclose();
+        await new Promise(resolve => setImmediate(resolve));
+        assert.equal(ended, true);
+    } finally { network?.close(); globalThis.WebSocket = original; }
 });
