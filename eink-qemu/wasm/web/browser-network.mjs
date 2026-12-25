@@ -26,6 +26,33 @@ export function resolveCorsRedirect(input) {
     return target;
 }
 
+// A secure page cannot fetch an HTTP subresource. Upgrade the transport
+// where possible while leaving the guest's HTTP response and URL unchanged.
+export function browserFetchTarget(input, securePage) {
+    const target = new URL(input);
+    if (securePage && target.protocol === 'http:') target.protocol = 'https:';
+    return target;
+}
+
+// These headers identify the device to the stock update service. Never
+// forward them to mirrors or follow redirects with them to another origin.
+export function browserRequestHeaders(request, target, isMirror = false) {
+    const headers = new Headers();
+    for (const name of ['range', 'accept']) {
+        if (request.headers.has(name)) headers.set(name, request.headers.get(name));
+    }
+    const stockApi = !isMirror &&
+        ['api-prod.xteink.cc', 'api-prod.xteink.cn'].includes(request.url.hostname) &&
+        target.origin === browserFetchTarget(request.url, target.protocol === 'https:').origin &&
+        request.url.pathname === '/api/v1/check-update';
+    if (stockApi) {
+        for (const name of ['device_id', 'device_type', 'device_version', 'request_source']) {
+            if (request.headers.has(name)) headers.set(name, request.headers.get(name));
+        }
+    }
+    return headers;
+}
+
 export function replyDatagram(service, request, now = Date.now()) {
     const view = new DataView(request.buffer, request.byteOffset, request.byteLength);
     if (service === 0) {
@@ -111,7 +138,8 @@ export function parseRequest(header, tls) {
 }
 
 export async function createBrowserNetwork({assets = new URL('./wifi-assets/', import.meta.url),
-    fetchResource = fetch, log = console.info, stackFactory = createStack} = {}) {
+    fetchResource = fetch, log = console.info, stackFactory = createStack,
+    securePage = globalThis.location?.protocol === 'https:'} = {}) {
     const sessions = new Map(), frames = [];
     let bytes = 0, closed = false, stack, timer;
     const assetBase = new URL(assets);
@@ -269,14 +297,18 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
                     throw new Error('Asset route escapes the static asset directory');
                 }
             } else target = resolveCorsRedirect(target);
-            const headers = new Headers();
-            for (const name of ['range', 'accept']) {
-                if (request.headers.has(name)) headers.set(name, request.headers.get(name));
+            const originalTarget = target;
+            target = browserFetchTarget(target, securePage);
+            const headers = browserRequestHeaders(request, target, Boolean(route));
+            const hasDeviceHeaders = ['device_id', 'device_type', 'device_version', 'request_source']
+                .some(name => headers.has(name));
+            if (target.protocol !== originalTarget.protocol) {
+                log(`Browser Wi-Fi: HTTPS transport for ${target.hostname}${target.pathname}`);
             }
             let response, fallbackUsed = false;
             try {
                 response = await fetchWithRetry(target, {method: request.method, headers,
-                    signal: session.abort.signal, credentials: 'omit', redirect: 'follow'}, request.url);
+                    signal: session.abort.signal, credentials: 'omit', redirect: hasDeviceHeaders ? 'error' : 'follow'}, request.url);
             } catch (error) {
                 if (!fallback || session.abort.signal.aborted || !(error instanceof TypeError)) throw error;
                 response = await readFallback(fallback, {signal: session.abort.signal});

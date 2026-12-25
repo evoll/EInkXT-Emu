@@ -7,7 +7,7 @@ import tls from 'node:tls';
 import http from 'node:http';
 import https from 'node:https';
 import {createHash} from 'node:crypto';
-const {createBrowserNetwork, replyDatagram, parseRequest, resolveCorsRedirect} = await import(
+const {createBrowserNetwork, replyDatagram, parseRequest, resolveCorsRedirect, browserFetchTarget, browserRequestHeaders} = await import(
     new URL('../../build-wasm-deps/browser-net/build/browser-network.mjs', import.meta.url));
 const assets = new URL('../../build-wasm-deps/wifi-assets/', import.meta.url);
 const requests = [];
@@ -94,8 +94,8 @@ class Guest extends Duplex {
     }
 }
 async function requestFont(secure, path, options = {}, fetchResource = localFetch, guestOptions,
-    host = 'github.com') {
-    const network = await createBrowserNetwork({assets, fetchResource, log() {}});
+    host = 'github.com', headers = {}, networkOptions = {}) {
+    const network = await createBrowserNetwork({assets, fetchResource, log() {}, ...networkOptions});
     const guest = new Guest(network, secure ? 443 : 80, guestOptions);
     const agent = secure ? new https.Agent() : new http.Agent();
     agent.createConnection = () => secure ? tls.connect({socket: guest, rejectUnauthorized: false,
@@ -103,7 +103,7 @@ async function requestFont(secure, path, options = {}, fetchResource = localFetc
     try {
         await new Promise(resolve => guest.once('connect', resolve));
         return await new Promise((resolve, reject) => {
-            const request = (secure ? https : http).get({host, path, agent}, response => {
+            const request = (secure ? https : http).get({host, path, agent, headers}, response => {
                 const chunks = [];
                 response.on('data', chunk => chunks.push(chunk));
                 response.on('error', reject);
@@ -412,4 +412,37 @@ test('network throughput benchmark', {skip: !process.env.BENCH_NETWORK, timeout:
         }
         t.diagnostic(JSON.stringify({protocol: secure ? 'TLS' : 'TCP', bytes: expected.length, pollMs: 10, samples}));
     }
+});
+
+test('stock update over HTTP uses HTTPS transport on a secure page and preserves device headers', {timeout: 20000}, async () => {
+    let calls = 0;
+    const fetchResource = async (url, options) => {
+        if (new URL(url).protocol === 'file:') return localFetch(url, options);
+        calls++;
+        assert.equal(String(url), 'https://api-prod.xteink.cc/api/v1/check-update?current_version=V7.2.5');
+        assert.equal(options.headers.get('device_id'), 'synthetic-test-id');
+        assert.equal(options.headers.get('device_type'), 'test-model');
+        assert.equal(options.headers.get('device_version'), 'V7.2.5');
+        assert.equal(options.headers.get('request_source'), 'eink');
+        assert.equal(options.redirect, 'error');
+        assert.equal(options.credentials, 'omit');
+        return new Response('{"code":0}', {headers: {'content-type': 'application/json'}});
+    };
+    const response = await requestFont(false, '/api/v1/check-update?current_version=V7.2.5',
+        {}, fetchResource, undefined, 'api-prod.xteink.cc',
+        {device_id: 'synthetic-test-id', device_type: 'test-model',
+            device_version: 'V7.2.5', request_source: 'eink'}, {securePage: true});
+    assert.equal(response.status, 200);
+    assert.equal(response.body.toString(), '{"code":0}');
+    assert.equal(calls, 1);
+});
+
+test('device headers stay on the original update API and never go to mirrors', () => {
+    const request = parseRequest('GET /api/v1/check-update HTTP/1.1\r\nHost: api-prod.xteink.cc\r\ndevice_id: synthetic-test-id', false);
+    const target = browserFetchTarget(request.url, true);
+    assert.equal(target.protocol, 'https:');
+    assert.equal(browserFetchTarget(request.url, false).protocol, 'http:');
+    assert.equal(browserRequestHeaders(request, target).get('device_id'), 'synthetic-test-id');
+    assert.equal(browserRequestHeaders(request, new URL('https://mirror.example/')).has('device_id'), false);
+    assert.equal(browserRequestHeaders(request, target, true).has('device_id'), false);
 });
