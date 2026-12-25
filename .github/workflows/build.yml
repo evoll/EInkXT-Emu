@@ -514,7 +514,7 @@ jobs:
   # Cross-build the two native QEMU architectures on Apple Silicon.
   macos-qemu:
     needs: [ Vars ]
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 180
     permissions:
       contents: read
@@ -570,7 +570,7 @@ jobs:
   # CLI remains independent of QEMU. Both macOS targets use an ARM runner.
   macos-cli:
     needs: [ Vars ]
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 45
     permissions:
       contents: read
@@ -610,7 +610,7 @@ jobs:
   # Desktop alone merges the already packaged native slices into Universal 2.
   macos-desktop:
     needs: [ Vars, macos-qemu, macos-cli, desktop-resources ]
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 90
     permissions:
       contents: read

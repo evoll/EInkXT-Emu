@@ -3,7 +3,7 @@
 The single `build` workflow uses the same build order as the other platforms.
 Native QEMU and CLI builds run independently after `Vars`. The desktop build
 consumes the already packaged binaries and the shared `desktop-resources`
-artifact. All macOS jobs run on Apple Silicon (`macos-26`); Intel execution
+artifact. All macOS jobs run on Apple Silicon (`macos-15`); Intel execution
 checks use Rosetta. The regular branch/PR and manual builds include macOS,
 and only a version-tag push publishes the release.
 
