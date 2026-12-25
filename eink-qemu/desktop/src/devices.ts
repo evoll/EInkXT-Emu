@@ -6,8 +6,12 @@ export const devicesOf = (chip: FirmwareInfo['chip']): Machine[] =>
 /** Mirrors core/src/firmware.rs: a saved choice, a filename hint, then the chip default. */
 export function deviceOf(chip: FirmwareInfo['chip'], path: string, remembered?: Settings['device']): Machine | null {
   const devices = devicesOf(chip);
-  if (remembered && remembered !== 'auto' && devices.includes(remembered)) return remembered;
   const tokens = (path.split('/').pop() ?? '').split(/[^A-Za-z0-9]+/).map((token) => token.toLowerCase());
+  // Official Xteink XOTA names use X4CLA and X4TL. A previously saved
+  // default must not turn a Classic image into a Pro machine on the next boot.
+  if (chip === 'ESP32-S3' && tokens.includes('x4cla')) return 'x4classic';
+  if (chip === 'ESP32-S3' && tokens.includes('x4tl')) return 'x4pro';
+  if (remembered && remembered !== 'auto' && devices.includes(remembered)) return remembered;
   if (chip === 'ESP32-C3' && tokens.includes('x4') && !tokens.includes('x3')) return 'x4';
   if (chip === 'ESP32-S3' && tokens.includes('picco')) return 'picco';
   if (chip === 'ESP32-S3' && (tokens.includes('x4classic') || tokens.includes('x4c'))) return 'x4classic';
