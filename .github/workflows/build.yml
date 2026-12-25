@@ -12,9 +12,7 @@ on:
 # eink-qemu: a newer push to the same branch or PR cancels the older run
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  # Keep a release branch's full platform matrix alive while a follow-up
-  # commit is queued; release readiness must not depend on runner timing.
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/heads/release/') }}
+  cancel-in-progress: true
 
 env:
   WASM_PAGES_BRANCH: main
@@ -22,7 +20,6 @@ env:
 jobs:
 
   Vars:
-    if: github.event_name != 'push' || !contains(github.event.head_commit.message, '[core-release-retry]')
     runs-on: ubuntu-24.04
     outputs:
       VERSION: ${{ steps.Vars.outputs.VERSION }}
@@ -58,9 +55,6 @@ jobs:
 
   Build:
     needs: [ Vars ]
-    # Intel macOS can intermittently stall while resolving old Homebrew
-    # dependencies or fetching source-only libraries. Keep a generous ceiling
-    # above the normal ~7-minute build while preventing an unbounded runner.
     timeout-minutes: 45
     env:
       # A simple way to spread several environments for Windows. But to be more precise, we need to somehow add different envs to matrix.include
@@ -151,12 +145,6 @@ jobs:
               test -x install/qemu/libexec/qemu-bridge-helper
               test -x install/qemu/libexec/eink-qemu-bridge-helper
               backend=bridge
-              ;;
-            *-apple-darwin)
-              backend=vmnet-bridged
-              # Homebrew/source-built dylibs use @rpath install names. Keep the
-              # build-tree verification runnable before the app bundle adds its own paths.
-              export DYLD_LIBRARY_PATH="$(brew --prefix)/lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
               ;;
             *-w64-mingw32) bin="$bin.exe"; backend=tap ;;
           esac
@@ -301,7 +289,6 @@ jobs:
           cp "target/$PLATFORM/release/eink-qemu$ext" ../../cli-install/qemu/bin/
           cp cli/README.md ../../cli-install/qemu/CLI-README.md
           cp ../../COPYING ../../cli-install/qemu/CLI-COPYING
-          if [ "$RUNNER_OS" = macOS ]; then codesign --force --sign - ../../cli-install/qemu/bin/eink-qemu; fi
           name=${PROJECT_NAME}-cli-${VERSION}-${PLATFORM}.tar.xz
           tar -cJf "../../dist/$name" -C ../../cli-install qemu
           echo "dist/dist-cli-${PLATFORM}/${name}" > "../../dist/file_cli_${PLATFORM}"
@@ -332,9 +319,6 @@ jobs:
   # the same platform. Linux packages target the Ubuntu 22.04 baseline.
   desktop:
     needs: [ Vars, Build, cli, desktop-resources ]
-    # Wait for the CLI matrix before packaging to avoid concurrent duplicate
-    # builds on shared hosted runners. Keep macOS packaging bounded while
-    # leaving ample room for the first native Tauri build on an Intel runner.
     timeout-minutes: 75
     strategy:
       fail-fast: false
@@ -375,23 +359,6 @@ jobs:
           ext=
           if [ "$RUNNER_OS" = Windows ]; then ext=.exe; fi
           cp "target/release/eink-qemu$ext" "../../qemu-install/qemu/bin/eink-qemu$ext"
-
-      # The macOS QEMU links Homebrew's libraries, which the bundle copies.
-      - name: Install Homebrew libraries (macOS)
-        if: runner.os == 'macOS'
-        timeout-minutes: 25
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: '1'
-          HOMEBREW_NO_INSTALL_UPGRADE: '1'
-        run: |
-          ../../.github/workflows/scripts/prerequisites-macos.sh
-          # macOS SD tests use the system FAT checker; dosfstools is tested in
-          # the Linux/WASM job, so do not trigger another Intel Homebrew build.
-          test -x /sbin/fsck_msdos
-
-      - name: Stage QEMU (macOS)
-        if: runner.os == 'macOS'
-        run: EINK_QEMU_CLI="$PWD/../../qemu-install/qemu/bin/eink-qemu" EINK_QEMU_BUILD="$PWD/../../qemu-install/qemu/bin" sh scripts/bundle-qemu.sh
 
       - name: Stage QEMU (Windows)
         if: runner.os == 'Windows'
@@ -463,12 +430,6 @@ jobs:
             --config "$config" \
             --config '{"build":{"beforeBuildCommand":"pnpm build:web"}}'
 
-      - name: Verify bundled CLI (macOS)
-        if: runner.os == 'macOS'
-        run: |
-          codesign --verify --deep --strict target/release/bundle/macos/EInkXT-Emu.app
-          env -i HOME="$HOME" PATH=/usr/bin:/bin target/release/bundle/macos/EInkXT-Emu.app/Contents/MacOS/eink-qemu --version
-
       - name: Verify bundled CLI (Windows)
         if: runner.os == 'Windows'
         run: |
@@ -526,10 +487,18 @@ jobs:
           path: dist/
           if-no-files-found: error
 
+  macos-universal:
+    if: startsWith(github.ref, 'refs/tags/')
+    permissions:
+      contents: read
+    uses: ./.github/workflows/macos-universal.yml
+    with:
+      release_tag: ${{ github.ref_name }}
+
   Upload:
     if: startsWith(github.ref, 'refs/tags/')
     # eink-qemu: the browser build and its smoke test, and the desktop app, must pass too
-    needs: [ Vars, Build, cli, wasm, desktop ]
+    needs: [ Vars, Build, cli, wasm, desktop, macos-universal ]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -635,75 +604,6 @@ jobs:
           prerelease: ${{ contains(github.ref_name, '-') }}
           body_path: ${{ runner.temp }}/release-notes.md
           files: upload/*
-
-      - name: Build Universal 2 macOS package after the core release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: gh workflow run macos-universal.yml --ref "$GITHUB_REF_NAME" -f release_tag="$GITHUB_REF_NAME"
-
-  # Cancel only the superseded release run after verifying its commit.
-  cancel-superseded-release:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[retry-macos-arm]')
-    runs-on: ubuntu-24.04
-    permissions:
-      actions: write
-    steps:
-      - name: Cancel superseded 0.9.8 build
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          sha=$(gh api "repos/$GH_REPO/actions/runs/51624269186" --jq .head_sha)
-          if [[ "$sha" != c75c8af2e226c8eeb10c16ee8956d2cbacc56a81 ]]; then
-            echo "Unexpected release run SHA" >&2
-            exit 1
-          fi
-          status=$(gh api "repos/$GH_REPO/actions/runs/51624269186" --jq .status)
-          if [[ "$status" != completed ]]; then
-            gh run cancel 51624269186
-          fi
-
-  # An explicitly marked main commit can reissue the approved 0.9.8 release.
-  # Wait for the normal platform builds and Pages deployment before replacing
-  # the old tag. Dispatch the tag build explicitly because GITHUB_TOKEN pushes
-  # do not normally trigger another push workflow.
-  reissue-0-9-8:
-    if: always() && !failure() && !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[reissue-0.9.8]')
-    needs: [Vars, Build, cli, desktop, wasm, deploy-wasm, cancel-superseded-release]
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-      actions: write
-    steps:
-      - name: Replace 0.9.8 tag and dispatch release build
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TARGET_SHA: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-          head=$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)
-          if [[ "$head" != "$TARGET_SHA" ]]; then
-            echo "main advanced; refusing to replace the release tag" >&2
-            exit 1
-          fi
-          tag_sha=$(gh api "repos/$GH_REPO/git/ref/tags/0.9.8" --jq .object.sha 2>/dev/null || true)
-          if [[ "$tag_sha" != "$TARGET_SHA" ]]; then
-            if gh release view 0.9.8 >/dev/null 2>&1; then
-              gh release delete 0.9.8 --cleanup-tag --yes
-            elif [[ -n "$tag_sha" ]]; then
-              gh api --method DELETE "repos/$GH_REPO/git/refs/tags/0.9.8"
-            fi
-            gh api --method POST "repos/$GH_REPO/git/refs" \
-              -f ref=refs/tags/0.9.8 -f sha="$TARGET_SHA"
-          fi
-          if gh release view 0.9.8 >/dev/null 2>&1; then
-            echo "Release already exists for the target tag; skipping dispatch."
-          else
-            gh workflow run build.yml --ref 0.9.8
-          fi
 
   wasm:
     needs: [ Vars ]
