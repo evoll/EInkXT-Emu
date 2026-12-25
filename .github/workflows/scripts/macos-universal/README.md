@@ -6,10 +6,12 @@ each host architecture, and merges the executable and heaptrace slices with
 `lipo`. Rust builds both CLI slices and Tauri builds the universal app.
 
 Run a test build with **macOS Universal 2** in GitHub Actions. Its DMG is
-available as a workflow artifact. For a future release, the core release
-workflow dispatches this workflow at the release tag. Only a DMG that passes
-both architecture smoke tests is attached to that release. A missing macOS
-runner does not prevent publication of Windows and Linux packages.
+available as a workflow artifact. For version tags, the standard build workflow
+calls this workflow and waits for both architecture smoke tests. The release
+then includes the Universal 2 desktop DMG, CLI archive and QEMU archives.
+A missing or failing macOS job blocks publication of the complete release.
+Ordinary pushes and pull requests do not start a macOS build unless the
+Universal 2 workflow or its scripts changed.
 
 The default runner is `macos-26`. To use an available self-hosted Apple
 Silicon runner, set the repository Actions variable `MACOS_UNIVERSAL_RUNNER`
