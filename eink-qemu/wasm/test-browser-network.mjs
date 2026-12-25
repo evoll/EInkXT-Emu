@@ -175,6 +175,29 @@ test('DHCP offer/ACK and browser clock NTP', () => {
     assert.deepEqual([...reply.slice(24, 32)], [...ntp.slice(40)]);
     assert.equal(new DataView(reply.buffer).getUint32(40), 3908988800);
 });
+test('SNTP diagnostics report replies without claiming guest synchronization', async () => {
+    let callbacks;
+    const logs = [];
+    const network = await createBrowserNetwork({
+        fetchResource: async () => new Response('', {status: 404}),
+        log: line => logs.push(line),
+        stackFactory: async cb => {
+            callbacks = cb;
+            return {_malloc: () => 1, _net_init: () => 0, _net_tick() {}, _free() {}, _net_abort() {}};
+        }
+    });
+    try {
+        const request = new Uint8Array(48);
+        request[0] = 0x23;
+        callbacks.onDatagram(2, request);
+        callbacks.onDatagram(2, request);
+        assert.equal(logs.filter(line => line.includes('SNTP reply')).length, 1);
+        assert.match(logs.at(-1), /guest sync not confirmed/);
+        network.reset();
+        callbacks.onDatagram(2, request);
+        assert.equal(logs.filter(line => line.includes('SNTP reply')).length, 2);
+    } finally { network.close(); }
+});
 test('HTTP parser rejects ambiguous requests and unsupported uploads', () => {
     assert.equal(parseRequest('GET /fonts.json HTTP/1.1\r\nHost: github.com', true).url.href, 'https://github.com/fonts.json');
     for (const request of ['TRACE / HTTP/1.1\r\nHost: x', 'GET / HTTP/1.1\r\nHost: x\r\nHost: y',

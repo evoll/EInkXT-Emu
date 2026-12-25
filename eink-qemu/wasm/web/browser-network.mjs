@@ -314,7 +314,7 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
     stockBridge = globalThis.location?.origin === 'https://evoll.github.io' ? 'https://crs-proxy.awg-home.ru' : null,
     tlsRelay = configuredRelay()} = {}) {
     const sessions = new Map(), frames = [];
-    let bytes = 0, closed = false, stack, timer, stockFile = null;
+    let bytes = 0, closed = false, stack, timer, stockFile = null, lastClockReply = null;
     const assetBase = new URL(assets);
     // Static mirrors are optional: a package may bundle files (CrossPoint
     // Reader's font catalog, prepare-wifi-assets.py) that the guest's
@@ -385,7 +385,14 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
                 queueMicrotask(() => serve(id, session, 0));
             }
         },
-        onDatagram(service, request) { stack.udpReply = replyDatagram(service, request); }
+        onDatagram(service, request) {
+            const now = Date.now();
+            stack.udpReply = replyDatagram(service, request, now);
+            if (service === 2 && stack.udpReply && (lastClockReply === null || now - lastClockReply >= 60000 || now < lastClockReply)) {
+                lastClockReply = now;
+                log(`Browser Wi-Fi: SNTP reply from browser clock (${new Date(now).toISOString()}); guest sync not confirmed`);
+            }
+        }
     });
     const scratch = stack._malloc(4096);
     if (!scratch || stack._net_init(tlsRelay ? 1 : 0) !== 0) throw new Error('Could not initialize browser Wi-Fi');
@@ -697,6 +704,7 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
         },
         take() { const frame = frames.shift(); if (frame) bytes -= frame.length; return frame; },
         reset() {
+            lastClockReply = null;
             for (const id of [...sessions.keys()]) stack._net_abort(id);
             frames.length = 0; bytes = 0;
         },
