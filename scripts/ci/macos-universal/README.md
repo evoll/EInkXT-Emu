@@ -7,7 +7,21 @@ artifact. All macOS jobs run on Apple Silicon (`macos-15`); Intel execution
 checks use Rosetta. The regular branch/PR and manual builds include macOS,
 and only a version-tag push publishes the release.
 
-The release contains seven macOS assets:
+Publication is incremental on version-tag pushes. The Windows/Linux QEMU,
+CLI and Desktop packages, source archive and initial SHA-256 manifest are
+published first, after the non-macOS builds and WASM checks pass. A delayed or
+failed macOS runner does not block this release. Each successful macOS build
+(QEMU, CLI and Desktop) then attaches its own packages to the existing release,
+independently of the other macOS upload jobs. A failed macOS component can be
+retried using **Re-run failed jobs** in the original tag workflow; do not move
+the tag or create another release. The final checksum job regenerates the
+single checksum file from GitHub's uploaded asset digests after the upload jobs
+settle, even if a component failed. Until then, the initial manifest may not
+list newly attached macOS packages; GitHub also exposes the asset SHA-256
+digest. Existing identical assets are skipped on retry; differing published
+macOS assets are not silently replaced. A mutable GitHub release is required.
+
+A complete release contains seven macOS assets:
 
 - one `desktop-<version>-universal-apple-darwin.dmg` for Intel and Apple Silicon;
 - two `cli-<version>-{aarch64,x86_64}-apple-darwin.tar.xz` archives;

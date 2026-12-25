@@ -701,8 +701,9 @@ jobs:
 
   Upload:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
-    # eink-qemu: the browser build and its smoke test, and the desktop app, must pass too
-    needs: [ Vars, Build, cli, wasm, desktop, macos-qemu, macos-cli, macos-desktop ]
+    # Publish the native Windows/Linux packages only after their builds and WASM pass.
+    # macOS does not gate release creation. Its packages are attached below.
+    needs: [ Vars, Build, cli, wasm, desktop ]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -737,8 +738,6 @@ jobs:
           PROJECT_NAME: ${{ needs.Vars.outputs.PROJECT_NAME }}
           REPOSITORY_URL: ${{ needs.Vars.outputs.REPOSITORY_URL }}
         run: |
-          export RELEASE_CHECKSUM_FILE="${PROJECT_NAME}-${VERSION}-checksum.sha256"
-          echo "RELEASE_CHECKSUM_FILE=$RELEASE_CHECKSUM_FILE" >> "$GITHUB_OUTPUT"
           RELEASE_SRC_NAME="${PROJECT_NAME}-${VERSION}-src"
           export RELEASE_SRC_FILE="${PROJECT_NAME}-${VERSION}-src.tar.xz"
           echo "RELEASE_SRC_FILE=$RELEASE_SRC_FILE" >> "$GITHUB_OUTPUT"
@@ -760,45 +759,41 @@ jobs:
 
       - uses: actions/download-artifact@v8
         with:
-          pattern: dist-qemu-*
+          pattern: dist-qemu-*-linux-gnu
           path: dist
 
       - uses: actions/download-artifact@v8
         with:
-          pattern: dist-desktop-*
+          pattern: dist-qemu-*-w64-mingw32
           path: dist
 
       - uses: actions/download-artifact@v8
         with:
-          pattern: dist-cli-*
+          pattern: dist-desktop-*-linux-gnu
           path: dist
 
-      - name: Create a checksum file
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: dist-desktop-*-windows-msvc
+          path: dist
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: dist-cli-*-linux-gnu
+          path: dist
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: dist-cli-*-windows-msvc
+          path: dist
+
+      - name: Stage native release and initial checksum
         env:
-          RELEASE_CHECKSUM_FILE: ${{ steps.create-source.outputs.RELEASE_CHECKSUM_FILE }}
+          PROJECT_NAME: ${{ needs.Vars.outputs.PROJECT_NAME }}
+          VERSION: ${{ needs.Vars.outputs.VERSION }}
           RELEASE_SRC_FILE: ${{ steps.create-source.outputs.RELEASE_SRC_FILE }}
         run: |
-          ls -l
-          DIST_FILE_LIST=$(find . -name file_\* -exec cat {} \+)
-          DIST_FILE_LIST="${DIST_FILE_LIST} ${RELEASE_SRC_FILE}"
-          RELEASE_CHECKSUM_FILE=$(realpath "${RELEASE_CHECKSUM_FILE}")
-          for n in $DIST_FILE_LIST; do
-            # Release archives might be in subdirectories, but we need just the file names in the checksum file
-            n_dir=$(dirname "${n}")
-            n_file=$(basename "${n}")
-            pushd "${n_dir}" > /dev/null
-            sz=$(stat -c%s "${n_file}")
-            printf "# %s: %s bytes\n" "${n_file}" "${sz}" >> "${RELEASE_CHECKSUM_FILE}"
-            sha256sum -b "${n_file}" >> "${RELEASE_CHECKSUM_FILE}"
-            popd > /dev/null
-          done
-          DIST_FILE_LIST="${DIST_FILE_LIST} ${RELEASE_CHECKSUM_FILE}"
-          # remove new lines from file list
-          DIST_FILE_LIST="${DIST_FILE_LIST//$'\n'/ }"
-          cat "${RELEASE_CHECKSUM_FILE}"
-          rm -rf -- upload && mkdir -p upload
-          # shellcheck disable=SC2086 # The manifest is a whitespace-separated list of archive paths.
-          mv -v ${DIST_FILE_LIST} upload/
+          python3 notes-src/.github/workflows/scripts/release-assets.py prepare-base --source "$RELEASE_SRC_FILE"
 
       - name: Release
         uses: softprops/action-gh-release@v3
@@ -808,6 +803,91 @@ jobs:
           prerelease: ${{ contains(github.ref_name, '-') }}
           body_path: ${{ runner.temp }}/release-notes.md
           files: upload/*
+
+  Upload-macos-qemu:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+    needs: [ Vars, Upload, macos-qemu ]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PROJECT_NAME: ${{ needs.Vars.outputs.PROJECT_NAME }}
+      VERSION: ${{ needs.Vars.outputs.VERSION }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: dist-qemu-*-apple-darwin
+          path: dist
+      - name: Append macOS qemu to the published release
+        run: python3 .github/workflows/scripts/release-assets.py publish --group qemu
+
+  Upload-macos-cli:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+    needs: [ Vars, Upload, macos-cli ]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PROJECT_NAME: ${{ needs.Vars.outputs.PROJECT_NAME }}
+      VERSION: ${{ needs.Vars.outputs.VERSION }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: dist-cli-*-apple-darwin
+          path: dist
+      - name: Append macOS cli to the published release
+        run: python3 .github/workflows/scripts/release-assets.py publish --group cli
+
+  Upload-macos-desktop:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+    needs: [ Vars, Upload, macos-desktop ]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PROJECT_NAME: ${{ needs.Vars.outputs.PROJECT_NAME }}
+      VERSION: ${{ needs.Vars.outputs.VERSION }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist-desktop-universal-apple-darwin
+          path: dist/dist-desktop-universal-apple-darwin
+      - name: Append macOS desktop to the published release
+        run: python3 .github/workflows/scripts/release-assets.py publish --group desktop
+
+  # One writer refreshes the normal checksum after all append jobs settle,
+  # including when one or more macOS builds/uploads fail.
+  Release-checksum:
+    if: ${{ always() && !cancelled() && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') && needs.Upload.result == 'success' }}
+    needs: [ Vars, Upload, Upload-macos-qemu, Upload-macos-cli, Upload-macos-desktop ]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PROJECT_NAME: ${{ needs.Vars.outputs.PROJECT_NAME }}
+      VERSION: ${{ needs.Vars.outputs.VERSION }}
+      QEMU_RESULT: ${{ needs.Upload-macos-qemu.result }}
+      CLI_RESULT: ${{ needs.Upload-macos-cli.result }}
+      DESKTOP_RESULT: ${{ needs.Upload-macos-desktop.result }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Refresh checksum from uploaded release assets
+        run: |
+          args=()
+          [[ "$QEMU_RESULT" != success ]] || args+=(--require qemu)
+          [[ "$CLI_RESULT" != success ]] || args+=(--require cli)
+          [[ "$DESKTOP_RESULT" != success ]] || args+=(--require desktop)
+          python3 .github/workflows/scripts/release-assets.py checksum "${args[@]}"
 
   wasm:
     needs: [ Vars ]
@@ -845,6 +925,7 @@ jobs:
           python3 scripts/ci/macos-universal/test_stage.py -v
           python3 scripts/ci/macos-universal/test_gcrypt_port.py -v
           python3 scripts/ci/macos-universal/test_package.py -v
+          python3 .github/workflows/scripts/test-release-assets.py -v
       - name: Test browser modules and shared front end
         run: node --test eink-qemu/wasm/web/*.test.mjs eink-qemu/tests/*.mjs
       - name: Test optional TLS relay
