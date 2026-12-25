@@ -24,7 +24,7 @@ def merge(inputs, destination):
             raise SystemExit(f"Missing slice: {path}")
     destination.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(["lipo", "-create", *map(str, inputs), "-output", str(destination)], check=True)
-    subprocess.run(["lipo", "-verify_arch", *ARCHES, str(destination)], check=True)
+    subprocess.run(["lipo", str(destination), "-verify_arch", *ARCHES], check=True)
     destination.chmod(0o755)
     verify_dependencies(destination)
     subprocess.run(["codesign", "--force", "--sign", "-", str(destination)], check=True)
