@@ -12,6 +12,7 @@
 #include "lwip/timeouts.h"
 #include "netif/ethernet.h"
 #include "mbedtls/ssl.h"
+#include "mbedtls/debug.h"
 #include "mbedtls/entropy.h"
 #include "mbedtls/ctr_drbg.h"
 #include "mbedtls/x509_crt.h"
@@ -31,6 +32,30 @@ static mbedtls_entropy_context entropy;
 static mbedtls_ctr_drbg_context random_state;
 static unsigned next_id;
 static int tls_passthrough;
+
+/* Mbed TLS 3.6 reports the received alert description through its debug
+ * callback. Never forward general debug messages, which can contain secrets. */
+static void tls_debug(void *context, int level, const char *file, int line,
+                      const char *message)
+{
+    unsigned alert;
+    const char *prefix = "is a fatal alert message (msg ";
+    const char *match = strstr(message, prefix);
+    const char *name = "unrecognized alert";
+    (void)context; (void)level; (void)file; (void)line;
+    if (!match || sscanf(match + strlen(prefix), "%u", &alert) != 1) return;
+    switch (alert) {
+    case MBEDTLS_SSL_ALERT_MSG_HANDSHAKE_FAILURE: name = "handshake_failure"; break;
+    case MBEDTLS_SSL_ALERT_MSG_BAD_CERT: name = "bad_certificate"; break;
+    case MBEDTLS_SSL_ALERT_MSG_UNSUPPORTED_CERT: name = "unsupported_certificate"; break;
+    case MBEDTLS_SSL_ALERT_MSG_CERT_REVOKED: name = "certificate_revoked"; break;
+    case MBEDTLS_SSL_ALERT_MSG_CERT_EXPIRED: name = "certificate_expired"; break;
+    case MBEDTLS_SSL_ALERT_MSG_CERT_UNKNOWN: name = "certificate_unknown"; break;
+    case MBEDTLS_SSL_ALERT_MSG_UNKNOWN_CA: name = "unknown_ca"; break;
+    case MBEDTLS_SSL_ALERT_MSG_ILLEGAL_PARAMETER: name = "illegal_parameter"; break;
+    }
+    fprintf(stderr, "Browser Wi-Fi: received TLS alert %u (%s)\n", alert, name);
+}
 
 typedef struct Connection {
     struct tcp_pcb *pcb;
@@ -328,6 +353,8 @@ int net_init(int use_tls_passthrough)
                                     MBEDTLS_SSL_PRESET_DEFAULT) ||
         mbedtls_ssl_conf_own_cert(&tls_config, &certificate, &key)) return -1;
     mbedtls_ssl_conf_rng(&tls_config, mbedtls_ctr_drbg_random, &random_state);
+    mbedtls_debug_set_threshold(1);
+    mbedtls_ssl_conf_dbg(&tls_config, tls_debug, NULL);
     mbedtls_ssl_conf_authmode(&tls_config, MBEDTLS_SSL_VERIFY_NONE);
     lwip_init();
     ip4_addr_t ip, mask, gateway;
