@@ -56,7 +56,7 @@ layout so it can find QEMU; `--gui` opens the app beside it.
 
 ### From a release archive
 
-Download `eink-qemu-cli-<version>-<platform>.tar.xz` and the matching QEMU
+Download `EInkXT-Emu-cli-<version>-<platform>.tar.xz` and the matching QEMU
 archives from the same release. CLI platforms are `aarch64-apple-darwin`,
 `x86_64-apple-darwin`, `x86_64-pc-windows-msvc`,
 `x86_64-unknown-linux-gnu` and `aarch64-unknown-linux-gnu`. QEMU uses
@@ -75,9 +75,9 @@ qemu/
 Put `qemu/bin` on PATH, or invoke the CLI there directly. It finds QEMU,
 ROMs and plugins beside it. The standalone CLI does not include the desktop
 app; `--gui` requires a separate desktop installation or
-`EINK_QEMU_DESKTOP` pointing to its executable. The QEMU archives retain
-their host-library requirements (on macOS, the Homebrew libraries used to
-build QEMU); use the desktop bundle for a self-contained macOS installation.
+`EINK_QEMU_DESKTOP` pointing to its executable. The macOS QEMU and CLI archives are architecture-specific; choose the same
+architecture for all archives. The macOS QEMU build statically links the
+third-party dependencies, while the desktop DMG is Universal 2.
 
 `--qemu DIR` overrides `EINK_QEMU_BIN`, which overrides automatic discovery.
 `EINK_QEMU_SHARE` overrides the ROM directory passed as `-L`, and

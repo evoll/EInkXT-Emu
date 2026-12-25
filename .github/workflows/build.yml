@@ -8,11 +8,6 @@ on:
     tags: [ '[0-9]+.[0-9]+.[0-9]+*' ]
   pull_request:
   workflow_dispatch:
-    inputs:
-      macos_test:
-        description: Also build macOS Universal 2
-        type: boolean
-        default: false
 
 # eink-qemu: a newer push to the same branch or PR cancels the older run
 concurrency:
@@ -69,7 +64,6 @@ jobs:
       MSYS: 'winsymlinks:native'
     strategy:
       fail-fast: false
-      max-parallel: 3
       matrix:
         platform: ["x86_64-linux-gnu", "aarch64-linux-gnu", "x86_64-w64-mingw32"]
         target: [xtensa-softmmu, riscv32-softmmu]
@@ -275,11 +269,10 @@ jobs:
 
   # The CLI has no desktop/WebView dependencies, including on Linux.
   cli:
-    needs: [ Vars, Build ]
+    needs: [ Vars ]
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      max-parallel: 3
       matrix:
         include:
           - platform: "x86_64-pc-windows-msvc"
@@ -302,11 +295,6 @@ jobs:
         env:
           CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
         run: cargo build --locked --release -p eink-qemu-cli --target ${{ matrix.platform }}
-      - name: Build Windows bridge helper
-        if: matrix.platform == 'x86_64-pc-windows-msvc'
-        env:
-          RUSTFLAGS: -C target-feature=+crt-static
-        run: cargo build --locked --release -p eink-bridge --bin eink-bridge-helper --target ${{ matrix.platform }}
       - name: Package CLI
         env:
           VERSION: ${{ needs.Vars.outputs.VERSION }}
@@ -352,7 +340,6 @@ jobs:
     timeout-minutes: 75
     strategy:
       fail-fast: false
-      max-parallel: 3
       matrix:
         include:
           - platform: "x86_64-pc-windows-msvc"
@@ -384,21 +371,18 @@ jobs:
           path: qemu-dist
           merge-multiple: true
 
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist-cli-${{ matrix.platform }}
+          path: qemu-dist
 
       - uses: dtolnay/rust-toolchain@stable
 
-      - name: Unpack QEMU
+      - name: Unpack QEMU and CLI
         run: |
           mkdir -p ../../qemu-install
           for archive in ../../qemu-dist/*.tar.xz; do tar -xJf "$archive" -C ../../qemu-install; done
           ls -l ../../qemu-install/qemu/bin
-
-      - name: Build CLI for desktop bundle
-        run: |
-          cargo build --locked --release -p eink-qemu-cli
-          ext=
-          if [ "$RUNNER_OS" = Windows ]; then ext=.exe; fi
-          cp "target/release/eink-qemu$ext" "../../qemu-install/qemu/bin/eink-qemu$ext"
 
       - name: Stage QEMU (Windows)
         if: runner.os == 'Windows'
@@ -527,8 +511,8 @@ jobs:
           path: dist/
           if-no-files-found: error
 
-  macos-universal:
-    if: startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && inputs.macos_test)
+  # Cross-build the two native QEMU architectures on Apple Silicon.
+  macos-qemu:
     needs: [ Vars ]
     runs-on: macos-26
     timeout-minutes: 180
@@ -560,22 +544,126 @@ jobs:
         env:
           VCPKG_DEFAULT_BINARY_CACHE: ${{ runner.temp }}/eink-vcpkg-cache
         run: bash scripts/ci/macos-universal/build-qemu.sh
+      - name: Package native QEMU archives
+        run: python3 scripts/ci/macos-universal/package.py qemu --work "$RUNNER_TEMP/eink-universal"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist-qemu-xtensa-softmmu-aarch64-apple-darwin
+          path: release-dist/dist-qemu-xtensa-softmmu-aarch64-apple-darwin/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist-qemu-xtensa-softmmu-x86_64-apple-darwin
+          path: release-dist/dist-qemu-xtensa-softmmu-x86_64-apple-darwin/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist-qemu-riscv32-softmmu-aarch64-apple-darwin
+          path: release-dist/dist-qemu-riscv32-softmmu-aarch64-apple-darwin/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist-qemu-riscv32-softmmu-x86_64-apple-darwin
+          path: release-dist/dist-qemu-riscv32-softmmu-x86_64-apple-darwin/
+          if-no-files-found: error
+
+  # CLI remains independent of QEMU. Both macOS targets use an ARM runner.
+  macos-cli:
+    needs: [ Vars ]
+    runs-on: macos-26
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '12.3'
+      VERSION: ${{ needs.Vars.outputs.VERSION }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Enable x86_64 execution for cross-build checks
+        run: |
+          if ! arch -x86_64 /usr/bin/true; then
+            sudo softwareupdate --install-rosetta --agree-to-license
+          fi
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - name: Build and test CLI
+        working-directory: eink-qemu/desktop
+        run: |
+          for target in aarch64-apple-darwin x86_64-apple-darwin; do
+            cargo build --locked --release -p eink-qemu-cli --target "$target"
+            cargo test --locked -p eink-qemu-cli --target "$target"
+          done
+      - name: Package native CLI archives
+        run: python3 scripts/ci/macos-universal/package.py cli
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist-cli-aarch64-apple-darwin
+          path: release-dist/dist-cli-aarch64-apple-darwin/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist-cli-x86_64-apple-darwin
+          path: release-dist/dist-cli-x86_64-apple-darwin/
+          if-no-files-found: error
+
+  # Desktop alone merges the already packaged native slices into Universal 2.
+  macos-desktop:
+    needs: [ Vars, macos-qemu, macos-cli, desktop-resources ]
+    runs-on: macos-26
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '12.3'
+      VERSION: ${{ needs.Vars.outputs.VERSION }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v8
+        with:
+          name: desktop-resources
+          path: eink-qemu/desktop/public/boot
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: dist-qemu-*-apple-darwin
+          path: macos-dist
+          merge-multiple: true
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: dist-cli-*-apple-darwin
+          path: macos-dist
+          merge-multiple: true
+      - name: Enable x86_64 execution for cross-build checks
+        run: |
+          if ! arch -x86_64 /usr/bin/true; then
+            sudo softwareupdate --install-rosetta --agree-to-license
+          fi
+      - name: Install desktop test tools
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_INSTALL_UPGRADE: '1'
+        run: brew install dosfstools
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - name: Unpack and merge QEMU and CLI for Desktop
+        run: python3 scripts/ci/macos-universal/stage.py macos-dist "$RUNNER_TEMP/eink-desktop-slices"
       - uses: actions/setup-node@v6
         with:
           node-version: '26'
-      - name: Prepare desktop and CLI
+      - name: Install pnpm
+        run: npm install --global pnpm@12.5.1
+      - name: Install front-end dependencies
+        working-directory: eink-qemu/desktop
+        run: pnpm install --frozen-lockfile
+      - name: Test
+        timeout-minutes: 35
         working-directory: eink-qemu/desktop
         run: |
-          npm install --global pnpm@12.5.1
-          pnpm install --frozen-lockfile
-          sh scripts/prepare-resources.sh
-          cargo build --locked --release -p eink-qemu-cli --target aarch64-apple-darwin
-          cargo build --locked --release -p eink-qemu-cli --target x86_64-apple-darwin
-      - name: Merge and verify QEMU and CLI slices
-        run: python3 scripts/ci/macos-universal/stage.py "$RUNNER_TEMP/eink-universal"
+          shopt -s extglob
+          node --test ../tests/!(test_sd_erase).mjs
+          pnpm exec tsc --noEmit
+          cargo test --workspace
       - name: Build Universal 2 application
         working-directory: eink-qemu/desktop
         run: |
@@ -603,33 +691,18 @@ jobs:
             EINK_SMOKE_ARCH="$cpu" python3 ../../.github/workflows/scripts/smoke-bundled-qemu.py \
               "$app/Contents/Resources/qemu"
           done
-      - name: Package release archives
-        run: python3 scripts/ci/macos-universal/package.py
+      - name: Package the Universal 2 DMG
+        run: python3 scripts/ci/macos-universal/package.py desktop
       - uses: actions/upload-artifact@v7
         with:
           name: dist-desktop-universal-apple-darwin
-          path: release-dist/desktop/
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v7
-        with:
-          name: dist-cli-universal-apple-darwin
-          path: release-dist/cli/
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v7
-        with:
-          name: dist-qemu-xtensa-softmmu-universal-apple-darwin
-          path: release-dist/qemu-xtensa-softmmu/
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v7
-        with:
-          name: dist-qemu-riscv32-softmmu-universal-apple-darwin
-          path: release-dist/qemu-riscv32-softmmu/
+          path: release-dist/dist-desktop-universal-apple-darwin/
           if-no-files-found: error
 
   Upload:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
     # eink-qemu: the browser build and its smoke test, and the desktop app, must pass too
-    needs: [ Vars, Build, cli, wasm, desktop, macos-universal ]
+    needs: [ Vars, Build, cli, wasm, desktop, macos-qemu, macos-cli, macos-desktop ]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

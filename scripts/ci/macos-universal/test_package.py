@@ -1,45 +1,106 @@
-import os
 from pathlib import Path
-import subprocess
-import sys
+import shutil
 import tarfile
 import tempfile
 import unittest
+from unittest.mock import patch
 
-PACKAGE = Path(__file__).with_name("package.py").resolve()
+import package
+import stage
 
 
 class PackageTests(unittest.TestCase):
-    def test_separate_universal_outputs(self):
+    def test_six_thin_archives_and_one_universal_dmg(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            stage = root / "eink-qemu/desktop/src-tauri/qemu/bin"
-            stage.mkdir(parents=True)
-            for name in ("eink-qemu", "qemu-system-xtensa", "qemu-system-riscv32"):
-                (stage / name).write_bytes(name.encode())
-            dmg = root / "eink-qemu/desktop/target/universal-apple-darwin/release/bundle/dmg"
-            dmg.mkdir(parents=True)
-            (dmg / "app.dmg").write_bytes(b"dmg")
-            for name in ("eink-qemu/desktop/cli/README.md", "COPYING", "README.md", "EINK-QEMU.md"):
-                path = root / name
+            work = root / "work"
+            desktop = root / "eink-qemu/desktop"
+            # Fake, distinguishable per-architecture binaries; real Mach-O
+            # checks are required by the macOS workflow, not emulated here.
+            def write(path, data):
                 path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text(name)
-            subprocess.run([sys.executable, str(PACKAGE)], cwd=root, check=True,
-                           env={**os.environ, "GITHUB_REPOSITORY": "owner/Project", "VERSION": "1.2.3"})
+                path.write_bytes(data)
+                return path
+            for name in ("COPYING", "README.md", "EINK-QEMU.md", "eink-qemu/run.sh",
+                         "eink-qemu/desktop/cli/README.md"):
+                write(root / name, name.encode())
+            for rom in stage.ROMS:
+                write(root / "pc-bios" / rom, rom.encode())
+            for platform, arch in stage.PLATFORMS.items():
+                for binary in stage.QEMUS:
+                    write(work / f"qemu-{arch}/bin/{binary}", f"{binary}:{arch}".encode())
+                # Use real archive layout, including the heaptrace plugin.
+                write(work / f"build-{arch}/contrib/plugins/{stage.PLUGIN}",
+                      f"plugin:{arch}".encode())
+                write(work / f"installed/{package.TRIPLETS[arch]}/share/glib/copyright", b"notice")
+                write(desktop / f"target/{platform}/release/eink-qemu", f"cli:{arch}".encode())
+            dmg = desktop / "target/universal-apple-darwin/release/bundle/dmg/app.dmg"
+            write(dmg, b"dmg")
+            # Separate clean QEMU checkout in production has no Rust target tree.
+            with patch.object(package, "verify_slice") as verify, \
+                 patch.object(package.subprocess, "check_output", return_value="vmnet-bridged\n"), \
+                 patch.object(package.subprocess, "run"):
+                package.package_qemu(root, work, "Project", "1.2.3")
+                package.package_cli(root, "Project", "1.2.3")
+                self.assertEqual(verify.call_count, 8)
+            package.package_desktop(root, "Project", "1.2.3")
             dist = root / "release-dist"
-            self.assertEqual(len(list(dist.rglob("*.dmg"))), 1)
-            for group, binary in (("cli", "eink-qemu"),
-                                  ("qemu-xtensa-softmmu", "qemu-system-xtensa"),
-                                  ("qemu-riscv32-softmmu", "qemu-system-riscv32")):
-                archive, = (dist / group).glob("*.tar.xz")
+            files = list(dist.rglob("*.tar.xz")) + list(dist.rglob("*.dmg"))
+            expected = {"Project-desktop-1.2.3-universal-apple-darwin.dmg"}
+            for platform in stage.PLATFORMS:
+                for group in ("cli", *package.TARGETS):
+                    expected.add(f"Project-{group}-1.2.3-{platform}.tar.xz")
+            self.assertEqual({p.name for p in files}, expected)
+            self.assertEqual(len(files), 7)
+            manifests = list(dist.rglob("file_*"))
+            self.assertEqual(len(manifests), 7)
+            merged = root / "download"
+            merged.mkdir()
+            for manifest in manifests:
+                path = Path(manifest.read_text().strip())
+                self.assertTrue((dist / path.relative_to("dist")).is_file())
+            for archive in dist.rglob("*.tar.xz"):
+                self.assertNotIn("universal", archive.name)
+                shutil.copy2(archive, merged / archive.name)
                 with tarfile.open(archive) as tar:
                     names = tar.getnames()
-                self.assertIn("qemu/bin/" + binary, names)
-                self.assertEqual([n for n in names if n.startswith("qemu/bin/")],
-                                 ["qemu/bin/" + binary])
-            for manifest in dist.rglob("file_*"):
-                path = Path(manifest.read_text().strip())
-                self.assertTrue((dist / path.relative_to("dist").parts[0].removeprefix("dist-").removesuffix("-universal-apple-darwin") / path.name).is_file())
+                    bins = [n for n in names if n.startswith("qemu/bin/")]
+                    self.assertEqual(len(bins), 1)
+                    if "-cli-" not in archive.name:
+                        self.assertIn("qemu/eink-qemu/run.sh", names)
+                        self.assertIn("qemu/plugins/libheaptrace.dylib", names)
+                        self.assertIn("qemu/share/qemu/esp32c3-rom.bin", names)
+            # Desktop consumes these exact public artifacts, not rebuilt slices.
+            unpacked = root / "slices"
+            stage.unpack(merged, unpacked, "Project", "1.2.3")
+            for platform, arch in stage.PLATFORMS.items():
+                qemu = unpacked / platform / "qemu"
+                self.assertEqual((qemu / "bin/eink-qemu").read_bytes(), f"cli:{arch}".encode())
+                for binary in stage.QEMUS:
+                    self.assertEqual((qemu / "bin" / binary).read_bytes(), f"{binary}:{arch}".encode())
+                self.assertEqual((qemu / "plugins" / stage.PLUGIN).read_bytes(),
+                                 f"plugin:{arch}".encode())
+            # Exercise Desktop staging with fake lipo: verify the two
+            # independent payloads (and only those) reach the merge step.
+            def fake_merge(inputs, destination):
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                destination.write_bytes(b"|".join(p.read_bytes() for p in inputs))
+            with patch.object(stage, "ROOT", root), patch.object(stage, "merge", fake_merge):
+                stage.stage(unpacked, desktop)
+            staged = desktop / "src-tauri/qemu"
+            self.assertEqual((staged / "bin/eink-qemu").read_bytes(),
+                             b"cli:arm64|cli:x86_64")
+            for binary in stage.QEMUS:
+                self.assertEqual((staged / "bin" / binary).read_bytes(),
+                                 f"{binary}:arm64|{binary}:x86_64".encode())
+            self.assertEqual((staged / "share/esp32c3-rom.bin").read_bytes(),
+                             b"esp32c3-rom.bin")
+            self.assertEqual(len(list((staged / "licenses").glob("*/*/copyright"))), 2)
+            # Missing input archives must stop staging, never silently make
+            # a single-architecture Desktop.
+            (merged / "Project-cli-1.2.3-x86_64-apple-darwin.tar.xz").unlink()
+            with self.assertRaises(FileNotFoundError):
+                stage.unpack(merged, root / "missing", "Project", "1.2.3")
 
 
 if __name__ == "__main__":

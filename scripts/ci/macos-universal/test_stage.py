@@ -28,6 +28,16 @@ class StageTests(unittest.TestCase):
         with patch.object(stage, "output", fake_output):
             stage.verify_dependencies(Path("binary"))
 
+    def test_rejects_universal_or_wrong_thin_slice(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = Path(tmp) / "binary"
+            binary.write_bytes(b"fixture")
+            for architectures in ("arm64 x86_64", "x86_64"):
+                with self.subTest(architectures=architectures):
+                    with patch.object(stage, "output", return_value=architectures):
+                        with self.assertRaisesRegex(SystemExit, "Expected only arm64"):
+                            stage.verify_slice(binary, "arm64")
+
     def test_missing_slice_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             with self.assertRaisesRegex(SystemExit, "Missing slice"):

@@ -73,7 +73,7 @@ The same interface as a Linux, macOS and Windows app (one front end serves all t
 [eink-qemu/desktop](eink-qemu/desktop/README.md)), running native QEMU, several
 times faster than the browser. Its SD card explorer edits card images of any
 size in place. Download `EInkXT-Emu-desktop-*.deb` (Ubuntu 22.04+, x86-64/ARM64),
-`EInkXT-Emu-desktop-*.dmg` (macOS 12.3+) or
+`EInkXT-Emu-desktop-*-universal-apple-darwin.dmg` (macOS 12.3+, Intel and Apple Silicon) or
 `EInkXT-Emu-desktop-*-setup.exe` (Windows 10/11) from
 [Releases](../../releases). The builds are not signed: on macOS run
 `xattr -dr com.apple.quarantine /Applications/EInkXT-Emu.app` once after
@@ -96,8 +96,12 @@ Download an archive from [Releases](../../releases), or from the latest
 [Actions](../../actions) run (artifacts `dist-qemu-*`). Builds cover Linux
 (x86_64, arm64), macOS (Intel, Apple silicon) and Windows. Each archive holds
 one emulator: `xtensa-softmmu` for the X4 Pro and Picco, `riscv32-softmmu` for
-the X3 and X4. Linux and macOS need glib, pixman, SDL2, libslirp, libgcrypt and
-libpng installed; the Windows archives bundle them.
+the X3 and X4. macOS QEMU and CLI archives are separate for Intel
+(`x86_64-apple-darwin`) and Apple Silicon (`aarch64-apple-darwin`); only the
+desktop DMG is Universal 2. Linux needs glib, pixman, SDL2, libslirp, libgcrypt
+and libpng installed. The Windows archives bundle these libraries and the
+macOS build statically links the third-party dependencies. See the
+[macOS CI packaging notes](scripts/ci/macos-universal/README.md).
 
 To build from source instead, use Python 3.9+, GLib 2.66+ and libgcrypt 1.9.4+
 (Debian 12 has all three). The first configure needs network access to fetch
