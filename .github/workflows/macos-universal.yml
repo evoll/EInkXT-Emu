@@ -105,7 +105,7 @@ jobs:
             "$app/Contents/Resources/qemu/bin/qemu-system-xtensa" \
             "$app/Contents/Resources/qemu/bin/qemu-system-riscv32" \
             "$app/Contents/Resources/qemu/plugins/libheaptrace.dylib"; do
-            lipo -verify_arch arm64 x86_64 "$binary"
+            lipo "$binary" -verify_arch arm64 x86_64
           done
           codesign --verify --deep --strict "$app"
           for cpu in arm64 x86_64; do
