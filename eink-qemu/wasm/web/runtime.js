@@ -6,6 +6,7 @@ const monitorInput = [];
 let monitorOutput = '';
 const monitorDecoder = new TextDecoder();
 let machineType, homeHeld = false, heapHold = false;
+let adaptivePower = false, preflightReleased = false;
 // Actions that need the VM stopped (snapshots, SD card operations), FIFO.
 // Each one runs on the 'VM status: paused' line of its own 'info status'.
 const pauses = [];
@@ -138,7 +139,18 @@ function turboProperties(machine, panel) {
     return properties.flatMap(property => ['-global', property]);
 }
 function output(line) {
-    if (line.startsWith('ESP-ROM:')) newBoot();
+    if (line.startsWith('ESP-ROM:')) {
+        newBoot();
+        preflightReleased = false;
+    }
+    // Port x4emu's verified stock boot gate: release after the complete
+    // decision, not a guessed duration. Silent firmware retains the 3 s
+    // virtual-time fallback implemented in the board.
+    if (adaptivePower && !preflightReleased && window.Module?.FS &&
+        /\bboot-preflight:\s+source=\d+.*\bdecision=\d+\s+reason=\d+\b/.test(line)) {
+        preflightReleased = true;
+        command('qom-set /machine/x4classic-keys boot-hold false');
+    }
     send('log', {line});
 }
 // Lines the monitor prints: prompts, echo of the page's own commands and
@@ -176,7 +188,15 @@ function snapshot(action) {
     whilePaused(() => {
         if (action === 'stop') Module.browserNetwork?.close();
         const bytes = Module.FS.readFile('/sd.img');
-        parent.postMessage({type: 'snapshot', action, bytes}, location.origin, [bytes.buffer]);
+        // QEMU's vm_stop drains and flushes block devices before reporting
+        // paused. Preserve the completed SPI flash writes on a graceful Stop.
+        let flash = null;
+        if (action === 'stop') {
+            try { flash = Module.FS.readFile('/flash.bin'); }
+            catch (err) { send('log', {line: `SPI flash snapshot failed: ${err.message}`}); }
+        }
+        parent.postMessage({type: 'snapshot', action, bytes, flash}, location.origin,
+            flash ? [bytes.buffer, flash.buffer] : [bytes.buffer]);
         return action === 'stop' ? null : 'cont';
     });
 }
@@ -348,6 +368,8 @@ window.addEventListener('message', async ({source, origin, data}) => {
         const powerOption = options.get('powerBootMs');
         const powerBootMs = powerOption !== null && /^\d+$/.test(powerOption) &&
             Number(powerOption) <= 5000 ? Number(powerOption) : null;
+        adaptivePower = machine === 'x4classic' && powerBootMs === null;
+        preflightReleased = false;
         const sleep = sleepOption === 'on' || sleepOption === 'off' ? sleepOption :
             turbo && machine !== 'picco' ? 'off' : 'on';
         let browserNetwork = null;

@@ -167,6 +167,28 @@ static void keys_boot_release(void *opaque)
     keys_update(s);
 }
 
+/* Like x4emu's boot-preflight handling, the launcher can end only the
+ * synthetic hold when the guest reports its decision. A real pressed
+ * Power button is deliberately not released by this property. */
+static bool get_boot_hold(Object *obj, Error **errp)
+{
+    return X4CLASSIC_KEYS(obj)->boot_hold;
+}
+
+static void set_boot_hold(Object *obj, bool value, Error **errp)
+{
+    X4ClassicKeysState *s = X4CLASSIC_KEYS(obj);
+
+    if (value) {
+        error_setg(errp, "boot-hold can only release the synthetic Power hold");
+        return;
+    }
+    if (s->boot_hold) {
+        timer_del(&s->boot_timer);
+        keys_boot_release(s);
+    }
+}
+
 /* "boot" line 0: cold power-on; line 1: woken from deep sleep by a pad. */
 static void keys_boot(void *opaque, int n, int level)
 {
@@ -253,6 +275,7 @@ static void keys_init(Object *obj)
     object_property_add_bool(obj, "confirm", get_confirm, set_confirm);
     object_property_add_bool(obj, "back", get_back, set_back);
     object_property_add_bool(obj, "power", get_power, set_power);
+    object_property_add_bool(obj, "boot-hold", get_boot_hold, set_boot_hold);
 }
 
 static const Property keys_properties[] = {

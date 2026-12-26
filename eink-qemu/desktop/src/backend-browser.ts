@@ -140,6 +140,12 @@ function pick(id: string, accept: string, multiple = false): Promise<File[]> {
 /* The firmware: a picked or dropped file, or the ?flash= URL. */
 interface Firmware { source: Source; info: FirmwareInfo; bytes: Uint8Array | null }
 let firmware: Firmware | null = null;
+// Like x4emu, restart the same running image rather than reinitializing NVS
+// and OTA state from the release file. Keep the original file immutable.
+// Deliberately page-local; reselecting a firmware starts from its original.
+type ActiveFlash = { source: Firmware; machine: Machine; panel: Settings['panel'] };
+let workingFlash: (ActiveFlash & { bytes: Uint8Array }) | null = null;
+let activeFlash: ActiveFlash | null = null;
 const HEAD = 0xe0000 + 0x100;   // through the Picco app partition's descriptor
 
 /** What the image header says, and the app descriptor's version and project. */
@@ -175,6 +181,7 @@ async function useFile(file: File, keep = true): Promise<Setup> {
   const info = { ...describeFirmware(file.name, file.size, head, file.lastModified || null), path: keptId(file) };
   const remembered = recent.find((r) => r.id === info.path)?.device;
   settings.device = deviceOverride ?? deviceOf(info.chip, file.name, remembered) ?? 'auto';
+  workingFlash = null;
   firmware = { source: { kind: 'file', file }, info, bytes: null };
   if (keep) {
     // The list changes now; the copy is kept in the background.
@@ -456,6 +463,7 @@ function sdAbort(reason: string) {
 function endRun(exit: SessionInfo['exit']) {
   clearTimeout(readyTimer);
   bootData = null;
+  activeFlash = null;
   snapshotPending = false;
   sdAbort('The emulator stopped.');
   frame = null;
@@ -555,6 +563,10 @@ function onMessage({ source, origin, data }: MessageEvent) {
         copyWanted?.('sd.img');
         copyWanted = null;
       } else {
+        if (activeFlash && data.flash instanceof Uint8Array && data.flash.byteLength === 16 * MiB) {
+          workingFlash = { ...activeFlash, bytes: data.flash };
+          log('SPI flash retained for the next Start (NVS and OTA state).');
+        }
         image = bytes;
         card = { path: '', name: card?.name ?? 'sd.img', size: bytes.byteLength };
         noteSaved = false;
@@ -728,6 +740,14 @@ export const browser: Backend = {
     const { machine } = options;
     const c3 = machine === 'x3' || machine === 'x4';
     const rom = await fetchBytes(c3 ? 'esp32c3-rom.bin' : 'esp32s3_rev0_rom.bin');
+    const source = firmware;
+    activeFlash = source ? { source, machine, panel: options.panel } : null;
+    if (workingFlash && activeFlash && workingFlash.source === activeFlash.source &&
+        workingFlash.machine === machine && workingFlash.panel === options.panel) {
+      // Keep the last complete snapshot if the next boot fails before Stop.
+      flash = workingFlash.bytes.slice();
+      log('Resuming retained SPI flash (NVS and OTA state); reselect firmware for a clean image.');
+    }
     // The flash goes over whole, so its buffer must hold nothing else.
     const bytes = flash.byteOffset === 0 && flash.byteLength === flash.buffer.byteLength ? flash : flash.slice();
     const sd = image.byteOffset === 0 && image.byteLength === image.buffer.byteLength ? image : image.slice();

@@ -200,6 +200,19 @@ class X4ClassicBoard(unittest.TestCase):
         self.qmp('qom-set', path=path, property='up', value=False)
         self.assertNotEqual(self.read(self.GPIO_IN) & 1, 0)
 
+    def test_preflight_release_does_not_release_a_physical_power_press(self):
+        path = '/machine/x4classic-keys'
+        mask = 1 << 3
+        self.assertTrue(self.qmp('qom-get', path=path, property='boot-hold'))
+        self.qmp('qom-set', path=path, property='power', value=True)
+        self.qmp('qom-set', path=path, property='boot-hold', value=False)
+        self.assertFalse(self.qmp('qom-get', path=path, property='boot-hold'))
+        self.assertEqual(self.read(self.GPIO_IN) & mask, 0)
+        self.qmp('qom-set', path=path, property='power', value=False)
+        self.assertNotEqual(self.read(self.GPIO_IN) & mask, 0)
+        self.clock_step(3_000_000_000)
+        self.assertNotEqual(self.read(self.GPIO_IN) & mask, 0)
+
     def test_board_status_inputs(self):
         levels = self.read(self.GPIO_IN)
         self.assertEqual(levels & (1 << 21), 0, 'GPIO21 charger status must idle low')

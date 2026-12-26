@@ -132,6 +132,22 @@ initial BM8563 register offset, not the UTC system clock or SNTP. Omit these
 parameters for normal operation. Existing firmware-specific NVS handling
 remains the default.
 
+### Stock firmware state and boot preflight
+
+Based on [kycube/x4pro-emu's stock boot flow](https://github.com/kycube/x4pro-emu/blob/7df1a46360e16ab9b1165f883572020dbf84b7c9/docs/x4emu.md#run---boot-hold-power-ms--a-cold-boot-the-stock-firmware-accepts),
+X4 Classic releases the synthetic Power hold when the guest reports its
+complete `boot-preflight` decision. Firmware without that log retains the
+existing 3000 ms fallback; explicit diagnostic timings override the adaptation.
+
+A graceful Stop preserves the working 16 MiB SPI flash in the current page.
+Starting the same selected firmware and board/panel again retains the guest's
+NVS, filesystem and OTA selection, as a physical flash would. The original
+firmware file stays unchanged; reselecting it (or reloading the page) starts
+from a clean source image. SD storage remains independent. Licorice stores
+local time in the BM8563, and its saved NVS time zone takes effect on the next
+Start; stock 7.x and CrossPoint keep the RTC in UTC. No default time zone is
+invented for a factory image with no saved setting.
+
 ## Measured performance
 
 For native QEMU and Node on Linux x86-64, see the

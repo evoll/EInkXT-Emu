@@ -185,7 +185,7 @@ test('a pending Stop is released after an active Heap transaction ends', () => {
     const sent = [], context = vm.createContext({window: {addEventListener() {}}, TextDecoder, TextEncoder, URLSearchParams,
         parent: {location: {search: ''}, postMessage: message => sent.push(message)}, location: {origin: 'http://localhost'},
         document: {querySelector: () => ({}), addEventListener() {}, createElement: () => ({}), body: {append() {}}}});
-    const fs = {lookupPath: () => ({node: {notifyListeners() {}}}), readFile: () => new Uint8Array([1, 2, 3]), unlink() {}};
+    const fs = {lookupPath: () => ({node: {notifyListeners() {}}}), readFile: path => new Uint8Array(path === '/flash.bin' ? [4, 5, 6] : [1, 2, 3]), unlink() {}};
     context.Module = {FS: fs};
     vm.runInContext(source, context);
     context.__testHeapBegin({id: 1});
@@ -195,7 +195,9 @@ test('a pending Stop is released after an active Heap transaction ends', () => {
     context.__testMonitorLine('VM status: paused');
     context.__testMonitorLine('VM status: paused');
     assert.ok(sent.some(message => message.type === 'heap-control-result' && message.id === 2 && message.ok));
-    assert.ok(sent.some(message => message.type === 'snapshot' && message.action === 'stop'));
+    const saved = sent.find(message => message.type === 'snapshot' && message.action === 'stop');
+    assert.deepEqual(Array.from(saved.bytes), [1, 2, 3]);
+    assert.deepEqual(Array.from(saved.flash), [4, 5, 6]);
 });
 
 test('browser backend permits heap-end while a Stop request is pending', () => {
@@ -285,4 +287,23 @@ test('Classic pulse filter is isolated and diagnostic overrides are opt-in', asy
     assert.ok(!invalid.some(arg => arg.includes('power-boot-ms=') || arg.includes('initial-offset-minutes=')));
     const pro = (await boot('x4pro', undefined, true)).args;
     assert.ok(!pro.some(arg => arg.includes('x4classic-keys.')));
+});
+
+test('stock preflight releases only the synthetic hold after a complete decision', () => {
+    const sent = [], window = {addEventListener() {}, Module: {FS: {lookupPath: () => ({node: {notifyListeners() {}}})}}};
+    const context = vm.createContext({window, Module: window.Module, TextDecoder, TextEncoder, URLSearchParams,
+        parent: {location: {search: ''}, postMessage: message => sent.push(message)}, location: {origin: 'http://localhost'},
+        document: {querySelector: () => ({}), addEventListener() {}}, clearTimeout() {}});
+    vm.runInContext(readFileSync(new URL('./runtime.js', import.meta.url), 'utf8'), context);
+    const run = text => vm.runInContext(text, context);
+    run("adaptivePower = true");
+    context.output('I (1200) boot-preflight: source=1 validation=2');
+    assert.equal(run('monitorInput.length'), 0);
+    const decision = 'I (1300) boot-preflight: source=1 validation=2 gate=0 configured=1000ms effective=600ms hold=608ms decision=0 reason=11';
+    context.output(decision);
+    context.output(decision);
+    assert.equal(run("monitorInput.map(x => String.fromCharCode(x)).join('')"), 'qom-set /machine/x4classic-keys boot-hold false\n');
+    run('monitorInput.length = 0; adaptivePower = false; preflightReleased = false');
+    context.output(decision);
+    assert.equal(run('monitorInput.length'), 0);
 });
