@@ -3,10 +3,10 @@ import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 import {test} from 'node:test';
 
-async function boot(machine, panel, turbo = false, wifi = false) {
+async function boot(machine, panel, turbo = false, wifi = false, search = '') {
     const listeners = {}, scripts = [];
     const window = {addEventListener: (name, fn) => { listeners[name] = fn; }};
-    const parent = {location: {search: ''}, postMessage() {}};
+    const parent = {location: {search}, postMessage() {}};
     const context = vm.createContext({window, parent, TextDecoder, URLSearchParams, clearTimeout() {}, clearInterval() {},
         location: {origin: 'http://localhost'},
         document: {querySelector: () => ({}), addEventListener() {},
@@ -255,9 +255,16 @@ test('browser controls use board properties once per transition and release on r
         'qom-set /machine/x4classic-keys up true\nqom-set /machine/x4classic-keys up false\n');
 });
 
-test('interactive S3 turbo retains paced guest time unless explicitly overridden', async () => {
+test('turbo uses unpaced time on X4 while Picco retains paced time', async () => {
     for (const machine of ['x4pro', 'x4classic', 'picco']) {
         const {args} = await boot(machine, undefined, true);
-        assert.ok(args.some(arg => arg.endsWith(',sleep=on')), machine);
+        assert.ok(args.some(arg => arg.endsWith(`,sleep=${machine === 'picco' ? 'on' : 'off'}`)), machine);
+    }
+});
+
+test('explicit sleep selection overrides turbo pacing', async () => {
+    for (const [turbo, mode] of [[true, 'on'], [false, 'off']]) {
+        const {args} = await boot('x4pro', undefined, turbo, false, `?sleep=${mode}`);
+        assert.ok(args.includes(`shift=0,sleep=${mode}`));
     }
 });

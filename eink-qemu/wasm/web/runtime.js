@@ -337,11 +337,11 @@ window.addEventListener('message', async ({source, origin, data}) => {
         newBoot();
         const {machine, panel = 'uc8279-68', flash, sd, rom, wifi = true, turbo = false, ghosting = true} = data;
         machineType = machine;
-        // S3 firmware distinguishes taps from holds in guest time. Keep the
-        // interactive clock paced with fast peripherals on these boards.
-        // Benchmarks may explicitly opt out with ?sleep=off.
-        const sleep = (turbo && !['picco', 'x4classic', 'x4pro'].includes(machine)) ||
-            new URLSearchParams(parent.location.search).get('sleep') === 'off' ? 'off' : 'on';
+        // Turbo skips idle clock pacing on X4. Use ?sleep=on when testing
+        // firmware that requires wall-clock button hold durations.
+        const sleepOption = new URLSearchParams(parent.location.search).get('sleep');
+        const sleep = sleepOption === 'on' || sleepOption === 'off' ? sleepOption :
+            turbo && machine !== 'picco' ? 'off' : 'on';
         let browserNetwork = null;
         try {
             if (wifi) {

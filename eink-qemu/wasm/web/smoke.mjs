@@ -297,8 +297,9 @@ smoke: try {
     measurements.runtime_args = runtimeArgs;
     const shift = process.env.WEB_MACHINE === 'picco' ? 2 : 0;
     const machine = target.searchParams.get('device');
-    const sleepOff = (measurements.turbo && !['picco', 'x4classic', 'x4pro'].includes(machine)) ||
-        target.searchParams.get('sleep') === 'off';
+    const sleepOption = target.searchParams.get('sleep');
+    const sleepOff = sleepOption === 'off' || (sleepOption !== 'on' &&
+        measurements.turbo && machine !== 'picco');
     const icount = `shift=${shift},sleep=${sleepOff ? 'off' : 'on'}`;
     if (!runtimeArgs.includes(icount) ||
         runtimeArgs.includes('driver=ssi.esp32s3.gpspi,property=zero-wire-time,value=on') !== measurements.turbo) {

@@ -102,10 +102,10 @@ picco1.0.2920.bin, or use ?device=picco. Its app is copied unchanged to 0xE0000 
 the app limit is 0xE70000 bytes. The recovery slot stays erased. Controls are
 Up, Down, Power and touch. Frontlight brightness and touch firmware updates
 are not simulated.
-Picco, X4 Classic and X4 Pro keep their guest clocks paced in Turbo mode so
-clicks retain their duration. Turbo still speeds up peripheral timing;
-?sleep=off disables pacing
-for benchmarks.
+Turbo disables idle clock pacing on X4 Classic and X4 Pro to speed boot.
+Picco keeps pacing by default. Use ?sleep=on to preserve wall-clock button
+hold durations if a firmware reacts incorrectly to keys in Turbo. Use
+?sleep=off for unpaced benchmarks. Accurate mode keeps pacing by default.
 
 The server sets COOP and COEP for SharedArrayBuffer and pthreads. For a remote
 host use HTTPS and the same headers; plain HTTP works only on localhost. A
