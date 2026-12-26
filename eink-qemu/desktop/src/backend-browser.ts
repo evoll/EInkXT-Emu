@@ -143,7 +143,7 @@ let firmware: Firmware | null = null;
 // Like x4emu, restart the same running image rather than reinitializing NVS
 // and OTA state from the release file. Keep the original file immutable.
 // Deliberately page-local; reselecting a firmware starts from its original.
-type ActiveFlash = { source: Firmware; machine: Machine; panel: Settings['panel'] };
+type ActiveFlash = { source: Firmware; machine: Machine; panel: StartOptions['panel'] };
 let workingFlash: (ActiveFlash & { bytes: Uint8Array }) | null = null;
 let activeFlash: ActiveFlash | null = null;
 const HEAD = 0xe0000 + 0x100;   // through the Picco app partition's descriptor

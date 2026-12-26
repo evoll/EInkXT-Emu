@@ -328,8 +328,11 @@ static const struct SysemuCPUOps xtensa_sysemu_ops = {
 #endif
 
 static const TCGCPUOps xtensa_tcg_ops = {
-    /* Xtensa processors have a weak memory model */
-    .guest_default_memory_order = 0,
+    /* ESP32-S3's in-order LX7 cores preserve store order. ESP-IDF releases
+     * its external-RAM compare-and-set lock with an ordinary store; a weakly
+     * ordered MTTCG host must not expose that release before the lock word.
+     * Match kycube/x4pro-emu patch 0021: TSO, except store-to-load. */
+    .guest_default_memory_order = TCG_MO_ALL & ~TCG_MO_ST_LD,
     .mttcg_supported = true,
 
     .initialize = xtensa_translate_init,
