@@ -339,7 +339,15 @@ window.addEventListener('message', async ({source, origin, data}) => {
         machineType = machine;
         // Turbo skips idle clock pacing on X4. Use ?sleep=on when testing
         // firmware that requires wall-clock button hold durations.
-        const sleepOption = new URLSearchParams(parent.location.search).get('sleep');
+        const options = new URLSearchParams(parent.location.search);
+        const startedAt = performance.now();
+        const sleepOption = options.get('sleep');
+        const rtcOption = options.get('rtcOffsetMinutes');
+        const rtcOffset = rtcOption !== null && /^-?\d+$/.test(rtcOption) &&
+            Math.abs(Number(rtcOption)) <= 840 ? Number(rtcOption) : null;
+        const powerOption = options.get('powerBootMs');
+        const powerBootMs = powerOption !== null && /^\d+$/.test(powerOption) &&
+            Number(powerOption) <= 5000 ? Number(powerOption) : null;
         const sleep = sleepOption === 'on' || sleepOption === 'off' ? sleepOption :
             turbo && machine !== 'picco' ? 'off' : 'on';
         let browserNetwork = null;
@@ -366,8 +374,12 @@ window.addEventListener('message', async ({source, origin, data}) => {
             arguments: ['-L', '/', '-machine', (machine === 'x4pro' || machine === 'x4classic') ? `${machine},panel=${panel}` : machine,
                 '-accel', 'tcg,tb-size=64',
                 '-rtc', `base=${rtcUtc},clock=host`,
+                ...(rtcOffset === null ? [] : ['-global', `bm8563.initial-offset-minutes=${rtcOffset}`]),
                 '-icount', `shift=${machine === 'picco' ? 2 : 0},sleep=${sleep}`,
                 ...(turbo ? turboProperties(machine, panel) : []),
+                ...(machine === 'x4classic' ? ['-global', 'x4classic-keys.min-tap-ms=60',
+                    '-global', 'x4classic-keys.trace-boot=on',
+                    ...(powerBootMs === null ? [] : ['-global', `x4classic-keys.power-boot-ms=${powerBootMs}`])] : []),
                 ...((machine === 'x4' || machine === 'picco' || panel === 'ssd1677') ? [] : ['-global', `${machine === 'x3' ? 'uc8279' : 'uc8179'}.ghosting=${ghosting ? 'on' : 'off'}`]),
                 '-drive', 'file=/flash.bin,if=mtd,format=raw,cache.direct=off',
                 '-drive', 'file=/sd.img,if=sd,format=raw,cache.direct=off',
@@ -392,6 +404,7 @@ window.addEventListener('message', async ({source, origin, data}) => {
                 Module.TTY.default_tty_ops.get_char = () => undefined;
                 const stdin = Module.FS.getStream(0);
                 stdin.stream_ops = {...stdin.stream_ops, poll: () => 0};
+                output(`Browser WASM runtime initialized in ${((performance.now() - startedAt) / 1000).toFixed(2)} s (guest boot follows)`);
                 send('running');
                 canvas.focus({preventScroll: true});
             }

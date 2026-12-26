@@ -36,6 +36,11 @@ struct X4ClassicKeysState {
     QemuInputHandlerState *input;
     qemu_irq out[KEY_COUNT];    /* pin level: 1 released, 0 pressed */
     QEMUTimer boot_timer;
+    QEMUTimer tap_timer;
+    uint32_t min_tap_ms;
+    bool trace_boot;
+    bool release_pending[KEY_COUNT];
+    int64_t press_since[KEY_COUNT];
     uint32_t power_boot_ms;
     bool boot_hold;
     bool pressed[KEY_COUNT];
@@ -53,10 +58,53 @@ static void keys_update(X4ClassicKeysState *s)
     }
 }
 
+/* A frontend can enqueue down/up before the guest polls its GPIOs.
+ * Preserve at least one short virtual-time pulse for the front buttons.
+ * Direction and Power timings remain unmodified. */
+static void keys_tap_release(void *opaque)
+{
+    X4ClassicKeysState *s = opaque;
+    int64_t now = qemu_clock_get_ms(QEMU_CLOCK_VIRTUAL);
+    int64_t next = INT64_MAX;
+
+    for (int k = KEY_CONFIRM; k <= KEY_BACK; k++) {
+        if (s->release_pending[k]) {
+            int64_t deadline = s->press_since[k] + s->min_tap_ms;
+            if (deadline <= now) {
+                s->pressed[k] = false;
+                s->release_pending[k] = false;
+            } else {
+                next = MIN(next, deadline);
+            }
+        }
+    }
+    if (next == INT64_MAX) {
+        timer_del(&s->tap_timer);
+    } else {
+        timer_mod(&s->tap_timer, next);
+    }
+    keys_update(s);
+}
+
 static void keys_set(X4ClassicKeysState *s, int k, bool down)
 {
+    int64_t now = qemu_clock_get_ms(QEMU_CLOCK_VIRTUAL);
+
     if (k == KEY_POWER && down && !s->pressed[k]) {
-        s->power_down_ms = qemu_clock_get_ms(QEMU_CLOCK_VIRTUAL);
+        s->power_down_ms = now;
+    }
+    if (s->min_tap_ms && (k == KEY_CONFIRM || k == KEY_BACK)) {
+        if (down) {
+            if (!s->pressed[k] || s->release_pending[k]) {
+                s->press_since[k] = now;
+            }
+            s->release_pending[k] = false;
+            s->pressed[k] = true;
+        } else if (s->pressed[k]) {
+            s->release_pending[k] = true;
+        }
+        keys_tap_release(s);
+        return;
     }
     s->pressed[k] = down;
     keys_update(s);
@@ -100,6 +148,10 @@ static void keys_boot_release(void *opaque)
     X4ClassicKeysState *s = opaque;
 
     s->boot_hold = false;
+    if (s->trace_boot) {
+        fprintf(stderr, "X4 Classic: synthetic Power released (virtual %" PRId64 " ms)\n",
+                qemu_clock_get_ms(QEMU_CLOCK_VIRTUAL));
+    }
     keys_update(s);
 }
 
@@ -117,6 +169,10 @@ static void keys_boot(void *opaque, int n, int level)
         return;
     }
     s->boot_hold = true;
+    if (s->trace_boot) {
+        fprintf(stderr, "X4 Classic: synthetic Power held for %u virtual ms (%s)\n",
+                s->power_boot_ms, n == 0 ? "cold boot" : "pad wake");
+    }
     timer_mod(&s->boot_timer, now + s->power_boot_ms);
     keys_update(s);
 }
@@ -133,6 +189,13 @@ static void keys_reset_enter(Object *obj, ResetType type)
     X4ClassicKeysState *s = X4CLASSIC_KEYS(obj);
 
     timer_del(&s->boot_timer);
+    timer_del(&s->tap_timer);
+    for (int k = KEY_CONFIRM; k <= KEY_BACK; k++) {
+        if (s->release_pending[k]) {
+            s->pressed[k] = false;
+            s->release_pending[k] = false;
+        }
+    }
     s->boot_hold = false;
 }
 
@@ -147,6 +210,7 @@ static void keys_realize(DeviceState *dev, Error **errp)
     X4ClassicKeysState *s = X4CLASSIC_KEYS(dev);
 
     timer_init_ms(&s->boot_timer, QEMU_CLOCK_VIRTUAL, keys_boot_release, s);
+    timer_init_ms(&s->tap_timer, QEMU_CLOCK_VIRTUAL, keys_tap_release, s);
     s->input = qemu_input_handler_register(dev, &keys_handler);
     for (int k = 0; k < KEY_COUNT; k++) {
         keys_set(s, k, false);
@@ -159,6 +223,7 @@ static void keys_unrealize(DeviceState *dev)
 
     qemu_input_handler_unregister(s->input);
     timer_del(&s->boot_timer);
+    timer_del(&s->tap_timer);
 }
 
 static void keys_init(Object *obj)
@@ -178,6 +243,8 @@ static void keys_init(Object *obj)
 
 static const Property keys_properties[] = {
     DEFINE_PROP_UINT32("power-boot-ms", X4ClassicKeysState, power_boot_ms, 3000),
+    DEFINE_PROP_UINT32("min-tap-ms", X4ClassicKeysState, min_tap_ms, 0),
+    DEFINE_PROP_BOOL("trace-boot", X4ClassicKeysState, trace_boot, false),
 };
 
 static void keys_class_init(ObjectClass *klass, const void *data)

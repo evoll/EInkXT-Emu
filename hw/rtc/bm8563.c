@@ -37,6 +37,7 @@ struct BM8563State {
 
     time_t offset;
     int32_t utc_offset_minutes;
+    int32_t initial_offset_minutes;
     uint8_t wday_offset;
     uint8_t regs[BM8563_NREGS];
     uint8_t ptr;
@@ -50,6 +51,10 @@ static void bm8563_latch_time(BM8563State *s)
     struct tm now;
     int year;
 
+    if (!s->time_reported && s->initial_offset_minutes >= -14 * 60 &&
+        s->initial_offset_minutes <= 14 * 60) {
+        s->utc_offset_minutes = s->initial_offset_minutes;
+    }
     qemu_get_timedate(&now, s->offset + s->utc_offset_minutes * 60);
     year = now.tm_year + 1900;
     if (!s->time_reported) {
@@ -80,10 +85,17 @@ static void bm8563_commit_time(BM8563State *s)
                    (s->regs[BM8563_MONTHS] & BM8563_CENTURY ? 0 : 100),
     };
     struct tm now;
+    time_t previous_offset = s->offset;
 
     s->offset = qemu_timedate_diff(&tm) - s->utc_offset_minutes * 60;
     qemu_get_timedate(&now, s->offset + s->utc_offset_minutes * 60);
     s->wday_offset = ((s->regs[BM8563_WEEKDAYS] & 7) + 7 - now.tm_wday) % 7;
+    if (llabs((long long)s->offset - previous_offset) >= 60) {
+        fprintf(stderr, "BM8563: guest set RTC to %04d-%02d-%02d %02d:%02d:%02d "
+                "(clock adjustment %+lld s)\n",
+                now.tm_year + 1900, now.tm_mon + 1, now.tm_mday, now.tm_hour,
+                now.tm_min, now.tm_sec, (long long)s->offset - previous_offset);
+    }
 }
 
 static int bm8563_event(I2CSlave *i2c, enum i2c_event event)
@@ -143,6 +155,8 @@ static void bm8563_class_init(ObjectClass *klass, const void *data)
     static const Property props[] = {
         DEFINE_PROP_INT32("utc-offset-minutes", BM8563State,
                           utc_offset_minutes, 0),
+        DEFINE_PROP_INT32("initial-offset-minutes", BM8563State,
+                          initial_offset_minutes, INT32_MIN),
     };
 
     sc->event = bm8563_event;

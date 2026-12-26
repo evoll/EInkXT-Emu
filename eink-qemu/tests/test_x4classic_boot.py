@@ -43,6 +43,8 @@ class X4ClassicBoard(unittest.TestCase):
             str(QEMU), '-machine', 'x4classic,panel=uc8279-68', '-accel', 'qtest',
             '-display', 'none', '-monitor', 'none', '-serial', 'none',
             '-nic', 'none', '-qtest', 'stdio',
+            *(['-global', 'x4classic-keys.min-tap-ms=60']
+              if self._testMethodName == 'test_front_keys_keep_short_taps_visible' else []),
             '-chardev', f'pipe,id=qmp,path={monitor}', '-mon', 'chardev=qmp,mode=control',
             '-drive', f'file={flash},if=mtd,format=raw',
             '-drive', f'file={sdcard},if=sd,format=raw',
@@ -154,6 +156,35 @@ class X4ClassicBoard(unittest.TestCase):
                 else:
                     self.assertNotEqual(self.read(self.GPIO_IN) & mask, 0,
                                         f'host {qcode} release must restore {name} GPIO{pin} high')
+
+    def clock_step(self, ns):
+        self.proc.stdin.write(f'clock_step {ns}\n')
+        self.proc.stdin.flush()
+        self.assertTrue(select.select([self.proc.stdout], [], [], 5)[0])
+        response = self.proc.stdout.readline().strip()
+        self.assertTrue(response.startswith('OK'), response)
+
+    def test_front_keys_keep_short_taps_visible(self):
+        path = '/machine/x4classic-keys'
+        for name, pin in [('confirm', 8), ('back', 9)]:
+            with self.subTest(key=name):
+                mask = 1 << pin
+                self.assertNotEqual(self.read(self.GPIO_IN) & mask, 0)
+                self.qmp('qom-set', path=path, property=name, value=True)
+                self.qmp('qom-set', path=path, property=name, value=False)
+                self.assertEqual(self.read(self.GPIO_IN) & mask, 0)
+                self.clock_step(59_000_000)
+                self.assertEqual(self.read(self.GPIO_IN) & mask, 0)
+                self.clock_step(1_000_000)
+                self.assertNotEqual(self.read(self.GPIO_IN) & mask, 0)
+                # A long hold releases immediately; it must not become a repeat.
+                self.qmp('qom-set', path=path, property=name, value=True)
+                self.clock_step(100_000_000)
+                self.qmp('qom-set', path=path, property=name, value=False)
+                self.assertNotEqual(self.read(self.GPIO_IN) & mask, 0)
+        self.qmp('qom-set', path=path, property='up', value=True)
+        self.qmp('qom-set', path=path, property='up', value=False)
+        self.assertNotEqual(self.read(self.GPIO_IN) & 1, 0)
 
     def test_board_status_inputs(self):
         levels = self.read(self.GPIO_IN)

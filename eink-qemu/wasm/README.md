@@ -117,6 +117,20 @@ It changes guest timing; `smoke.sh` tests accurate mode and
 `smoke.sh --turbo flash.bin sd.img` compares against native turbo without
 requiring timestamp equality.
 
+### X4 Classic diagnostics
+
+The browser preserves Back/Confirm pulses for at least 60 ms of guest virtual
+time, without changing directional buttons or physical Power holds. The log
+reports the synthetic Power hold and release, WASM runtime initialization
+duration, first RTC read and significant guest RTC writes.
+
+For controlled comparisons only, `?device=x4classic&powerBootMs=1500` shortens
+the default 3000 ms synthetic hold; stock firmware may fail to boot with a
+shorter hold. `?device=x4classic&rtcOffsetMinutes=180` overrides only the
+initial BM8563 register offset, not the UTC system clock or SNTP. Omit these
+parameters for normal operation. Existing firmware-specific NVS handling
+remains the default.
+
 ## Measured performance
 
 For native QEMU and Node on Linux x86-64, see the

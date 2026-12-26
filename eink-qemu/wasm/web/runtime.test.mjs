@@ -7,7 +7,7 @@ async function boot(machine, panel, turbo = false, wifi = false, search = '') {
     const listeners = {}, scripts = [];
     const window = {addEventListener: (name, fn) => { listeners[name] = fn; }};
     const parent = {location: {search}, postMessage() {}};
-    const context = vm.createContext({window, parent, TextDecoder, URLSearchParams, clearTimeout() {}, clearInterval() {},
+    const context = vm.createContext({window, parent, TextDecoder, URLSearchParams, performance, clearTimeout() {}, clearInterval() {},
         location: {origin: 'http://localhost'},
         document: {querySelector: () => ({}), addEventListener() {},
             createElement: () => ({}), body: {append: script => scripts.push(script.src)}}});
@@ -267,4 +267,20 @@ test('explicit sleep selection overrides turbo pacing', async () => {
         const {args} = await boot('x4pro', undefined, turbo, false, `?sleep=${mode}`);
         assert.ok(args.includes(`shift=0,sleep=${mode}`));
     }
+});
+
+test('Classic pulse filter is isolated and diagnostic overrides are opt-in', async () => {
+    const normal = (await boot('x4classic', undefined, true)).args;
+    assert.ok(normal.includes('x4classic-keys.min-tap-ms=60'));
+    assert.ok(normal.includes('x4classic-keys.trace-boot=on'));
+    assert.ok(!normal.some(arg => arg.includes('power-boot-ms=') || arg.includes('initial-offset-minutes=')));
+    const debug = (await boot('x4classic', undefined, true, false,
+        '?powerBootMs=1500&rtcOffsetMinutes=180')).args;
+    assert.ok(debug.includes('x4classic-keys.power-boot-ms=1500'));
+    assert.ok(debug.includes('bm8563.initial-offset-minutes=180'));
+    const invalid = (await boot('x4classic', undefined, true, false,
+        '?powerBootMs=6000&rtcOffsetMinutes=841')).args;
+    assert.ok(!invalid.some(arg => arg.includes('power-boot-ms=') || arg.includes('initial-offset-minutes=')));
+    const pro = (await boot('x4pro', undefined, true)).args;
+    assert.ok(!pro.some(arg => arg.includes('x4classic-keys.')));
 });
