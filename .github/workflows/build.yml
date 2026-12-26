@@ -932,7 +932,7 @@ jobs:
         run: |
           python3 -m venv "$RUNNER_TEMP/relay-venv"
           "$RUNNER_TEMP/relay-venv/bin/pip" install -r eink-qemu/wasm/tls-relay/requirements.txt
-          "$RUNNER_TEMP/relay-venv/bin/python" eink-qemu/wasm/tls-relay/test_server.py
+          "$RUNNER_TEMP/relay-venv/bin/python" -m unittest discover -s eink-qemu/wasm/tls-relay -p 'test_*.py' -v
       - name: Test reproducible SD images
         run: python3 -m unittest eink-qemu.tests.test_mksd
       - name: Test native launcher options

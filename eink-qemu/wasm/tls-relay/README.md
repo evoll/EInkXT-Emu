@@ -42,11 +42,49 @@ must trust the destination certificate. It only handles HTTPS on port 443.
 HTTP still uses browser Fetch and its CORS restrictions.
 
 GitHub Pages serves static files. GitHub Actions runners are temporary and do
-not provide a persistent publicly reachable WebSocket listener. A VPS or
-another independently hosted service is required for this relay.
+not provide a persistent publicly reachable WebSocket listener. The
+`TLS relay tests` workflow runs offline TLS verification and relay tests.
+It can also be started manually from the Actions tab.
+
+## GitHub Codespaces experiment
+
+1. Open a Codespace for this repository. Codespaces compute and storage may
+   incur charges. The dev container installs the relay dependencies.
+2. In its terminal run
+
+   ```sh
+   "$HOME/.venvs/einkxt-relay/bin/python" eink-qemu/wasm/tls-relay/codespaces.py
+   ```
+
+3. In the Ports panel, set port 8765 to **Public** for this experiment.
+   The relay authenticates requests and restricts destination hosts. Public
+   visibility exposes the listener to the internet. Keep the token private.
+4. In a second terminal run
+
+   ```sh
+   "$HOME/.venvs/einkxt-relay/bin/python" eink-qemu/wasm/tls-relay/codespaces.py --url
+   ```
+
+   Open the printed URL in the browser. It contains the token in the fragment.
+   Do not share it or paste it into logs. Set `EINKXT_EMULATOR_URL` if the
+   emulator is hosted at a different HTTPS URL, and `RELAY_ORIGINS` to its
+   origin before starting the relay.
+
+The script stores the token in `~/.config/einkxt-relay/token` with mode 0600.
+Delete that file and restart the relay to rotate it. Stop the relay with Ctrl-C
+and return the port to Private after testing. Codespaces can stop on idle and
+has a maximum lifetime of 12 hours. Forwarding and WebSocket connectivity
+depend on Codespaces policy and must be checked in the actual Codespace.
+This is a temporary test environment. For continuous service use the VPS setup.
+
+To test Licorice, open its system update screen and look for the response after
+the TLS handshake. A successful relay connection still requires the guest to
+trust the real origin certificate. The default browser transport remains
+available when the URL has no relay parameters.
 
 ## Local checks
 
 With the pinned dependency installed in a virtual environment, run
-`python3 test_server.py`. Tests use loopback fixtures and do not contact
-firmware servers.
+`python3 -m unittest discover -s . -p 'test_*.py' -v`. Tests use loopback
+fixtures and do not contact firmware servers. The TLS stream test requires
+OpenSSL and checks both trusted and untrusted certificates.
