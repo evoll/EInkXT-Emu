@@ -9,6 +9,8 @@ import https from 'node:https';
 import {createHash} from 'node:crypto';
 const {createBrowserNetwork, replyDatagram, parseRequest, resolveCorsRedirect, browserFetchTarget, browserRequestHeaders, stockXotaName, readStockXota, stockBridgeTarget, clientHelloServerName} = await import(
     new URL('../../build-wasm-deps/browser-net/build/browser-network.mjs', import.meta.url));
+const {loadBrowserAssetIndex} = await import(
+    new URL('../../build-wasm-deps/browser-net/build/browser-network.mjs', import.meta.url));
 const assets = new URL('../../build-wasm-deps/wifi-assets/', import.meta.url);
 const requests = [];
 const localFetch = async (url, options) => {
@@ -174,6 +176,20 @@ test('DHCP offer/ACK and browser clock NTP', () => {
     const reply = replyDatagram(2, ntp, 1700000000000);
     assert.deepEqual([...reply.slice(24, 32)], [...ntp.slice(40)]);
     assert.equal(new DataView(reply.buffer).getUint32(40), 3908988800);
+});
+test('optional asset catalog cannot block boot', async () => {
+    let signal;
+    const missing = await loadBrowserAssetIndex('https://example.test/index.json', (_, options) => {
+        signal = options.signal;
+        return new Promise(() => {});
+    }, 10);
+    assert.equal(missing, null);
+    assert.equal(signal.aborted, true);
+    assert.equal(await loadBrowserAssetIndex('x', async () => new Response('<html>', {
+        headers: {'content-type': 'text/html'}
+    })), null);
+    assert.deepEqual(await loadBrowserAssetIndex('x', async () => Response.json({urls: {a: 'b'}})),
+        {urls: {a: 'b'}});
 });
 test('SNTP diagnostics report replies without claiming guest synchronization', async () => {
     let callbacks;

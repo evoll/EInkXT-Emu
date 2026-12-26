@@ -355,11 +355,16 @@ window.addEventListener('message', async ({source, origin, data}) => {
             parent.postMessage({type: 'boot-error', message: String(error), sd}, location.origin, [sd]);
             return;
         }
+        // Establish the board's UTC reference before the guest executes.
+        // SNTP replies remain available whenever the guest requests them.
+        const rtcUtc = new Date().toISOString().slice(0, 19);
+        output(`Browser RTC initialized from UTC ${rtcUtc}; guest SNTP is firmware-controlled`);
         window.Module = {
             browserNetwork,
             canvas,
             arguments: ['-L', '/', '-machine', (machine === 'x4pro' || machine === 'x4classic') ? `${machine},panel=${panel}` : machine,
                 '-accel', 'tcg,tb-size=64',
+                '-rtc', `base=${rtcUtc},clock=host`,
                 '-icount', `shift=${machine === 'picco' ? 2 : 0},sleep=${sleep}`,
                 ...(turbo ? turboProperties(machine, panel) : []),
                 ...((machine === 'x4' || machine === 'picco' || panel === 'ssd1677') ? [] : ['-global', `${machine === 'x3' ? 'uc8279' : 'uc8179'}.ghosting=${ghosting ? 'on' : 'off'}`]),

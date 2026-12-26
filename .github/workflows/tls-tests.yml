@@ -1,6 +1,8 @@
 name: TLS relay tests
 on:
   workflow_dispatch:
+  schedule:
+    - cron: '17 6 * * *'
   push:
     paths:
       - 'eink-qemu/wasm/tls-relay/**'
@@ -24,3 +26,20 @@ jobs:
         run: python -m pip install -r eink-qemu/wasm/tls-relay/requirements.txt
       - name: Verify TLS and relay behavior
         run: python -m unittest discover -s eink-qemu/wasm/tls-relay -p 'test_*.py' -v
+  origins:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Verify public origin certificates
+        run: python eink-qemu/wasm/tls-relay/probe_origins.py --output tls-origins.json
+      - name: Save TLS report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: tls-origin-report
+          path: tls-origins.json
+          if-no-files-found: warn

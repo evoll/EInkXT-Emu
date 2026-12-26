@@ -308,6 +308,28 @@ function configuredRelay() {
     } catch { return null; }
 }
 
+// The optional catalog must never block the guest's boot indefinitely.
+export async function loadBrowserAssetIndex(url, fetchResource, timeoutMs = 2000) {
+    const controller = new AbortController();
+    let timer;
+    try {
+        return await Promise.race([
+            (async () => {
+                const response = await fetchResource(url, {signal: controller.signal});
+                if (!response.ok || /html/i.test(response.headers?.get?.('content-type') ?? '')) return null;
+                const index = await response.json();
+                if (!index?.urls || typeof index.urls !== 'object' || Array.isArray(index.urls) ||
+                    (index.fallbacks != null && (typeof index.fallbacks !== 'object' || Array.isArray(index.fallbacks)))) return null;
+                return index;
+            })(),
+            new Promise(resolve => {
+                timer = setTimeout(() => { controller.abort(); resolve(null); }, timeoutMs);
+            })
+        ]);
+    } catch { return null; }
+    finally { clearTimeout(timer); }
+}
+
 export async function createBrowserNetwork({assets = new URL('./wifi-assets/', import.meta.url),
     fetchResource = fetch, log = console.info, stackFactory = createStack,
     securePage = globalThis.location?.protocol === 'https:', onStockDownload = showStockDownload,
@@ -320,21 +342,13 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
     // Reader's font catalog, prepare-wifi-assets.py) that the guest's
     // requests for their upstream URLs are answered from. Without them every
     // download goes to the browser's fetch.
-    const indexResponse = await fetchResource(new URL('index.json', assetBase)).catch(() => null);
+    const index = await loadBrowserAssetIndex(new URL('index.json', assetBase), fetchResource);
     let routes = {}, fallbacks = {};
-    // A development server may answer a missing file with its HTML page:
-    // only a JSON answer is a catalog.
-    const isJson = indexResponse?.ok && !/html/i.test(indexResponse.headers?.get?.('content-type') ?? '');
-    if (isJson) {
-        const index = await indexResponse.json();
+    if (index) {
         routes = index.urls;
-        if (!routes || typeof routes !== 'object') throw new Error('Invalid Wi-Fi asset index');
         fallbacks = index.fallbacks ?? {};
-        if (!fallbacks || typeof fallbacks !== 'object' || Array.isArray(fallbacks)) {
-            throw new Error('Invalid Wi-Fi fallback index');
-        }
     } else {
-        log('Browser Wi-Fi: no bundled static files; downloads go through the browser');
+        log('Browser Wi-Fi: static catalog unavailable; continuing with browser downloads');
     }
     function shutdownSession(id) {
         const session = sessions.get(id);

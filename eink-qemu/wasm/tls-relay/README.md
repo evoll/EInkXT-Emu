@@ -44,7 +44,9 @@ HTTP still uses browser Fetch and its CORS restrictions.
 GitHub Pages serves static files. GitHub Actions runners are temporary and do
 not provide a persistent publicly reachable WebSocket listener. The
 `TLS relay tests` workflow runs offline TLS verification and relay tests.
-It can also be started manually from the Actions tab.
+It also checks the public origin certificates from the runner daily and
+uploads a JSON report. It can be started manually from the Actions tab.
+These probes do not serve TLS connections from Actions to browser guests.
 
 ## GitHub Codespaces experiment
 

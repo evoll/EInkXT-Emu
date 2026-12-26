@@ -87,6 +87,16 @@ test('Wi-Fi off keeps the radio with no access points', async () => {
     assert.ok(args.includes('esp32_wifi.access-points=off'));
 });
 
+test('RTC has a UTC reference before the guest starts', async () => {
+    const before = Date.now();
+    const {args} = await boot('x4classic', undefined, true);
+    const rtc = args[args.indexOf('-rtc') + 1];
+    assert.match(rtc, /^base=\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d,clock=host$/);
+    const time = Date.parse(rtc.slice(5, rtc.indexOf(',')) + 'Z');
+    assert.ok(time <= Date.now() && time >= before - 1000);
+    assert.ok(args.indexOf('-rtc') < args.indexOf('-nic'));
+});
+
 test('X4 Classic SSD1677 selection does not receive UC8179 ghosting globals', async () => {
     const {args} = await boot('x4classic', 'ssd1677', true);
     assert.equal(args[args.indexOf('-machine') + 1], 'x4classic,panel=ssd1677');
