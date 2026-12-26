@@ -348,7 +348,7 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
         routes = index.urls;
         fallbacks = index.fallbacks ?? {};
     } else {
-        log('Browser Wi-Fi: static catalog unavailable; continuing with browser downloads');
+        log('Browser Wi-Fi: no bundled static files; downloads go through the browser');
     }
     function shutdownSession(id) {
         const session = sessions.get(id);
