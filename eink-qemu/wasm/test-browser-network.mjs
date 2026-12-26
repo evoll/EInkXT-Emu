@@ -689,12 +689,13 @@ test('configured TLS relay forwards encrypted bytes without terminating TLS', as
         callbacks.onData(1, wire.subarray(7));
         assert.equal(socket.url, 'wss://relay.example/ws');
         socket.readyState = 1; socket.onopen();
-        assert.deepEqual(JSON.parse(socket.sent[0]), {host: 'example.org', token: 'test-token'});
-        socket.onmessage({data: '{"ready":true}'});
+        assert.deepEqual(JSON.parse(socket.sent[0]), {host: 'example.org', token: 'test-token', flow: 1});
+        socket.onmessage({data: '{"ready":true,"flow":1}'});
         assert.deepEqual(Buffer.concat(socket.sent.slice(1)), wire);
         socket.onmessage({data: Uint8Array.from([22, 3, 3, 0, 1, 42]).buffer});
         await new Promise(resolve => setImmediate(resolve));
         assert.deepEqual(Buffer.concat(written), Buffer.from([22, 3, 3, 0, 1, 42]));
+        assert.equal(socket.sent.at(-1), '{"ack":1}');
         socket.onclose();
         await new Promise(resolve => setImmediate(resolve));
         assert.equal(ended, true);

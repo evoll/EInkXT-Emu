@@ -219,7 +219,8 @@ The X4 Pro:
 | Wi-Fi | emulated MAC + a fake open AP (`PICSimLabWifi`), bridged to the host network | done |
 | Light sleep | RTC timer and GPIO wake | done |
 | Deep sleep | RTC timer and ext0/ext1 pad wake (the VM suspends until a pad wakes it), retained memory, both-core restart; no wake source means off until a reset; boot latency approximate | done |
-| Frontlight, charger STAT, USB OTG | | not yet |
+| USB OTG (ESP32-S3 profiles) | DWC2 full-speed device registers, PHY mux, IRQ, bus reset and guest descriptor enumeration; no mass-storage transport yet | partial |
+| Frontlight, charger STAT | | not yet |
 
 **The X3** has a UC8279d or UC8253 792x528 panel, an SD card in SPI mode, six
 keys on an ADC ladder plus Power, a BQ27220 gauge, a DS3231 clock, a QMI8658

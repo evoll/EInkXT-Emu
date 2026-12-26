@@ -469,12 +469,14 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
             if (!host) return;
             const socket = session.socket = new WebSocket(tlsRelay.url);
             socket.binaryType = 'arraybuffer';
-            socket.onopen = () => socket.send(JSON.stringify({host, token: tlsRelay.token}));
+            socket.onopen = () => socket.send(JSON.stringify({host, token: tlsRelay.token, flow: 1}));
             let incoming = Promise.resolve(), queued = 0;
             socket.onmessage = event => {
                 if (typeof event.data === 'string') {
                     try {
-                        if (session.relayReady || JSON.parse(event.data).ready !== true) throw new Error('connection rejected');
+                        const response = JSON.parse(event.data);
+                        if (session.relayReady || response.ready !== true) throw new Error('connection rejected');
+                        session.relayFlow = response.flow === 1;
                         session.relayReady = true;
                         for (const part of session.relayParts) socket.send(part);
                         session.relayParts = []; session.relayBytes = 0;
@@ -489,7 +491,12 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
                 queued += part.length;
                 if (queued > 4 * 1024 * 1024) { failRelay(id, session, 'receive buffer exceeded'); return; }
                 incoming = incoming.then(() => write(id, session, part))
-                    .then(() => { queued -= part.length; })
+                    .then(() => {
+                        queued -= part.length;
+                        if (session.relayFlow && socket.readyState === 1 && sessions.get(id) === session) {
+                            socket.send('{"ack":1}');
+                        }
+                    })
                     .catch(error => failRelay(id, session, error.message));
             };
             socket.onerror = () => failRelay(id, session, 'WebSocket connection failed');

@@ -47,5 +47,47 @@ class RelayTests(unittest.IsolatedAsyncioTestCase):
                         await ws.wait_closed()
                         self.assertEqual(ws.close_code, 1008)
 
+    async def test_flow_control_large_download(self):
+        # A slow browser guest cannot consume a multi-megabyte OTA at the
+        # speed of the relay's origin connection. Stop after the window,
+        # then acknowledge each frame; EOF must wait for the final ACK.
+        payload = bytes(range(256)) * (6 * 1024 * 1024 // 256)
+        async def origin(reader, writer):
+            try:
+                writer.write(payload)
+                await writer.drain()
+            finally:
+                writer.close()
+                await writer.wait_closed()
+        async with await asyncio.start_server(origin, "127.0.0.1", 0) as tcp:
+            port = tcp.sockets[0].getsockname()[1]
+            async def local(host):
+                return await asyncio.open_connection("127.0.0.1", port)
+            async def handler(ws):
+                await relay.relay(ws, "secret", {"example.org"})
+            with patch.object(relay, "connect_public", local):
+                async with serve(handler, "127.0.0.1", 0) as server:
+                    url = "ws://127.0.0.1:" + str(server.sockets[0].getsockname()[1])
+                    async with connect(url) as ws:
+                        await ws.send('{"host":"example.org","token":"secret","flow":1}')
+                        self.assertEqual(await ws.recv(), '{"ready":true,"flow":1}')
+                        received = bytearray()
+                        for _ in range(relay.FLOW_WINDOW):
+                            received.extend(await ws.recv())
+                        self.assertLessEqual(len(received), 256 * 1024)
+                        with self.assertRaises(TimeoutError):
+                            await asyncio.wait_for(ws.recv(), 0.1)
+                        for _ in range(relay.FLOW_WINDOW):
+                            await ws.send('{"ack":1}')
+                        async with asyncio.timeout(15):
+                            while len(received) < len(payload):
+                                received.extend(await ws.recv())
+                                if len(received) == len(payload):
+                                    self.assertIsNone(ws.close_code)
+                                await ws.send('{"ack":1}')
+                            await ws.wait_closed()
+                        self.assertEqual(received, payload)
+                        self.assertEqual(ws.close_code, 1000)
+
 if __name__ == "__main__":
     unittest.main()

@@ -49,6 +49,9 @@ async def connect_public(host):
     raise OSError("destination unavailable") from last_error
 
 
+FLOW_WINDOW = 16  # 16 x 16 KiB, at most 256 KiB of unacknowledged TCP data
+
+
 async def relay(websocket, token, hosts):
     writer = None
     tasks = []
@@ -64,18 +67,41 @@ async def relay(websocket, token, hosts):
         if not isinstance(host, str) or host not in hosts:
             raise ValueError("host not allowed")
         reader, writer = await connect_public(host)
-        await websocket.send('{"ready":true}')
+        flow = request.get("flow") == 1
+        await websocket.send('{"ready":true,"flow":1}' if flow else '{"ready":true}')
+        credits = asyncio.BoundedSemaphore(FLOW_WINDOW)
+        pending = 0
+        drained = asyncio.Event()
+        drained.set()
 
         async def upstream():
+            nonlocal pending
             async for data in websocket:
+                if flow and data == '{"ack":1}':
+                    if pending <= 0:
+                        raise ValueError("unexpected acknowledgement")
+                    pending -= 1
+                    credits.release()
+                    if not pending:
+                        drained.set()
+                    continue
                 if not isinstance(data, bytes):
                     raise ValueError("binary frames required")
                 writer.write(data)
                 await writer.drain()
 
         async def downstream():
+            nonlocal pending
             while data := await reader.read(16384):
+                if flow:
+                    await asyncio.wait_for(credits.acquire(), 60)
+                    pending += 1
+                    drained.clear()
                 await websocket.send(data)
+            # Do not close the socket while the slow guest is still receiving
+            # the already-sent TLS records (including the origin's close).
+            if flow:
+                await asyncio.wait_for(drained.wait(), 60)
 
         tasks = [asyncio.create_task(upstream()), asyncio.create_task(downstream())]
         done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)

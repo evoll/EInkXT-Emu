@@ -42,7 +42,7 @@ def main():
     env.setdefault("RELAY_HOSTS", ",".join([
         "api-prod.xteink.cc", "overseas-cdn-file.xteink.com",
         "overseas-static-file.xteink.com", "overseas-static-file.oss-ap-southeast-1.aliyuncs.com",
-        "github.com", "raw.githubusercontent.com", "release-assets.githubusercontent.com",
+        "github.com", "api.github.com", "raw.githubusercontent.com", "release-assets.githubusercontent.com",
         "objects.githubusercontent.com",
     ]))
     os.execve(sys.executable, [sys.executable, str(Path(__file__).with_name("server.py"))], env)

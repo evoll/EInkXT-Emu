@@ -28,6 +28,7 @@
 #include "target/xtensa/cpu.h"
 
 #include "hw/misc/esp32s3_rtc_cntl.h"
+#include "hw/misc/esp32s3_usb_otg.h"
 #include "hw/xtensa/esp32s3_intc.h"
 
 #include "hw/sd/dwc_sdmmc.h"
@@ -161,6 +162,7 @@ typedef struct Esp32s3SocState {
     ESP32S3SysTimerState systimer;
 
     DeviceState *jtag;
+    ESP32S3UsbOtgState *usb_otg;
     ESPRgbState rgb;
 
     MemoryRegion iomem;
@@ -250,6 +252,9 @@ static void esp32s3_soc_reset(DeviceState *dev)
     }
     if (s->requested_reset & ESP32S3_SOC_RESET_PERIPH) {
         device_cold_reset(DEVICE(&s->intmatrix));
+        if (s->usb_otg) {
+            device_cold_reset(DEVICE(s->usb_otg));
+        }
         for (int i = 0; i < ESP32S3_UART_COUNT; ++i) {
             device_cold_reset(DEVICE(&s->uart[i]));
         }
@@ -798,6 +803,25 @@ static void esp32s3_machine_init(MachineState *machine)
         memory_region_add_subregion_overlap(sys_mem, DR_REG_USB_SERIAL_JTAG_BASE, mr, 0);
         sysbus_connect_irq(SYS_BUS_DEVICE(ss->jtag), 0,
                            qdev_get_gpio_in(intmatrix_dev, ETS_USB_SERIAL_JTAG_INTR_SOURCE));
+    }
+
+    /* The S3 USB OTG device core and PHY routing are distinct from USJ.
+     * Keep the serial console available for emulator diagnostics. */
+    {
+        DeviceState *usb = qdev_new(TYPE_ESP32S3_USB_OTG);
+        ss->usb_otg = ESP32S3_USB_OTG(usb);
+        object_property_add_child(OBJECT(ss), "usb-otg", OBJECT(usb));
+        SysBusDevice *sbd = SYS_BUS_DEVICE(usb);
+        sysbus_realize_and_unref(sbd, &error_fatal);
+        memory_region_add_subregion_overlap(sys_mem, ESP32S3_USB_OTG_BASE,
+                                            sysbus_mmio_get_region(sbd, 0), 0);
+        memory_region_add_subregion_overlap(sys_mem, DR_REG_USB_WRAP_BASE,
+                                            sysbus_mmio_get_region(sbd, 1), 0);
+        memory_region_add_subregion_overlap(sys_mem,
+            DR_REG_RTCCNTL_BASE + ESP32S3_RTC_USB_CONF_OFF,
+            sysbus_mmio_get_region(sbd, 2), 1);
+        sysbus_connect_irq(sbd, 0,
+                           qdev_get_gpio_in(intmatrix_dev, ETS_USB_INTR_SOURCE));
     }
 
     /* SPI1 controller (SPI Flash) */

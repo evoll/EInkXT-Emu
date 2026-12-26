@@ -90,3 +90,16 @@ With the pinned dependency installed in a virtual environment, run
 `python3 -m unittest discover -s . -p 'test_*.py' -v`. Tests use loopback
 fixtures and do not contact firmware servers. The TLS stream test requires
 OpenSSL and checks both trusted and untrusted certificates.
+
+### Large OTA downloads
+
+Current clients request flow-control negotiation (`flow:1`). A current
+relay waits for acknowledgements from the browser as bytes are accepted by
+the guest TCP stack, limiting outstanding WebSocket payload to 256 KiB.
+This avoids aborting multi-megabyte OTA downloads when the emulated reader
+consumes data more slowly than the origin sends it. Existing clients and
+servers remain protocol-compatible without this negotiation, but do not
+have that protection. Update both the relay and browser for large downloads.
+The default destination list includes `api.github.com` as well as GitHub
+release asset hosts; add other exact public hostnames to `RELAY_HOSTS` if
+the firmware needs them.
