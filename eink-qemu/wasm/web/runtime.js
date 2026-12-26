@@ -378,6 +378,7 @@ window.addEventListener('message', async ({source, origin, data}) => {
                 '-icount', `shift=${machine === 'picco' ? 2 : 0},sleep=${sleep}`,
                 ...(turbo ? turboProperties(machine, panel) : []),
                 ...(machine === 'x4classic' ? ['-global', 'x4classic-keys.min-tap-ms=60',
+                    '-global', 'x4classic-keys.min-back-ms=100', '-global', 'x4classic-keys.min-gap-ms=40',
                     '-global', 'x4classic-keys.trace-boot=on',
                     ...(powerBootMs === null ? [] : ['-global', `x4classic-keys.power-boot-ms=${powerBootMs}`])] : []),
                 ...((machine === 'x4' || machine === 'picco' || panel === 'ssd1677') ? [] : ['-global', `${machine === 'x3' ? 'uc8279' : 'uc8179'}.ghosting=${ghosting ? 'on' : 'off'}`]),

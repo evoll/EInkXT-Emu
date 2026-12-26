@@ -39,8 +39,11 @@ struct X4ClassicKeysState {
     QEMUTimer tap_timer;
     uint32_t min_tap_ms;
     bool trace_boot;
-    bool release_pending[KEY_COUNT];
-    int64_t press_since[KEY_COUNT];
+    uint32_t min_back_ms;
+    uint32_t min_gap_ms;
+    bool host_pressed[KEY_COUNT];
+    unsigned pending_edges[KEY_COUNT];
+    int64_t next_edge_ms[KEY_COUNT];
     uint32_t power_boot_ms;
     bool boot_hold;
     bool pressed[KEY_COUNT];
@@ -58,9 +61,16 @@ static void keys_update(X4ClassicKeysState *s)
     }
 }
 
-/* A frontend can enqueue down/up before the guest polls its GPIOs.
- * Preserve at least one short virtual-time pulse for the front buttons.
- * Direction and Power timings remain unmodified. */
+/* A frontend can enqueue several transitions before the guest polls GPIO.
+ * Keep both the low pulse and the released gap visible; alternating queued
+ * edges cannot merge into a single long press. Only front buttons opt in. */
+#define MAX_PENDING_EDGES 32
+
+static uint32_t keys_pulse_ms(X4ClassicKeysState *s, int k)
+{
+    return k == KEY_BACK && s->min_back_ms ? s->min_back_ms : s->min_tap_ms;
+}
+
 static void keys_tap_release(void *opaque)
 {
     X4ClassicKeysState *s = opaque;
@@ -68,14 +78,15 @@ static void keys_tap_release(void *opaque)
     int64_t next = INT64_MAX;
 
     for (int k = KEY_CONFIRM; k <= KEY_BACK; k++) {
-        if (s->release_pending[k]) {
-            int64_t deadline = s->press_since[k] + s->min_tap_ms;
-            if (deadline <= now) {
-                s->pressed[k] = false;
-                s->release_pending[k] = false;
-            } else {
-                next = MIN(next, deadline);
-            }
+        while (s->pending_edges[k] && now >= s->next_edge_ms[k]) {
+            s->pending_edges[k]--;
+            s->pressed[k] = !s->pressed[k];
+            s->next_edge_ms[k] = now + (s->pressed[k] ?
+                                        keys_pulse_ms(s, k) : s->min_gap_ms);
+            keys_update(s);
+        }
+        if (s->pending_edges[k]) {
+            next = MIN(next, s->next_edge_ms[k]);
         }
     }
     if (next == INT64_MAX) {
@@ -83,7 +94,6 @@ static void keys_tap_release(void *opaque)
     } else {
         timer_mod(&s->tap_timer, next);
     }
-    keys_update(s);
 }
 
 static void keys_set(X4ClassicKeysState *s, int k, bool down)
@@ -93,15 +103,17 @@ static void keys_set(X4ClassicKeysState *s, int k, bool down)
     if (k == KEY_POWER && down && !s->pressed[k]) {
         s->power_down_ms = now;
     }
-    if (s->min_tap_ms && (k == KEY_CONFIRM || k == KEY_BACK)) {
-        if (down) {
-            if (!s->pressed[k] || s->release_pending[k]) {
-                s->press_since[k] = now;
-            }
-            s->release_pending[k] = false;
-            s->pressed[k] = true;
-        } else if (s->pressed[k]) {
-            s->release_pending[k] = true;
+    if (keys_pulse_ms(s, k) && (k == KEY_CONFIRM || k == KEY_BACK)) {
+        if (s->host_pressed[k] == down) {
+            return;
+        }
+        s->host_pressed[k] = down;
+        if (s->pending_edges[k] >= MAX_PENDING_EDGES) {
+            /* Bound latency under event floods; converge to the latest
+             * physical state rather than leaving a button stuck. */
+            s->pending_edges[k] = s->pressed[k] != down;
+        } else {
+            s->pending_edges[k]++;
         }
         keys_tap_release(s);
         return;
@@ -191,9 +203,10 @@ static void keys_reset_enter(Object *obj, ResetType type)
     timer_del(&s->boot_timer);
     timer_del(&s->tap_timer);
     for (int k = KEY_CONFIRM; k <= KEY_BACK; k++) {
-        if (s->release_pending[k]) {
-            s->pressed[k] = false;
-            s->release_pending[k] = false;
+        if (keys_pulse_ms(s, k)) {
+            s->pressed[k] = s->host_pressed[k];
+            s->pending_edges[k] = 0;
+            s->next_edge_ms[k] = qemu_clock_get_ms(QEMU_CLOCK_VIRTUAL);
         }
     }
     s->boot_hold = false;
@@ -215,6 +228,7 @@ static void keys_realize(DeviceState *dev, Error **errp)
     for (int k = 0; k < KEY_COUNT; k++) {
         keys_set(s, k, false);
     }
+    keys_update(s);
 }
 
 static void keys_unrealize(DeviceState *dev)
@@ -244,6 +258,8 @@ static void keys_init(Object *obj)
 static const Property keys_properties[] = {
     DEFINE_PROP_UINT32("power-boot-ms", X4ClassicKeysState, power_boot_ms, 3000),
     DEFINE_PROP_UINT32("min-tap-ms", X4ClassicKeysState, min_tap_ms, 0),
+    DEFINE_PROP_UINT32("min-back-ms", X4ClassicKeysState, min_back_ms, 0),
+    DEFINE_PROP_UINT32("min-gap-ms", X4ClassicKeysState, min_gap_ms, 0),
     DEFINE_PROP_BOOL("trace-boot", X4ClassicKeysState, trace_boot, false),
 };
 

@@ -272,6 +272,8 @@ test('explicit sleep selection overrides turbo pacing', async () => {
 test('Classic pulse filter is isolated and diagnostic overrides are opt-in', async () => {
     const normal = (await boot('x4classic', undefined, true)).args;
     assert.ok(normal.includes('x4classic-keys.min-tap-ms=60'));
+    assert.ok(normal.includes('x4classic-keys.min-back-ms=100'));
+    assert.ok(normal.includes('x4classic-keys.min-gap-ms=40'));
     assert.ok(normal.includes('x4classic-keys.trace-boot=on'));
     assert.ok(!normal.some(arg => arg.includes('power-boot-ms=') || arg.includes('initial-offset-minutes=')));
     const debug = (await boot('x4classic', undefined, true, false,

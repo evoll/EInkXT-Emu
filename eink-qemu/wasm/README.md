@@ -119,8 +119,9 @@ requiring timestamp equality.
 
 ### X4 Classic diagnostics
 
-The browser preserves Back/Confirm pulses for at least 60 ms of guest virtual
-time, without changing directional buttons or physical Power holds. The log
+The browser preserves Back pulses for at least 100 ms and Confirm pulses for
+at least 60 ms of guest virtual time, with a 40 ms released gap between taps.
+Queued transitions remain distinct; directional buttons and Power holds are unchanged. The log
 reports the synthetic Power hold and release, WASM runtime initialization
 duration, first RTC read and significant guest RTC writes.
 
