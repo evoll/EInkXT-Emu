@@ -68,15 +68,21 @@ static uint64_t gpio_in(ESP32S3GPIOState *s)
     return ((s->ext_level & s->ext_driven) | own | floating) & PIN_MASK;
 }
 
-static uint64_t gpio_int_pins(ESP32S3GPIOState *s)
+/* Based on kycube patch 0031. Decode once on PINn writes, rather than
+ * walking all 49 pins on every external level and output write. */
+static void gpio_decode_pin(ESP32S3GPIOState *s, unsigned pin, uint32_t value)
 {
-    uint64_t m = 0;
-    for (int i = 0; i < ESP32S3_GPIO_COUNT; i++) {
-        if (PIN_INT_ENA(s->pin[i]) && PIN_INT_TYPE(s->pin[i])) {
-            m |= 1ULL << i;
-        }
-    }
-    return m;
+    uint64_t bit = 1ULL << pin;
+    unsigned old_type = PIN_INT_TYPE(s->pin[pin]);
+    unsigned type = PIN_INT_TYPE(value);
+
+    s->int_type[old_type] &= ~bit;
+    s->int_type[type] |= bit;
+    s->int_enabled = (s->int_enabled & ~bit) |
+                     ((type && PIN_INT_ENA(value)) ? bit : 0);
+    s->wake_enabled = (s->wake_enabled & ~bit) |
+                      ((value & PIN_WAKEUP_EN) ? bit : 0);
+    s->pin[pin] = value;
 }
 
 /* Latch edges/levels into STATUS and drive the interrupt line. */
@@ -87,16 +93,11 @@ static void gpio_update(ESP32S3GPIOState *s)
     uint64_t in = gpio_in(s);
     uint64_t rise = in & ~s->last_in, fall = ~in & s->last_in;
 
-    for (int i = 0; i < ESP32S3_GPIO_COUNT; i++) {
-        uint64_t b = 1ULL << i;
-        switch (PIN_INT_TYPE(s->pin[i])) {
-        case 1: if (rise & b) s->status |= b; break;
-        case 2: if (fall & b) s->status |= b; break;
-        case 3: if ((rise | fall) & b) s->status |= b; break;
-        case 4: if (!(in & b)) s->status |= b; break;
-        case 5: if (in & b) s->status |= b; break;
-        }
-    }
+    s->status |= (rise & s->int_type[1]) |
+                 (fall & s->int_type[2]) |
+                 ((rise | fall) & s->int_type[3]) |
+                 (~in & s->int_type[4]) |
+                 (in & s->int_type[5]);
     s->last_in = in;
 
     /* A pin that isn't an output floats high (pull-up), so devices see it released. */
@@ -116,7 +117,7 @@ static void gpio_update(ESP32S3GPIOState *s)
             qemu_set_irq(s->out[i], (out >> i) & 1);
         }
     }
-    qemu_set_irq(s->irq, (s->status & gpio_int_pins(s)) != 0);
+    qemu_set_irq(s->irq, (s->status & s->int_enabled) != 0);
 
     uint32_t pads = in & ((1u << ESP32S3_GPIO_RTC_PAD_COUNT) - 1);
     uint32_t pads_changed = pads ^ s->last_pad;
@@ -128,12 +129,8 @@ static void gpio_update(ESP32S3GPIOState *s)
     }
 
     /* Light-sleep GPIO wakeup only supports level triggers (4 low, 5 high). */
-    bool wake = false;
-    for (int i = 0; i < ESP32S3_GPIO_COUNT && !wake; i++) {
-        uint32_t t = PIN_INT_TYPE(s->pin[i]);
-        bool level = (in >> i) & 1;
-        wake = (s->pin[i] & PIN_WAKEUP_EN) && ((t == 4 && !level) || (t == 5 && level));
-    }
+    bool wake = (s->wake_enabled &
+                 ((~in & s->int_type[4]) | (in & s->int_type[5]))) != 0;
     qemu_set_irq(s->wake, wake);
 }
 
@@ -171,8 +168,8 @@ static uint64_t gpio_read(void *opaque, hwaddr addr, unsigned int size)
     case R_IN1:            return HI32(gpio_in(s));
     case R_STATUS:         return LO32(s->status);
     case R_STATUS1:        return HI32(s->status);
-    case R_PCPU_INT:       return LO32(s->status & gpio_int_pins(s));
-    case R_PCPU_INT1:      return HI32(s->status & gpio_int_pins(s));
+    case R_PCPU_INT:       return LO32(s->status & s->int_enabled);
+    case R_PCPU_INT1:      return HI32(s->status & s->int_enabled);
     case R_STATUS_NEXT:    return LO32(s->status);
     case R_STATUS_NEXT1:   return HI32(s->status);
     case R_DATE:           return 0x1907040;
@@ -189,7 +186,7 @@ static void gpio_write(void *opaque, hwaddr addr, uint64_t value, unsigned int s
     uint64_t v = (uint32_t)value;
 
     if (addr >= R_PIN0 && addr <= R_PIN48) {
-        s->pin[(addr - R_PIN0) / 4] = value;
+        gpio_decode_pin(s, (addr - R_PIN0) / 4, value);
         gpio_update(s);
         return;
     }
@@ -230,6 +227,9 @@ static void esp32s3_gpio_reset_hold(Object *obj, ResetType type)
     s->out_reg = s->enable = s->status = 0;
     s->trace_reads = 0;
     memset(s->pin, 0, sizeof(s->pin));
+    memset(s->int_type, 0, sizeof(s->int_type));
+    s->int_type[0] = PIN_MASK;
+    s->int_enabled = s->wake_enabled = 0;
     s->last_in = gpio_in(s);
 }
 

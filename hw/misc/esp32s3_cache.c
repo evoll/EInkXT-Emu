@@ -251,6 +251,21 @@ static uint64_t esp32s3_cache_read(void *opaque, hwaddr addr, unsigned int size)
             r = s->regs[index];
             break;
         /* For the following registers, mark the bit as done only if the feature was enabled */
+        /* kycube patch 0025: ROM cache maintenance polls completion.
+         * Line lock/occupy effects are not simulated, only the handshake. */
+        case A_EXTMEM_DCACHE_LOCK_CTRL:
+        case A_EXTMEM_ICACHE_LOCK_CTRL:
+            r = check_and_reset_ena(&s->regs[index],
+                                    R_EXTMEM_DCACHE_LOCK_CTRL_LOCK_ENA_MASK |
+                                    R_EXTMEM_DCACHE_LOCK_CTRL_UNLOCK_ENA_MASK,
+                                    R_EXTMEM_DCACHE_LOCK_CTRL_LOCK_DONE_MASK);
+            break;
+        case A_EXTMEM_DCACHE_LOCK_ADDR:
+        case A_EXTMEM_DCACHE_LOCK_SIZE:
+        case A_EXTMEM_ICACHE_LOCK_ADDR:
+        case A_EXTMEM_ICACHE_LOCK_SIZE:
+            r = s->regs[index];
+            break;
         case A_EXTMEM_DCACHE_OCCUPY_CTRL:
             r = check_and_reset_ena(&s->regs[index],
                                     R_EXTMEM_DCACHE_OCCUPY_CTRL_OCCUPY_ENA_MASK,
@@ -354,6 +369,16 @@ static void esp32s3_cache_write(void *opaque, hwaddr addr, uint64_t value,
             case A_EXTMEM_ICACHE_CTRL1:
                 s->regs[index] = value & 3;
                 break;
+            case A_EXTMEM_DCACHE_LOCK_CTRL:
+            case A_EXTMEM_ICACHE_LOCK_CTRL:
+                /* DONE is read-only. Either command completes on read;
+                 * a write without commands leaves the idle state intact. */
+                s->regs[index] = value & 3 ? value & 3 : 4;
+                break;
+            case A_EXTMEM_DCACHE_LOCK_SIZE:
+            case A_EXTMEM_ICACHE_LOCK_SIZE:
+                s->regs[index] = value & 0xffff;
+                break;
             case A_EXTMEM_ICACHE_FREEZE:
                 if (value & R_EXTMEM_ICACHE_FREEZE_ICACHE_FREEZE_ENA_MASK) {
                     /* Enable freeze, set DONE bit */
@@ -404,6 +429,10 @@ static void esp32s3_cache_reset_hold(Object *obj, ResetType type)
     s->icache_enable = false;
     s->regs[ESP32S3_CACHE_REG_IDX(A_EXTMEM_DCACHE_CTRL1)] = 3;
     s->regs[ESP32S3_CACHE_REG_IDX(A_EXTMEM_ICACHE_CTRL1)] = 3;
+    s->regs[ESP32S3_CACHE_REG_IDX(A_EXTMEM_DCACHE_LOCK_CTRL)] =
+        R_EXTMEM_DCACHE_LOCK_CTRL_LOCK_DONE_MASK;
+    s->regs[ESP32S3_CACHE_REG_IDX(A_EXTMEM_ICACHE_LOCK_CTRL)] =
+        R_EXTMEM_ICACHE_LOCK_CTRL_LOCK_DONE_MASK;
     s->regs[ESP32S3_CACHE_REG_IDX(A_EXTMEM_DCACHE_OCCUPY_CTRL)] =
         R_EXTMEM_DCACHE_OCCUPY_CTRL_OCCUPY_DONE_MASK;
 

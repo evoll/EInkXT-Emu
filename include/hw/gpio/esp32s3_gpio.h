@@ -39,4 +39,7 @@ typedef struct ESP32S3State {
     uint64_t last_in;
     uint64_t last_out;      /* last level sent on pin-out lines */
     uint32_t pin[ESP32S3_GPIO_COUNT];
+    uint64_t int_type[8];  /* decoded PINn interrupt type masks */
+    uint64_t int_enabled;  /* type != 0 and interrupt enable != 0 */
+    uint64_t wake_enabled;
 } ESP32S3GPIOState;

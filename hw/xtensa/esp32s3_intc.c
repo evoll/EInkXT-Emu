@@ -51,7 +51,14 @@ static void esp32s3_intmatrix_irq_handler(void *opaque, int n, int level)
 {
     Esp32s3IntMatrixState *s = ESP32S3_INTMATRIX(opaque);
 
-    s->irq_level[n] = level != 0;
+    /* kycube patch 0030: the OR of the mapped source levels cannot
+     * change on a repeated level. In particular a steady source is not
+     * a new edge on an edge-triggered CPU interrupt. */
+    level = level != 0;
+    if (s->irq_level[n] == level) {
+        return;
+    }
+    s->irq_level[n] = level;
     for (int cpu = 0; cpu < ESP32S3_CPU_COUNT; cpu++) {
         esp32s3_intmatrix_update(s, cpu, IRQ_MAP(cpu, n));
     }

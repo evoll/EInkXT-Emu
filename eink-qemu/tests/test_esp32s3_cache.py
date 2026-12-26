@@ -39,3 +39,19 @@ class CacheControl(unittest.TestCase):
         for ctrl in [0x600c4000, 0x600c4060]:
             self.assertEqual(self.read(ctrl) & 1, 0)
             self.assertEqual(self.read(ctrl + 4), 3)
+
+    def test_lock_unlock_and_occupy_complete(self):
+        # ROM Cache_Occupy_Items and IDF lock/unlock poll DONE.
+        for ctrl in [0x600c401c, 0x600c407c]:
+            with self.subTest(ctrl=hex(ctrl)):
+                self.assertEqual(self.read(ctrl) & 7, 4)
+                self.write(ctrl + 4, 0x3c010000)
+                self.write(ctrl + 8, 0x20)
+                self.assertEqual(self.read(ctrl + 4), 0x3c010000)
+                self.assertEqual(self.read(ctrl + 8), 0x20)
+                for command in [1, 2, 3]:
+                    self.write(ctrl, command)
+                    self.assertEqual(self.read(ctrl) & 7, 4)
+                    self.assertEqual(self.read(ctrl) & 7, 4)
+        self.write(0x600c4034, 1)
+        self.assertEqual(self.read(0x600c4034) & 3, 2)

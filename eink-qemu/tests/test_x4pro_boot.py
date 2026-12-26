@@ -462,6 +462,62 @@ class StockBootPeripherals(StockBootHarness):
         self.command(f'set_irq_in {path} unnamed-gpio-in 22 0')
         self.assertEqual(self.cpu_interrupts() & 1, 0)
 
+    def test_repeated_interrupt_level_preserves_shared_line_and_routing(self):
+        matrix = 0x600C2000
+        path = '/machine/soc/intmatrix'
+        for source in (21, 22):
+            self.write(matrix + source * 4, 0)
+            for _ in range(8):
+                self.command(f'set_irq_in {path} unnamed-gpio-in {source} 1')
+        self.assertEqual(self.cpu_interrupts() & 3, 1)
+        self.write(matrix + 21 * 4, 1)
+        self.assertEqual(self.cpu_interrupts() & 3, 3)
+        for _ in range(8):
+            self.command(f'set_irq_in {path} unnamed-gpio-in 21 0')
+        self.assertEqual(self.cpu_interrupts() & 3, 1)
+        self.command(f'set_irq_in {path} unnamed-gpio-in 22 0')
+        self.assertEqual(self.cpu_interrupts() & 3, 0)
+
+    def test_gpio_high_pin_interrupt_modes(self):
+        gpio = 0x60004000
+        pin = 47
+        bit = 1 << (pin - 32)
+        config = gpio + 0x74 + 4 * pin
+        status, clear, enabled = gpio + 0x50, gpio + 0x58, gpio + 0x68
+
+        def drive(level):
+            self.command(f'set_irq_in /machine/soc/gpio pin-in {pin} {level}')
+
+        drive(0)
+        self.write(config, 1 << 7)  # rising, IRQ disabled
+        drive(1)
+        self.assertEqual(self.read(status) & bit, bit)
+        self.assertEqual(self.read(enabled) & bit, 0)
+        self.write(config, (1 << 7) | (1 << 13))
+        self.assertEqual(self.read(enabled) & bit, bit)
+        self.write(clear, bit)
+        drive(0)
+        self.assertEqual(self.read(status) & bit, 0)
+        self.write(config, (2 << 7) | (1 << 13))  # falling
+        drive(1)
+        self.assertEqual(self.read(status) & bit, 0)
+        drive(0)
+        self.assertEqual(self.read(status) & bit, bit)
+        self.write(clear, bit)
+        self.write(config, (5 << 7) | (1 << 13))  # high
+        drive(1)
+        self.assertEqual(self.read(status) & bit, bit)
+        self.write(clear, bit)
+        self.assertEqual(self.read(status) & bit, bit)  # active level relatches
+        drive(0)
+        self.write(clear, bit)
+        self.assertEqual(self.read(status) & bit, 0)
+        self.write(config, (4 << 7) | (1 << 13))  # low
+        self.assertEqual(self.read(status) & bit, bit)
+        self.qmp('system_reset')
+        self.assertEqual(self.read(config), 0)
+        self.assertEqual(self.read(enabled) & bit, 0)
+
     def test_panel_dma_descriptor_chain(self):
         gpio, spi, dma = 0x60004000, 0x60024000, 0x6003F000
         desc, payload = 0x3FC90000, 0x3FC90100
