@@ -42,6 +42,7 @@ struct BM8563State {
     uint8_t ptr;
     bool ptr_next;      /* next byte written is the register pointer */
     bool time_written;
+    bool time_reported;
 };
 
 static void bm8563_latch_time(BM8563State *s)
@@ -51,6 +52,13 @@ static void bm8563_latch_time(BM8563State *s)
 
     qemu_get_timedate(&now, s->offset + s->utc_offset_minutes * 60);
     year = now.tm_year + 1900;
+    if (!s->time_reported) {
+        s->time_reported = true;
+        fprintf(stderr, "BM8563: first RTC access %04d-%02d-%02d %02d:%02d:%02d "
+                "(configured UTC offset %+d min)\n",
+                year, now.tm_mon + 1, now.tm_mday, now.tm_hour, now.tm_min,
+                now.tm_sec, s->utc_offset_minutes);
+    }
     s->regs[BM8563_SECONDS] = (s->regs[BM8563_SECONDS] & BM8563_VL) | to_bcd(now.tm_sec);
     s->regs[0x03] = to_bcd(now.tm_min);
     s->regs[0x04] = to_bcd(now.tm_hour);

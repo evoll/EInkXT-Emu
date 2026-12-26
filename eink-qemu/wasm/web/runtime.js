@@ -357,8 +357,9 @@ window.addEventListener('message', async ({source, origin, data}) => {
         }
         // Establish the board's UTC reference before the guest executes.
         // SNTP replies remain available whenever the guest requests them.
-        const rtcUtc = new Date().toISOString().slice(0, 19);
-        output(`Browser RTC initialized from UTC ${rtcUtc}; guest SNTP is firmware-controlled`);
+        const rtcNow = new Date();
+        const rtcUtc = rtcNow.toISOString().slice(0, 19);
+        output(`Browser RTC initialized from UTC ${rtcUtc}; browser local ${rtcNow.toString()}; guest SNTP is firmware-controlled`);
         window.Module = {
             browserNetwork,
             canvas,
