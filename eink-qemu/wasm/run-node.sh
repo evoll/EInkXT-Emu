@@ -47,6 +47,11 @@ if [ "${TURBO:-0}" = 1 ]; then
         timing+=("$arg")
     done < <(sh "$ROOT/eink-qemu/turbo-args.sh" "$machine" "${X4PANEL:-}")
 fi
+# Explicit timing override for paired benchmarks; leave interactive defaults alone.
+if [ -n "${RUN_NODE_SLEEP_OVERRIDE:-}" ]; then
+    case "$RUN_NODE_SLEEP_OVERRIDE" in on|off) ;; *) echo "Invalid RUN_NODE_SLEEP_OVERRIDE" >&2; exit 2 ;; esac
+    timing[1]="shift=$shift_bits,sleep=$RUN_NODE_SLEEP_OVERRIDE"
+fi
 machine_args=$machine
 # Optional QEMU diagnostics for the blank-ROM smoke test. Keep the default
 # launcher quiet; smoke.sh supplies an evidence path only for --rom-only.

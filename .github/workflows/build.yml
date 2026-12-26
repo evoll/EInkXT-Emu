@@ -1002,6 +1002,18 @@ jobs:
             build-wasm/profile-firmware/x4pro-2.0.0.flash.bin build-wasm/profile-firmware/sd.img \
             --timeout 240 --interval 6 --turbo --no-initial-deep-sleep \
             --evidence-dir build-wasm/evidence/profile-x4pro-crosspoint-2.0.0
+      - name: Compare X4 Pro boot clock pacing
+        run: |
+          WASM_BUILD_DIR=build-wasm-32limit python3 eink-qemu/wasm/perf/x4-boot-compare.py \
+            build-wasm/profile-firmware/x4pro-2.0.0.flash.bin build-wasm/profile-firmware/sd.img \
+            --output build-wasm/evidence/boot-clock/x4pro.json
+      - name: Upload X4 Pro boot timing comparison
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: wasm-boot-clock-${{ needs.Vars.outputs.VERSION }}
+          path: build-wasm/evidence/boot-clock/
+          if-no-files-found: warn
       - name: Check Pages isolation assets
         run: |
           test -s build-wasm-32limit/web-dist/coi-serviceworker.js
