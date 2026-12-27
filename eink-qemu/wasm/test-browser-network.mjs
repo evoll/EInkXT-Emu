@@ -7,6 +7,12 @@ import tls from 'node:tls';
 import http from 'node:http';
 import https from 'node:https';
 import {createHash} from 'node:crypto';
+import {spawn} from 'node:child_process';
+import {createInterface} from 'node:readline';
+import {once} from 'node:events';
+import {fileURLToPath} from 'node:url';
+import {existsSync} from 'node:fs';
+import {join} from 'node:path';
 const {createBrowserNetwork, replyDatagram, parseRequest, resolveCorsRedirect, browserFetchTarget, browserRequestHeaders, stockXotaName, readStockXota, stockBridgeTarget, clientHelloServerName, localDownloadResponse, readStockBridgeImage} = await import(
     new URL('../../build-wasm-deps/browser-net/build/browser-network.mjs', import.meta.url));
 const {loadBrowserAssetIndex} = await import(
@@ -712,7 +718,7 @@ test('stock bridge rejects partial, oversized, truncated and non-XOTA responses'
     assert.equal(cancelled, true);
 });
 
-test('blocked stock CDN is downloaded automatically through the project bridge', {timeout: 10000}, async () => {
+for (const failure of ['cors', 'http503', 'http403']) test(`stock CDN ${failure}: automatic bridge only for transport failures`, {timeout: 10000}, async () => {
     const source = 'https://overseas-cdn-file.xteink.com/firmware/encrypted/ESP32S3_X4_CLA_Licorice/id/ota_type_1/update.xota';
     let callbacks, finish, parts = [], direct = 0, proxied = 0, prompts = 0;
     const image = Uint8Array.from({length: 32}, (_, i) => i);
@@ -723,7 +729,11 @@ test('blocked stock CDN is downloaded automatically through the project bridge',
         fetchResource: async (target, options) => {
             const url = String(target);
             if (url.endsWith('index.json')) return new Response('', {status: 404});
-            if (url === source) { direct++; throw new TypeError('CORS blocked'); }
+            if (url === source) {
+                direct++;
+                if (failure === 'cors') throw new TypeError('CORS blocked');
+                return new Response('CDN unavailable', {status: failure === 'http503' ? 503 : 403});
+            }
             assert.equal(url, 'https://crs-proxy.awg-home.ru/' + source);
             assert.equal(options.credentials, 'omit');
             proxied++;
@@ -749,7 +759,14 @@ test('blocked stock CDN is downloaded automatically through the project bridge',
     }
     try {
         const response = await request(1);
-        assert.equal(direct, 1);
+        if (failure === 'http403') {
+            assert.match(response.toString(), /HTTP\/1.1 403/);
+            assert.equal(direct, 1);
+            assert.equal(proxied, 0);
+            assert.equal(prompts, 0);
+            return;
+        }
+        assert.equal(direct, failure === 'cors' ? 1 : 3);
         assert.equal(proxied, 1);
         assert.equal(prompts, 0);
         assert.match(response.toString(), /HTTP\/1.1 200/);
@@ -898,4 +915,46 @@ test('configured TLS relay forwards encrypted bytes without terminating TLS', as
         assert.deepEqual(aborted, [2, 3, 4, 5], 'incomplete ClientHello must time out');
 
     } finally { network?.close(); globalThis.WebSocket = original; }
+});
+
+// Use the real C/wasm lwIP, native WebSocket client and Python relay. Only
+// the destination dialer is replaced with a loopback HTTPS fixture.
+test('strict guest TLS through real lwIP and WebSocket downloads a multi-megabyte OTA', {timeout: 60000}, async () => {
+    const ciPython = process.env.RUNNER_TEMP && join(process.env.RUNNER_TEMP, 'relay-venv', 'bin', 'python');
+    const python = process.env.EINKXT_RELAY_PYTHON || (ciPython && existsSync(ciPython) ? ciPython : 'python3');
+    const fixture = spawn(python, [fileURLToPath(new URL('./tls-relay/integration_fixture.py', import.meta.url))],
+        {stdio: ['pipe', 'pipe', 'pipe']});
+    const lines = createInterface({input: fixture.stdout});
+    let stderr = '';
+    fixture.stderr.on('data', chunk => { stderr += String(chunk); });
+    const exited = once(fixture, 'exit');
+    // Avoid unhandled rejections when spawn itself fails.
+    exited.catch(() => {});
+    try {
+        const ready = await Promise.race([
+            once(lines, 'line').then(([line]) => JSON.parse(line)),
+            exited.then(([code]) => {throw new Error('TLS relay fixture exited ' + code + ': ' + stderr);})
+        ]);
+        const fetchResource = async url => {
+            assert.ok(String(url).endsWith('index.json'), 'raw TLS must not use Fetch for the HTTPS origin');
+            return new Response('', {status: 404});
+        };
+        const options = {tlsRelay: {url: ready.url, token: ready.token}};
+        const response = await requestFont(true, '/ota.bin',
+            {rejectUnauthorized: true, ca: ready.cert}, fetchResource,
+            {stallAfter: 65536, stallMs: 200}, ready.host, {}, options);
+        assert.equal(response.status, 200);
+        const expected = Buffer.alloc(251 * 22000);
+        for (let i = 0; i < expected.length; i++) expected[i] = i % 251;
+        assert.deepEqual(response.body, expected);
+
+        await assert.rejects(requestFont(true, '/ota.bin', {rejectUnauthorized: true},
+            fetchResource, undefined, ready.host, {}, options), /self-signed certificate/);
+    } finally {
+        lines.close();
+        fixture.stdin.end();
+        const shutdown = setTimeout(() => fixture.kill(), 2000);
+        await exited.catch(() => {});
+        clearTimeout(shutdown);
+    }
 });

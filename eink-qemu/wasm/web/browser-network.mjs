@@ -710,6 +710,13 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
                     ...(hasBody && session.body.length ? {body: session.body} : {}),
                     signal: session.abort.signal, credentials: 'omit',
                     redirect: sensitive || hasBody ? 'error' : 'follow'}, request.url, !stockBridgeUrl);
+                // A visible CDN gateway failure deserves the same restricted
+                // recovery path as a CORS/network failure. Do not retry through
+                // the bridge for an explicit authorization denial or a 404.
+                if (stockBridgeUrl && [502, 503, 504].includes(response.status)) {
+                    await response.body?.cancel().catch(() => {});
+                    throw new TypeError(`Stock CDN returned ${response.status} after retries`);
+                }
             } catch (error) {
                 if (session.abort.signal.aborted || !(error instanceof TypeError)) throw error;
                 const bridge = stockBridgeUrl;

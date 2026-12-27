@@ -2,6 +2,7 @@
 import asyncio
 import importlib.util
 import json
+import os
 from pathlib import Path
 import ssl
 import subprocess
@@ -15,7 +16,16 @@ spec = importlib.util.spec_from_file_location("relay", Path(__file__).with_name(
 relay = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(relay)
 
-async def handshake(ws, context, hostname):
+async def receive_tls(ws, incoming, flow=False):
+    data = await ws.recv()
+    if not isinstance(data, bytes):
+        raise AssertionError("TLS relay returned a non-binary frame")
+    incoming.write(data)
+    if flow:
+        await ws.send('{"ack":1}')
+
+
+async def handshake(ws, context, hostname, flow=False):
     incoming, outgoing = ssl.MemoryBIO(), ssl.MemoryBIO()
     tls = context.wrap_bio(incoming, outgoing, server_hostname=hostname)
 
@@ -31,7 +41,7 @@ async def handshake(ws, context, hostname):
                 return tls, incoming, flush
             except ssl.SSLWantReadError:
                 await flush()
-                incoming.write(await ws.recv())
+                await receive_tls(ws, incoming, flow)
             except ssl.SSLCertVerificationError:
                 await flush()  # Deliver the client's fatal alert to the origin.
                 raise
@@ -87,9 +97,9 @@ class TLSStreamTests(unittest.IsolatedAsyncioTestCase):
                     async with serve(handler, "127.0.0.1", 0, origins=["https://example.test"]) as server:
                         url = "ws://127.0.0.1:" + str(server.sockets[0].getsockname()[1])
                         async with connect(url, origin="https://example.test") as ws:
-                            await ws.send(json.dumps({"host": "example.test", "token": "test-secret"}))
-                            self.assertEqual(await ws.recv(), '{"ready":true}')
-                            tls, incoming, flush = await handshake(ws, client_tls, "example.test")
+                            await ws.send(json.dumps({"host": "example.test", "token": "test-secret", "flow": 1}))
+                            self.assertEqual(await ws.recv(), '{"ready":true,"flow":1}')
+                            tls, incoming, flush = await handshake(ws, client_tls, "example.test", flow=True)
                             async with asyncio.timeout(10):
                                 tls.write(b"ping")
                                 await flush()
@@ -98,12 +108,58 @@ class TLSStreamTests(unittest.IsolatedAsyncioTestCase):
                                         self.assertEqual(tls.read(4), b"pong")
                                         break
                                     except ssl.SSLWantReadError:
-                                        incoming.write(await ws.recv())
+                                        await receive_tls(ws, incoming, flow=True)
                         async with connect(url, origin="https://example.test") as ws:
                             await ws.send(json.dumps({"host": "example.test", "token": "test-secret"}))
                             self.assertEqual(await ws.recv(), '{"ready":true}')
                             with self.assertRaises(ssl.SSLCertVerificationError):
                                 await handshake(ws, ssl.create_default_context(), "example.test")
+
+
+    @unittest.skipUnless(os.environ.get("EINKXT_LIVE_TLS") == "1" or
+                         os.environ.get("GITHUB_WORKFLOW") == "TLS relay tests",
+                         "live outbound TLS test requires network access")
+    async def test_real_origins_through_websocket(self):
+        # No firmware payload or update request: verify the intact TLS
+        # certificate, then read the first HTTP response line for a HEAD /.
+        # This uses actual public DNS and the relay's unmodified dialer.
+        hosts = {"api-prod.xteink.cc", "overseas-cdn-file.xteink.com",
+                 "github.com", "release-assets.githubusercontent.com"}
+
+        async def handler(ws):
+            await relay.relay(ws, "fixture-live-test", hosts)
+
+        async def check(url, host):
+            async with asyncio.timeout(30):
+                async with connect(url, origin="https://example.test") as ws:
+                    await ws.send(json.dumps({"host": host, "token": "fixture-live-test", "flow": 1}))
+                    self.assertEqual(await ws.recv(), '{"ready":true,"flow":1}')
+                    tls, incoming, flush = await handshake(
+                        ws, ssl.create_default_context(), host, flow=True)
+                    self.assertTrue(tls.getpeercert().get("subject"))
+                    tls.write(f"HEAD / HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n".encode("ascii"))
+                    await flush()
+                    data = bytearray()
+                    while b"\r\n" not in data:
+                        try:
+                            chunk = tls.read(4096)
+                            if not chunk:
+                                self.fail("Origin closed before sending HTTP response")
+                            data.extend(chunk)
+                            self.assertLessEqual(len(data), 16384)
+                        except ssl.SSLWantReadError:
+                            await receive_tls(ws, incoming, flow=True)
+                    status = bytes(data).split(b"\r\n", 1)[0]
+                    self.assertRegex(status, rb"^HTTP/1\.[01] [1-5][0-9]{2}(?: |$)")
+                    print(f"Verified end-to-end TLS: {host} {tls.version()} {status.decode('ascii', 'replace')}")
+
+        async with serve(handler, "127.0.0.1", 0, origins=["https://example.test"]) as server:
+            url = "ws://127.0.0.1:" + str(server.sockets[0].getsockname()[1])
+            results = await asyncio.gather(*(check(url, host) for host in sorted(hosts)), return_exceptions=True)
+            for host, result in zip(sorted(hosts), results):
+                with self.subTest(host=host):
+                    if isinstance(result, BaseException):
+                        raise result
 
 
 if __name__ == "__main__":

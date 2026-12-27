@@ -87,9 +87,16 @@ available when the URL has no relay parameters.
 ## Local checks
 
 With the pinned dependency installed in a virtual environment, run
-`python3 -m unittest discover -s . -p 'test_*.py' -v`. Tests use loopback
-fixtures and do not contact firmware servers. The TLS stream test requires
-OpenSSL and checks both trusted and untrusted certificates.
+`python3 -m unittest discover -s . -p 'test_*.py' -v`. By default tests use loopback fixtures. The TLS stream test requires
+OpenSSL and checks both trusted and untrusted certificates. Set
+`EINKXT_LIVE_TLS=1` to also test the official public HTTPS origins through
+the WebSocket relay (automatically enabled in the dedicated TLS relay tests workflow). These checks
+validate the origin certificates and HTTP response without downloading firmware.
+The WASM browser-network suite also launches `integration_fixture.py` using
+Python with the pinned WebSocket dependency installed. Set
+`EINKXT_RELAY_PYTHON` to the virtual environment Python if needed. That test
+verifies the real lwIP stack, WebSocket flow control and a multi-megabyte
+HTTPS download, including rejection of an untrusted certificate.
 
 ### Large OTA downloads
 
