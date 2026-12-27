@@ -58,7 +58,7 @@ class WorkflowTests(unittest.TestCase):
                 {"arch": "x86_64", "targets": "x86_64-apple-darwin"},
             ])
             self.assertEqual(cross, [{"arch": "both", "targets": "aarch64-apple-darwin,x86_64-apple-darwin"}])
-            self.assertIn("matrix.arch == 'x86_64' && 'macos-15-intel'", job["runs-on"])
+            self.assertIn("matrix.arch == 'x86_64' && (inputs.macos_intel_runner || 'macos-15-intel')", job["runs-on"])
             self.assertIn("inputs.macos_runner", job["runs-on"])
             self.assertEqual(job["strategy"]["fail-fast"], "false")
             self.assertEqual(job["strategy"]["max-parallel"], "1")
@@ -81,6 +81,19 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("refs/heads/", self.jobs["deploy-wasm"]["if"])
         self.assertEqual(self.workflow["env"]["WASM_PAGES_BRANCH"], "main")
         self.assertIn("github.event_name == 'push'", self.jobs["deploy-wasm"]["if"])
+
+    def test_manual_scopes_and_runner_choices(self):
+        inputs = self.workflow["on"]["workflow_dispatch"]["inputs"]
+        self.assertEqual(inputs["build_scope"]["options"], ["all", "macos-only", "non-macos"])
+        self.assertEqual(inputs["build_scope"]["default"], "all")
+        self.assertEqual(inputs["macos_runner"]["options"], ["macos-latest", "macos-15", "macos-26", "xcode-27"])
+        self.assertEqual(inputs["macos_intel_runner"]["options"], ["macos-15-intel", "macos-26-intel"])
+        for job in ("Build", "cli", "desktop", "wasm"):
+            self.assertEqual(self.jobs[job]["if"], "github.event_name != 'workflow_dispatch' || inputs.build_scope != 'macos-only'")
+        for job in ("macos-qemu", "macos-cli", "macos-desktop"):
+            self.assertEqual(self.jobs[job]["if"], "github.event_name != 'workflow_dispatch' || inputs.build_scope != 'non-macos'")
+        for job in ("Vars", "desktop-resources"):
+            self.assertNotIn("if", self.jobs[job])
 
     def test_action_and_toolchain_versions_pinned(self):
         for job in self.jobs.values():
