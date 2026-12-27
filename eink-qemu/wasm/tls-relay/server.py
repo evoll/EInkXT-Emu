@@ -50,6 +50,8 @@ async def connect_public(host):
 
 
 FLOW_WINDOW = 16  # 16 x 16 KiB, at most 256 KiB of unacknowledged TCP data
+IDLE_TIMEOUT = 120  # seconds without actual relayed data or guest acknowledgements
+CONNECT_TIMEOUT = 20  # total DNS + connection budget, below browser handshake timeout
 
 
 async def relay(websocket, token, hosts):
@@ -66,21 +68,33 @@ async def relay(websocket, token, hosts):
             raise ValueError("invalid token")
         if not isinstance(host, str) or host not in hosts:
             raise ValueError("host not allowed")
-        reader, writer = await connect_public(host)
+        reader, writer = await asyncio.wait_for(connect_public(host), CONNECT_TIMEOUT)
         flow = request.get("flow") == 1
         await websocket.send('{"ready":true,"flow":1}' if flow else '{"ready":true}')
         credits = asyncio.BoundedSemaphore(FLOW_WINDOW)
         pending = 0
         drained = asyncio.Event()
         drained.set()
+        loop = asyncio.get_running_loop()
+        last_activity = loop.time()
+
+        async def watch_idle():
+            # WebSocket ping/pong is not guest TCP progress. Bound an abandoned
+            # connection without imposing a maximum duration on active OTA.
+            while True:
+                remaining = IDLE_TIMEOUT - (loop.time() - last_activity)
+                if remaining <= 0:
+                    raise TimeoutError("relay idle")
+                await asyncio.sleep(remaining)
 
         async def upstream():
-            nonlocal pending
+            nonlocal pending, last_activity
             async for data in websocket:
                 if flow and data == '{"ack":1}':
                     if pending <= 0:
                         raise ValueError("unexpected acknowledgement")
                     pending -= 1
+                    last_activity = loop.time()
                     credits.release()
                     if not pending:
                         drained.set()
@@ -89,21 +103,25 @@ async def relay(websocket, token, hosts):
                     raise ValueError("binary frames required")
                 writer.write(data)
                 await writer.drain()
+                if data:
+                    last_activity = loop.time()
 
         async def downstream():
-            nonlocal pending
+            nonlocal pending, last_activity
             while data := await reader.read(16384):
                 if flow:
                     await asyncio.wait_for(credits.acquire(), 60)
                     pending += 1
                     drained.clear()
                 await websocket.send(data)
+                last_activity = loop.time()
             # Do not close the socket while the slow guest is still receiving
             # the already-sent TLS records (including the origin's close).
             if flow:
                 await asyncio.wait_for(drained.wait(), 60)
 
-        tasks = [asyncio.create_task(upstream()), asyncio.create_task(downstream())]
+        tasks = [asyncio.create_task(upstream()), asyncio.create_task(downstream()),
+                 asyncio.create_task(watch_idle())]
         done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
         for task in done:
             task.result()

@@ -103,6 +103,9 @@ HTTPS download, including rejection of an untrusted certificate.
 Current clients request flow-control negotiation (`flow:1`). A current
 relay waits for acknowledgements from the browser as bytes are accepted by
 the guest TCP stack, limiting outstanding WebSocket payload to 256 KiB.
+The relay also has a 20-second origin connection budget and closes idle
+connections after 120 seconds without actual relayed bytes or guest
+acknowledgements; active streams have no fixed duration limit.
 This avoids aborting multi-megabyte OTA downloads when the emulated reader
 consumes data more slowly than the origin sends it. Existing clients and
 servers remain protocol-compatible without this negotiation, but do not

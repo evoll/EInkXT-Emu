@@ -441,6 +441,50 @@ test('browser fetch bridge measures unknown binary length with injected stack', 
     } finally { network.close(); }
 });
 
+test('HTTP-to-HTTPS upgrade keeps a conditional range together', () => {
+    const request = parseRequest('GET /latest.bin HTTP/1.1\r\nHost: updates.example\r\nRange: bytes=20-\r\nIf-Range: "firmware-v1"', false);
+    const upgraded = browserRequestHeaders(request, browserFetchTarget(request.url, true));
+    assert.equal(upgraded.get('range'), 'bytes=20-');
+    assert.equal(upgraded.get('if-range'), '"firmware-v1"');
+    for (const [target, isMirror] of [[new URL('https://mirror.example/latest.bin'), true],
+        [new URL('https://other.example/latest.bin'), false]]) {
+        const headers = browserRequestHeaders(request, target, isMirror);
+        assert.equal(headers.has('range'), false);
+        assert.equal(headers.has('if-range'), false);
+    }
+});
+
+test('direct OTA range rejects mismatched offsets and malformed Content-Range', {timeout: 20000}, async () => {
+    for (const [contentRange, extraHeaders] of [
+        ['bytes 0-3/32', {}], ['bytes 20-23/22', {}], [null, {}],
+        ['bytes 20-23/32', {'content-length': '3'}],
+        ['bytes 20-23/32', {'content-encoding': 'gzip'}],
+    ]) {
+        const fetchResource = async url => new URL(url).protocol === 'file:' ? localFetch(url) :
+            new Response(Uint8Array.of(20, 21, 22, 23), {status: 206, headers: {
+                'content-type': 'application/octet-stream',
+                ...(contentRange ? {'content-range': contentRange} : {}), ...extraHeaders
+            }});
+        const response = await requestFont(true, '/latest.bin', {}, fetchResource, undefined,
+            'updates.example', {range: 'bytes=20-23'});
+        assert.equal(response.status, 502, String(contentRange));
+    }
+});
+
+test('direct OTA range streams exactly the declared interval and aborts short data', {timeout: 20000}, async () => {
+    const payload = Uint8Array.of(20, 21, 22, 23);
+    const fetchResource = (body) => async url => new URL(url).protocol === 'file:' ? localFetch(url) :
+        new Response(body, {status: 206, headers: {'content-range': 'bytes 20-23/32',
+            'content-type': 'application/octet-stream'}});
+    const response = await requestFont(true, '/latest.bin', {}, fetchResource(payload), undefined,
+        'updates.example', {range: 'bytes=20-23'});
+    assert.equal(response.status, 206);
+    assert.equal(response.headers['content-length'], '4');
+    assert.deepEqual(response.body, Buffer.from(payload));
+    await assert.rejects(requestFont(true, '/latest.bin', {}, fetchResource(payload.slice(0, 3)),
+        undefined, 'updates.example', {range: 'bytes=20-23'}));
+});
+
 test('verified local download supports bounded and suffix ranges and invalid offsets', async () => {
     const body = Uint8Array.from([0, 1, 2, 3, 4, 5]);
     for (const [range, status, contentRange, expected] of [
@@ -743,7 +787,7 @@ test('stock bridge rejects partial, oversized, truncated and non-XOTA responses'
     assert.equal(cancelled, true);
 });
 
-for (const failure of ['cors', 'http503', 'http403']) test(`stock CDN ${failure}: automatic bridge only for transport failures`, {timeout: 10000}, async () => {
+for (const failure of ['cors', 'http503', 'http403', 'hidden-range']) test(`stock CDN ${failure}: automatic bridge only for transport failures`, {timeout: 10000}, async () => {
     const source = 'https://overseas-cdn-file.xteink.com/firmware/encrypted/ESP32S3_X4_CLA_Licorice/id/ota_type_1/update.xota';
     let callbacks, finish, parts = [], direct = 0, proxied = 0, prompts = 0;
     const image = Uint8Array.from({length: 32}, (_, i) => i);
@@ -757,6 +801,7 @@ for (const failure of ['cors', 'http503', 'http403']) test(`stock CDN ${failure}
             if (url === source) {
                 direct++;
                 if (failure === 'cors') throw new TypeError('CORS blocked');
+                if (failure === 'hidden-range') return new Response(image.subarray(20), {status: 206});
                 return new Response('CDN unavailable', {status: failure === 'http503' ? 503 : 403});
             }
             assert.equal(url, 'https://crs-proxy.awg-home.ru/' + source);
@@ -783,7 +828,16 @@ for (const failure of ['cors', 'http503', 'http403']) test(`stock CDN ${failure}
         return Buffer.concat(parts);
     }
     try {
-        const response = await request(1);
+        const response = await request(1, failure === 'hidden-range' ? 'bytes=20-' : null);
+        if (failure === 'hidden-range') {
+            assert.match(response.toString(), /HTTP\/1.1 206/);
+            assert.match(response.toString(), /Content-Range: bytes 20-31\/32/i);
+            assert.deepEqual(response.subarray(-12), Buffer.from(image.subarray(20)));
+            assert.equal(direct, 1);
+            assert.equal(proxied, 1);
+            assert.equal(prompts, 0);
+            return;
+        }
         if (failure === 'http403') {
             assert.match(response.toString(), /HTTP\/1.1 403/);
             assert.equal(direct, 1);
