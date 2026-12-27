@@ -34,7 +34,8 @@ run_profile() {
     local flash="$temporary/$machine.flash.bin"
     local url="https://crosspointreader.com/api/firmware/stock?model=$model&lang=en"
 
-    curl --fail --location --silent --show-error --dump-header "$headers" \
+    curl --fail --location --silent --show-error --connect-timeout 20 --max-time 180 \
+        --dump-header "$headers" \
         --output "$firmware" "$url"
     local version
     version=$(awk 'tolower($1) == "x-firmware-version:" {gsub("\r", "", $2); v=$2} END {print v}' "$headers")
