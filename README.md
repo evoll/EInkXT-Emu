@@ -72,7 +72,7 @@ or use `?ghosting=0`, when you need clean pixels.
 The same interface as a Linux, macOS and Windows app (one front end serves all three,
 [eink-qemu/desktop](eink-qemu/desktop/README.md)), running native QEMU, several
 times faster than the browser. Its SD card explorer edits card images of any
-size in place. Download `EInkXT-Emu-desktop-*.deb` (Ubuntu 22.04+, x86-64/ARM64),
+size in place. Download `EInkXT-Emu-desktop-*.deb` (Ubuntu 24.04+, x86-64/ARM64),
 `EInkXT-Emu-desktop-*-universal-apple-darwin.dmg` (macOS 12.3+, Intel and Apple Silicon) or
 `EInkXT-Emu-desktop-*-setup.exe` (Windows 10/11) from
 [Releases](../../releases). The builds are not signed: on macOS run

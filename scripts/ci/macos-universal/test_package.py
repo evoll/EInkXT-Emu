@@ -10,6 +10,13 @@ import stage
 
 
 class PackageTests(unittest.TestCase):
+    def test_select_native_slice(self):
+        self.assertEqual(package.selected_platforms("arm64"), [("aarch64-apple-darwin", "arm64")])
+        self.assertEqual(package.selected_platforms("x86_64"), [("x86_64-apple-darwin", "x86_64")])
+        self.assertEqual(dict(package.selected_platforms("both")), stage.PLATFORMS)
+        with self.assertRaises(ValueError):
+            package.selected_platforms("invalid")
+
     def test_six_thin_archives_and_one_universal_dmg(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -40,6 +47,15 @@ class PackageTests(unittest.TestCase):
             with patch.object(package, "verify_slice") as verify, \
                  patch.object(package.subprocess, "check_output", return_value="vmnet-bridged\n"), \
                  patch.object(package.subprocess, "run"):
+                for selected in ("arm64", "x86_64"):
+                    package.package_qemu(root, work, "Project", "1.2.3", selected)
+                    package.package_cli(root, "Project", "1.2.3", selected)
+                    thin = list((root / "release-dist").rglob("*.tar.xz"))
+                    platform = next(p for p, cpu in stage.PLATFORMS.items() if cpu == selected)
+                    self.assertEqual(len(thin), 3)
+                    self.assertTrue(all(p.name.endswith(platform + ".tar.xz") for p in thin))
+                    shutil.rmtree(root / "release-dist")
+                verify.reset_mock()
                 package.package_qemu(root, work, "Project", "1.2.3")
                 package.package_cli(root, "Project", "1.2.3")
                 self.assertEqual(verify.call_count, 8)

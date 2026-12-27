@@ -1,12 +1,19 @@
 #!/usr/bin/env bash
-# Build both host architectures on Apple Silicon using isolated static libraries.
+# Build both slices on ARM or a single native slice using isolated static libraries.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../../.." && pwd)
 scripts="$root/scripts/ci/macos-universal"
 work=${RUNNER_TEMP:-${TMPDIR:-/tmp}}/eink-universal
 vcpkg="$work/vcpkg"
 mkdir -p "$work"
-[[ $(uname -m) == arm64 ]] || { echo "An Apple Silicon host is required" >&2; exit 1; }
+host=$(uname -m)
+mode=${1:-both}
+case "$host:$mode" in
+  arm64:both) pairs="arm64:arm64-eink x86_64:x64-eink"; host_triplet=arm64-osx ;;
+  arm64:arm64) pairs="arm64:arm64-eink"; host_triplet=arm64-osx ;;
+  x86_64:x86_64) pairs="x86_64:x64-eink"; host_triplet=x64-osx ;;
+  *) echo "Unsupported macOS host/mode: $host/$mode" >&2; exit 1 ;;
+esac
 
 # Pin the ports and their build helpers together.
 vcpkg_revision=4a8137c3f270e790e83bf168ca4e7ddd3833e27e
@@ -22,9 +29,10 @@ export VCPKG_MAX_CONCURRENCY=${VCPKG_MAX_CONCURRENCY:-3}
 export VCPKG_DEFAULT_BINARY_CACHE="${VCPKG_DEFAULT_BINARY_CACHE:-$work/cache}"
 mkdir -p "$VCPKG_DEFAULT_BINARY_CACHE"
 python3 "$scripts/prepare-gcrypt-port.py" "$vcpkg/ports/libgcrypt" "$work/overlay-ports/libgcrypt"
-for triplet in arm64-eink x64-eink; do
+for pair in $pairs; do
+  triplet=${pair#*:}
   "$vcpkg/vcpkg" install glib libgcrypt libpng libslirp pixman sdl2 \
-    --triplet "$triplet" --host-triplet arm64-osx \
+    --triplet "$triplet" --host-triplet "$host_triplet" \
     --overlay-triplets="$scripts/triplets" --overlay-ports="$work/overlay-ports" \
     --x-install-root="$work/installed"
 done
@@ -38,7 +46,7 @@ exec "$pkg" --static "\$@"
 WRAPPER
 chmod +x "$work/pkg-config-static"
 export PKG_CONFIG="$work/pkg-config-static"
-for pair in arm64:arm64-eink x86_64:x64-eink; do
+for pair in $pairs; do
   arch=${pair%%:*}
   triplet=${pair#*:}
   prefix="$work/installed/$triplet"
@@ -57,7 +65,7 @@ for pair in arm64:arm64-eink x86_64:x64-eink; do
     # macOS ships Bash 3.2, where expanding an empty array under
     # nounset fails. Positional arguments also handle the native slice.
     set --
-    if [[ $arch == x86_64 ]]; then
+    if [[ $arch != "$host" ]]; then
       set -- --cross-prefix= --cpu=x86_64 --host-cc=clang
     fi
     "$root/configure" "$@" --cc=clang --cxx=clang++ --objcc=clang \

@@ -21,8 +21,14 @@ def prepare(root, project, version, group, platform, filename, manifest):
     return folder / filename
 
 
-def package_qemu(root, work, project, version):
-    for platform, arch in PLATFORMS.items():
+def selected_platforms(arch):
+    if arch not in ("both", *TRIPLETS):
+        raise ValueError(f"Unsupported architecture: {arch}")
+    return [(platform, cpu) for platform, cpu in PLATFORMS.items() if arch in ("both", cpu)]
+
+
+def package_qemu(root, work, project, version, selected="both"):
+    for platform, arch in selected_platforms(selected):
         install = work / f"qemu-{arch}"
         plugin = work / f"build-{arch}/contrib/plugins/libheaptrace.dylib"
         verify_slice(plugin, arch)
@@ -53,9 +59,9 @@ def package_qemu(root, work, project, version):
                     archive.add(root / name, arcname="qemu/" + name)
 
 
-def package_cli(root, project, version):
+def package_cli(root, project, version, selected="both"):
     desktop = root / "eink-qemu/desktop"
-    for platform, arch in PLATFORMS.items():
+    for platform, arch in selected_platforms(selected):
         binary = desktop / f"target/{platform}/release/eink-qemu"
         verify_slice(binary, arch)
         subprocess.run(["arch", "-" + arch, str(binary), "--version"], check=True)
@@ -83,6 +89,7 @@ def package_desktop(root, project, version):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("component", choices=("qemu", "cli", "desktop"))
+    parser.add_argument("--arch", choices=("both", *TRIPLETS), default="both")
     parser.add_argument("--work", type=Path, help="QEMU build directory")
     args = parser.parse_args()
     root = Path.cwd()
@@ -91,10 +98,12 @@ def main():
     if args.component == "qemu":
         if args.work is None:
             parser.error("qemu requires --work")
-        package_qemu(root, args.work, project, version)
+        package_qemu(root, args.work, project, version, args.arch)
     elif args.component == "cli":
-        package_cli(root, project, version)
+        package_cli(root, project, version, args.arch)
     else:
+        if args.arch != "both":
+            parser.error("desktop always requires both architectures")
         package_desktop(root, project, version)
 
 

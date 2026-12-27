@@ -9,7 +9,7 @@ import subprocess
 import tarfile
 import tempfile
 
-from stage_linux import elf, MACHINES
+from stage_linux import elf, MACHINES, LINUX_BASELINE
 
 
 def unpack(archive: Path, output: Path) -> dict[str, int]:
@@ -57,7 +57,7 @@ def verify(package: Path, target: str) -> None:
         data = root / 'data'
         base = data / 'usr/lib/eink-qemu'
         manifest = json.loads((base / 'native-dependencies.json').read_text())
-        if manifest['target'] != target or manifest['baseline'] != 'Ubuntu 22.04':
+        if manifest['target'] != target or manifest['baseline'] != LINUX_BASELINE:
             raise ValueError('Native dependency manifest does not match this package')
         mapping = {name: base / name for name in [
             'qemu/bin/qemu-system-riscv32', 'qemu/bin/qemu-system-xtensa',

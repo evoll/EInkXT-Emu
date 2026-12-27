@@ -3,9 +3,14 @@
 The single `build` workflow uses the same build order as the other platforms.
 Native QEMU and CLI builds run independently after `Vars`. The desktop build
 consumes the already packaged binaries and the shared `desktop-resources`
-artifact. All macOS jobs run on Apple Silicon (`macos-15`); Intel execution
-checks use Rosetta. The regular branch/PR and manual builds include macOS,
-and only a version-tag push publishes the release.
+artifact. The default candidate is Apple Silicon (`macos-latest`), with Intel execution checks under Rosetta.
+Manual runs can select `macos-15` or `macos-latest` for the ARM cross-build,
+or `macos_mode: native` to build each QEMU and CLI slice on its native runner
+(the selected ARM label and `macos-15-intel`). These matrix rows run sequentially per
+component. The final Desktop job merges both architectures on Apple Silicon.
+Only a version-tag push publishes the release. On the temporary modernization
+branch, push builds skip macOS while the isolated allocation probe runs; manual
+builds include macOS. This guard must be removed after diagnostics.
 
 Publication is incremental on version-tag pushes. The Windows/Linux QEMU,
 CLI and Desktop packages, source archive and initial SHA-256 manifest are
