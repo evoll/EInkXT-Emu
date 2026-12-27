@@ -99,7 +99,9 @@ one emulator: `xtensa-softmmu` for the X4 Pro and Picco, `riscv32-softmmu` for
 the X3 and X4. macOS QEMU and CLI archives are separate for Intel
 (`x86_64-apple-darwin`) and Apple Silicon (`aarch64-apple-darwin`); only the
 desktop DMG is Universal 2. Linux needs glib, pixman, SDL2, libslirp, libgcrypt
-and libpng installed. The Windows archives bundle these libraries and the
+and libpng installed. Official Linux release archives and DEB packages target
+Ubuntu 24.04 (glibc 2.39) or a compatible newer distribution. The Windows
+archives bundle these libraries and the
 macOS build statically links the third-party dependencies. See the
 [macOS CI packaging notes](scripts/ci/macos-universal/README.md).
 

@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+"""Check CI invariants without running a publishing job or contacting GitHub."""
+import json
+from pathlib import Path
+import re
+import unittest
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[3]
+WORKFLOW = ROOT / ".github/workflows/build.yml"
+
+
+class WorkflowTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.raw = WORKFLOW.read_text()
+        cls.workflow = yaml.load(cls.raw, Loader=yaml.BaseLoader)
+        cls.jobs = cls.workflow["jobs"]
+
+    def test_release_gate_and_independent_mac_uploads(self):
+        base = self.jobs["Upload"]
+        self.assertEqual(set(base["needs"]), {"Vars", "Build", "cli", "desktop", "wasm"})
+        for group in ("qemu", "cli", "desktop"):
+            upload = self.jobs[f"Upload-macos-{group}"]
+            self.assertEqual(set(upload["needs"]), {"Vars", "Upload", f"macos-{group}"})
+            self.assertIn("github.event_name == 'push'", upload["if"])
+            self.assertIn("refs/tags/", upload["if"])
+        self.assertIn("github.event_name == 'push'", base["if"])
+        self.assertIn("refs/tags/", base["if"])
+        self.assertEqual(set(self.jobs["Release-checksum"]["needs"]),
+                         {"Vars", "Upload", "Upload-macos-qemu", "Upload-macos-cli", "Upload-macos-desktop"})
+        self.assertIn("needs.Upload.result == 'success'", self.jobs["Release-checksum"]["if"])
+
+    def test_linux_build_baseline(self):
+        self.assertNotIn("ubuntu-22.04", self.raw)
+        self.assertNotIn("ubuntu:22.04", self.raw)
+        for job in ("Build", "cli", "desktop"):
+            rows = self.jobs[job]["strategy"]["matrix"]["include"]
+            linux_rows = [r for r in rows if r["runs_on"].startswith("ubuntu-")]
+            self.assertEqual({r["runs_on"] for r in linux_rows}, {"ubuntu-24.04", "ubuntu-24.04-arm"})
+            if job == "Build":
+                self.assertEqual({r["container"] for r in linux_rows}, {"ubuntu:24.04"})
+        config = json.loads((ROOT / "eink-qemu/desktop/src-tauri/tauri.linux.bundle.conf.json").read_text())
+        dependencies = config["bundle"]["linux"]["deb"]["depends"]
+        for dep in ("libc6 (>= 2.39)", "libgtk-3-0t64", "libglib2.0-0t64", "libpng16-16t64"):
+            self.assertIn(dep, dependencies)
+
+    def test_native_and_cross_matrices(self):
+        for component in ("qemu", "cli"):
+            job = self.jobs[f"macos-{component}"]
+            matrix = job["strategy"]["matrix"]["include"]
+            profiles = [json.loads(value) for value in re.findall(r"'(\[.*?\])'", matrix)]
+            self.assertEqual(len(profiles), 2)
+            native, cross = profiles
+            self.assertEqual(native, [
+                {"arch": "arm64", "targets": "aarch64-apple-darwin"},
+                {"arch": "x86_64", "targets": "x86_64-apple-darwin"},
+            ])
+            self.assertEqual(cross, [{"arch": "both", "targets": "aarch64-apple-darwin,x86_64-apple-darwin"}])
+            self.assertIn("matrix.arch == 'x86_64' && 'macos-15-intel'", job["runs-on"])
+            self.assertIn("inputs.macos_runner", job["runs-on"])
+            self.assertEqual(job["strategy"]["fail-fast"], "false")
+            self.assertEqual(job["strategy"]["max-parallel"], "1")
+            rosetta = next(s for s in job["steps"] if s.get("name") == "Enable x86_64 execution for cross-build checks")
+            self.assertEqual(rosetta["if"], "matrix.arch == 'both'")
+            uploads = [s for s in job["steps"] if "actions/upload-artifact@" in s.get("uses", "")]
+            self.assertEqual(len(uploads), 4 if component == "qemu" else 2)
+            for upload in uploads:
+                arch = "arm64" if "-aarch64-" in upload["with"]["name"] else "x86_64"
+                self.assertEqual(upload["if"], f"matrix.arch == 'both' || matrix.arch == '{arch}'")
+        desktop = self.jobs["macos-desktop"]
+        self.assertEqual(set(desktop["needs"]), {"Vars", "macos-qemu", "macos-cli", "desktop-resources"})
+        self.assertIn("universal-apple-darwin", str(desktop["steps"]))
+        self.assertNotIn("macos-15-intel", desktop["runs-on"])
+
+    def test_manual_runs_isolated_and_pages_main_only(self):
+        rule = self.workflow["concurrency"]
+        self.assertIn("workflow_dispatch", rule["group"])
+        self.assertIn("github.ref_type != 'tag'", rule["cancel-in-progress"])
+        self.assertIn("refs/heads/", self.jobs["deploy-wasm"]["if"])
+        self.assertEqual(self.workflow["env"]["WASM_PAGES_BRANCH"], "main")
+        self.assertIn("github.event_name == 'push'", self.jobs["deploy-wasm"]["if"])
+
+    def test_action_and_toolchain_versions_pinned(self):
+        for job in self.jobs.values():
+            for step in job.get("steps", []):
+                action = step.get("uses", "")
+                if not action:
+                    continue
+                self.assertRegex(action, r"^[^@]+@[0-9a-f]{40}$")
+                if action.startswith("actions/setup-node@"):
+                    self.assertEqual(step["with"]["node-version"], "24")
+                if action.startswith("dtolnay/rust-toolchain@"):
+                    self.assertEqual(step["with"]["toolchain"], "${{ env.RUST_TOOLCHAIN }}")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -22,7 +22,7 @@ on:
 
 # Cancel superseded branch/PR builds, never cancel a release-tag run.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && 'manual' || 'auto' }}
   cancel-in-progress: ${{ github.ref_type != 'tag' && github.event_name != 'workflow_dispatch' }}
 
 env:
@@ -570,6 +570,7 @@ jobs:
           path: ${{ runner.temp }}/eink-vcpkg-cache
           key: macos-universal-vcpkg-${{ runner.os }}-${{ runner.arch }}-${{ matrix.arch }}-${{ steps.macos-toolchain.outputs.fingerprint }}-${{ hashFiles('scripts/ci/macos-universal/**') }}
       - name: Enable x86_64 execution for cross-build checks
+        if: matrix.arch == 'both'
         run: |
           if ! arch -x86_64 /usr/bin/true; then
             sudo softwareupdate --install-rosetta --agree-to-license
@@ -650,6 +651,7 @@ jobs:
           fingerprint=$( { sw_vers; xcodebuild -version; echo "$sdk"; xcrun clang --version; } | shasum -a 256 | cut -d' ' -f1 )
           echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
       - name: Enable x86_64 execution for cross-build checks
+        if: matrix.arch == 'both'
         run: |
           if ! arch -x86_64 /usr/bin/true; then
             sudo softwareupdate --install-rosetta --agree-to-license
@@ -1000,7 +1002,7 @@ jobs:
           sudo apt-get update
           # libltdl-dev supplies ltdl.m4 (LT_SYS_SYMBOL_USCORE) for libffi's autoreconf
           sudo apt-get install -y build-essential autoconf automake libtool libltdl-dev \
-            pkg-config ninja-build meson python3-venv texinfo gettext \
+            pkg-config ninja-build meson python3-venv python3-yaml texinfo gettext \
             dosfstools mtools tesseract-ocr cmake openssl curl
       - name: Install Emscripten
         uses: emscripten-core/setup-emsdk@4528d102f7230f0e7b276855c01ea1159be0e984 # v16
@@ -1020,6 +1022,7 @@ jobs:
           python3 scripts/ci/macos-universal/test_gcrypt_port.py -v
           python3 scripts/ci/macos-universal/test_package.py -v
           python3 .github/workflows/scripts/test-release-assets.py -v
+          python3 .github/workflows/scripts/test-ci-contract.py -v
       - name: Test browser modules and shared front end
         run: node --test eink-qemu/wasm/web/*.test.mjs eink-qemu/tests/*.mjs
       - name: Test optional TLS relay
