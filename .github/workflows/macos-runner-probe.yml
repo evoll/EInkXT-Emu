@@ -1,0 +1,21 @@
+name: macOS runner probe
+
+# Manual A/B check: does this repository get hosted macOS runners right now?
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  probe:
+    name: Probe (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - run: |
+          echo "runner=$RUNNER_NAME arch=$RUNNER_ARCH"
+          sw_vers
