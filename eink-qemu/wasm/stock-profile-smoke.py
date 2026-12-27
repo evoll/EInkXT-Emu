@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 from pathlib import Path
 
 
@@ -98,9 +99,26 @@ class StockSmoke:
         # Never pass a screen check with an earlier screenshot if QEMU fails
         # to write the current frame.
         shot.unlink(missing_ok=True)
-        self.monitor(f"screendump /host{shot} -f ppm panel")
-        if not shot.is_file() or shot.stat().st_size < 1000:
-            raise RuntimeError(f"QEMU did not create panel screenshot {shot}")
+        # NODEFS caches directory entries. Unlinking a file from Python and
+        # asking WASM to recreate it at the same path can return ENOENT on
+        # the second capture. Use a fresh guest path for every frame.
+        capture = self.evidence / f".capture-{uuid.uuid4().hex}.ppm"
+        try:
+            self.monitor(f'screendump "/host{capture}" -f ppm panel')
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline:
+                if capture.is_file() and capture.stat().st_size >= 1000:
+                    header = capture.read_bytes().split(b"\n", 3)
+                    if len(header) == 4 and header[0] == b"P6":
+                        width, height = map(int, header[1].split())
+                        if len(header[3]) == width * height * 3:
+                            capture.replace(shot)
+                            break
+                self.drain(.1)
+            if not shot.is_file():
+                raise RuntimeError(f"QEMU did not create panel screenshot {shot}")
+        finally:
+            capture.unlink(missing_ok=True)
         result = subprocess.run(["tesseract", str(shot), "stdout", "--psm", "6"],
                                 check=True, capture_output=True, text=True, timeout=30)
         text = " ".join(result.stdout.casefold().split())

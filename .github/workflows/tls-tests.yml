@@ -98,7 +98,7 @@ jobs:
           browser=()
           if [[ -n "${STOCK_BROWSER:-}" ]]; then browser=(--browser "$STOCK_BROWSER"); fi
           python eink-qemu/wasm/tls-relay/stock_browser_smoke.py \
-            --url 'http://127.0.0.1:8000/?device=x4classic&turbo=1' \
+            --url 'http://127.0.0.1:8000/?device=x4classic&turbo=1&ghosting=0' \
             --firmware "$RUNNER_TEMP/Licorice_20261218-X4CLA-PROD-1217_163644-2DBED506.xota" \
             --evidence "$RUNNER_TEMP/stock-browser-evidence" "${browser[@]}"
       - name: Save guest diagnostic evidence only

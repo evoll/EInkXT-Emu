@@ -64,10 +64,12 @@ class Screens(unittest.TestCase):
             guest = SimulatedSmoke('x4classic', [])
             guest.evidence = Path(directory)
             guest.monitor = lambda command: None
+            guest.drain = lambda duration: None
             previous = guest.evidence / 'home.ppm'
             previous.write_bytes(b'old frame' * 200)
-            with self.assertRaisesRegex(RuntimeError, 'did not create panel screenshot'):
-                guest.screenshot_text('home')
+            with patch.object(smoke.time, 'monotonic', side_effect=[0, 6]):
+                with self.assertRaisesRegex(RuntimeError, 'did not create panel screenshot'):
+                    guest.screenshot_text('home')
             self.assertFalse(previous.exists())
 
     def test_failed_run_clears_previous_result(self):

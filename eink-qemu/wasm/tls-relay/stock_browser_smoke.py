@@ -111,7 +111,7 @@ class StockBrowser:
         def home(text):
             return "bookshelf" in text and "settings" in text
         for _ in range(8):
-            _, _, text = self.wait_screen(
+            image, _, text = self.wait_screen(
                 "first-boot", lambda t: home(t) or
                 ("language" in t and "english" in t) or
                 "first use" in t or "scan to open" in t,
@@ -123,6 +123,14 @@ class StockBrowser:
                 # The factory-mode dialog can overlay the language screen.
                 central = sum(word in text for word in ("deutsch", "italiano", "français", "español"))
                 if central < 3:
+                    # Confirm the specific factory-mode modal geometry before
+                    # dismissing it. Never select any of its destructive options.
+                    top = ImageStat.Stat(image.crop((200, 580, 800, 650))).mean[0]
+                    selected = ImageStat.Stat(image.crop((200, 850, 800, 870))).mean[0]
+                    bottom = ImageStat.Stat(image.crop((200, 910, 800, 950))).mean[0]
+                    if top < 210 or selected > 90 or bottom < 210:
+                        raise RuntimeError("Unrecognized overlay on Language screen")
+                    print("Factory-mode overlay reproduced without input; dismissing with Back", flush=True)
                     self.key("Back")
                 else:
                     self.select("english")
@@ -136,6 +144,7 @@ class StockBrowser:
         self.wait_screen("settings", lambda t: "settings" in t and "bookshelf" not in t)
         self.select("about")
         self.wait_screen("about", lambda t: "about" in t and "system update" in t)
+        before = self.console().count("end-to-end TLS via configured relay for ")
         self.select("system update")
         # A successful WebSocket connection alone is not a successful TLS or
         # HTTP request. Require a positive result rendered by the stock guest.
@@ -147,7 +156,7 @@ class StockBrowser:
             if negative.search(text):
                 raise RuntimeError("Stock firmware reports an update-check failure")
             console = self.console()
-            if positive.search(text) and "end-to-end TLS via configured relay for " in console:
+            if positive.search(text) and console.count("end-to-end TLS via configured relay for ") > before:
                 result = {"result": "stock-update-check", "screen": text,
                           "relay_hosts": sorted(set(re.findall(
                               r"end-to-end TLS via configured relay for ([A-Za-z0-9.-]+)", console)))}
