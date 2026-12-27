@@ -1034,6 +1034,7 @@ jobs:
           python3 scripts/ci/macos-universal/test_package.py -v
           python3 .github/workflows/scripts/test-release-assets.py -v
           python3 .github/workflows/scripts/test-ci-contract.py -v
+          python3 .github/workflows/scripts/test-macos-retry-plan.py -v
       - name: Test browser modules and shared front end
         run: node --test eink-qemu/wasm/web/*.test.mjs eink-qemu/tests/*.mjs
       - name: Test optional TLS relay

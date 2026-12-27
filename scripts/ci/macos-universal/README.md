@@ -40,6 +40,13 @@ Recovery procedure:
    rebuilding successful Linux/Windows jobs. If it fails again at allocation,
    wait before any further attempt. Do not retry actual build/test failures
    without investigating them. Do not use an unattended infinite retry loop.
+   The read-only helper gives a conservative diagnosis and prints at most one
+   immediate retry recommendation per eligible job (only on attempt 1):
+   `python3 .github/workflows/scripts/macos-retry-plan.py RUN_ID`.
+   It needs authenticated GitHub CLI access to Actions and check-run annotations;
+   if annotations are unavailable, it reports an unconfirmed allocation failure
+   and emits no command. It never submits a retry. Choose only one command
+   at a time and inspect the new attempt before taking further action.
 3. For non-publishing tests, manually select `build_scope: macos-only` and
    choose another supported image. `macos-latest` currently maps to macOS 26,
    so switching between those two labels alone is not a distinct image test.
