@@ -43,3 +43,68 @@ jobs:
           name: tls-origin-report
           path: tls-origins.json
           if-no-files-found: warn
+  # Temporary diagnostic on the audit branch only. Reuses the exact WASM
+  # package already built by PR 28; does not compile or publish a release.
+  stock-browser-diagnostic:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/audit/stock-smoke-20261227'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Fetch verified PR 28 WASM package
+        uses: actions/download-artifact@v8
+        with:
+          name: EInkXT-Emu-g3bb5ab00-wasm
+          run-id: 52145070384
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/stock-web
+      - name: Install browser diagnostic dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y tesseract-ocr
+          python -m pip install -r eink-qemu/wasm/tls-relay/requirements.txt playwright==1.62.0 pillow==13.0.0
+          if ! command -v google-chrome && ! command -v chromium; then
+            python -m playwright install --with-deps chromium
+            printf 'STOCK_BROWSER=%s\n' "$(python -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); print(p.chromium.executable_path); p.stop()')" >> "$GITHUB_ENV"
+          fi
+      - name: Obtain the unmodified Licorice update reported by the tester
+        run: |
+          curl --fail --location --silent --show-error --retry 2 --connect-timeout 20 --max-time 180 --max-filesize 33554432 \
+            'https://overseas-cdn-file.xteink.com/firmware/encrypted/ESP32S3_X4_CLA_Licorice/fd23e63b-3c4d-4edb-ba34-a1fd736cf72c/ota_type_1/Licorice_20261218-X4CLA-PROD-1217_163644-2DBED506.xota' \
+            -o "$RUNNER_TEMP/Licorice_20261218-X4CLA-PROD-1217_163644-2DBED506.xota"
+          sha256sum "$RUNNER_TEMP/Licorice_20261218-X4CLA-PROD-1217_163644-2DBED506.xota"
+      - name: Check stock update over a loopback TLS relay
+        run: |
+          mkdir -p "$RUNNER_TEMP/stock-browser-evidence"
+          export RELAY_TOKEN="$(openssl rand -hex 32)"
+          echo "::add-mask::$RELAY_TOKEN"
+          export RELAY_ORIGINS=http://127.0.0.1:8000
+          export RELAY_HOSTS=api-prod.xteink.cc,overseas-cdn-file.xteink.com,overseas-static-file.xteink.com,overseas-static-file.oss-ap-southeast-1.aliyuncs.com
+          python eink-qemu/wasm/tls-relay/server.py > "$RUNNER_TEMP/stock-browser-evidence/relay.log" 2>&1 &
+          relay_pid=$!
+          python eink-qemu/wasm/serve.py "$RUNNER_TEMP/stock-web" > "$RUNNER_TEMP/stock-browser-evidence/http.log" 2>&1 &
+          http_pid=$!
+          trap 'kill "$relay_pid" "$http_pid" 2>/dev/null || true' EXIT
+          for i in {1..20}; do
+            if curl -fsS http://127.0.0.1:8000/ >/dev/null; then break; fi
+            sleep 1
+          done
+          browser=()
+          if [[ -n "${STOCK_BROWSER:-}" ]]; then browser=(--browser "$STOCK_BROWSER"); fi
+          python eink-qemu/wasm/tls-relay/stock_browser_smoke.py \
+            --url 'http://127.0.0.1:8000/?device=x4classic&turbo=1' \
+            --firmware "$RUNNER_TEMP/Licorice_20261218-X4CLA-PROD-1217_163644-2DBED506.xota" \
+            --evidence "$RUNNER_TEMP/stock-browser-evidence" "${browser[@]}"
+      - name: Save guest diagnostic evidence only
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: stock-browser-diagnostic
+          path: ${{ runner.temp }}/stock-browser-evidence/
+          if-no-files-found: warn

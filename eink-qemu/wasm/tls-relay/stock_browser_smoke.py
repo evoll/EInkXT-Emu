@@ -1,0 +1,205 @@
+"""Diagnostic: unmodified X4 Classic Licorice + real browser + TLS byte relay.
+
+Serve the matching built WASM package over loopback HTTP with serve.py; run
+server.py on loopback with an allowlist for the Xteink update origins.
+RELAY_TOKEN is supplied by the caller, never written to evidence.
+Requires Playwright, Pillow, Chromium and Tesseract. No firmware is included.
+"""
+import argparse
+import csv
+import io
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import time
+
+from PIL import Image, ImageStat
+from playwright.sync_api import sync_playwright
+
+
+class StockBrowser:
+    def __init__(self, page, evidence, token):
+        self.page = page
+        self.evidence = evidence
+        self.token = token
+        self.canvas = page.frame_locator("iframe").locator("canvas")
+        self.sequence = 0
+
+    def console(self):
+        return self.page.locator("#console").inner_text().replace(self.token, "[redacted]")
+
+    def snapshot(self, step):
+        self.sequence += 1
+        stem = self.evidence / f"{self.sequence:03d}-{step}"
+        raw = self.canvas.screenshot(timeout=15000)
+        image = Image.open(io.BytesIO(raw)).convert("L")
+        image = image.resize((960, 1600))
+        image.save(stem.with_suffix(".png"))
+        output = subprocess.run(
+            ["tesseract", str(stem.with_suffix(".png")), "stdout", "--psm", "11", "tsv"],
+            check=True, capture_output=True, text=True, timeout=30,
+        ).stdout
+        rows = list(csv.DictReader(io.StringIO(output), delimiter="\t"))
+        lines = {}
+        for row in rows:
+            if row["text"].strip():
+                key = tuple(row[name] for name in ("block_num", "par_num", "line_num"))
+                lines.setdefault(key, []).append(row)
+        labels = []
+        for words in lines.values():
+            label = " ".join(w["text"] for w in words).casefold()
+            x = min(int(w["left"]) for w in words)
+            y = min(int(w["top"]) for w in words)
+            r = max(int(w["left"]) + int(w["width"]) for w in words)
+            b = max(int(w["top"]) + int(w["height"]) for w in words)
+            labels.append((label, (x, y, r, b)))
+        text = " ".join(label for label, _ in labels)
+        stem.with_suffix(".txt").write_text(text + "\n", encoding="utf-8")
+        (self.evidence / "guest-console.log").write_text(self.console(), encoding="utf-8")
+        print(f"{step}: {text[:300]}", flush=True)
+        return image, labels, text
+
+    def key(self, name):
+        # A real pointer hold, not a synthetic guest key or patched firmware.
+        button = self.page.locator(f'#keys button[data-key="{name}"]')
+        button.click(delay=250, timeout=10000)
+        self.page.wait_for_timeout(1400)
+
+    def wait_screen(self, step, predicate, timeout=90):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            image, labels, text = self.snapshot(step)
+            if predicate(text):
+                return image, labels, text
+            self.page.wait_for_timeout(2000)
+        raise RuntimeError(f"Timed out: {step}")
+
+    @staticmethod
+    def selected(image, labels, target, icon=False):
+        for label, (x, y, r, b) in labels:
+            if target not in label:
+                continue
+            # Stock lists put the selected row on a black background. The
+            # home screen uses large icons above their labels.
+            margin = 8 if icon else 30
+            box = (max(0, x-margin), max(0, y-12), min(image.width, r+margin), min(image.height, b+12))
+            if ImageStat.Stat(image.crop(box)).mean[0] < 115:
+                return True
+            if icon:
+                w = max(r-x, 105)
+                cx = (x+r)//2
+                box = (max(0, cx-w//2), max(0, y-170), min(image.width, cx+w//2), max(1, y-10))
+                if box[3] > box[1] and ImageStat.Stat(image.crop(box)).mean[0] < 115:
+                    return True
+        return False
+
+    def select(self, target, *, icon=False):
+        # Only confirm a visibly highlighted matching label. If OCR or the
+        # input mapping changes, stop and retain the evidence instead.
+        for n in range(24):
+            image, labels, _ = self.snapshot("find-" + target.replace(" ", "-"))
+            if self.selected(image, labels, target, icon):
+                self.key("Confirm")
+                return
+            self.key("Down" if not icon or n < 12 else "Right")
+        raise RuntimeError(f"Could not identify highlighted menu item: {target}")
+
+    def setup(self):
+        def home(text):
+            return "bookshelf" in text and "settings" in text
+        for _ in range(8):
+            _, _, text = self.wait_screen(
+                "first-boot", lambda t: home(t) or
+                ("language" in t and "english" in t) or
+                "first use" in t or "scan to open" in t,
+                timeout=150,
+            )
+            if home(text):
+                return
+            if "language" in text and "english" in text:
+                # The factory-mode dialog can overlay the language screen.
+                central = sum(word in text for word in ("deutsch", "italiano", "français", "español"))
+                if central < 3:
+                    self.key("Back")
+                else:
+                    self.select("english")
+            else:
+                self.key("Back")
+        raise RuntimeError("Initial setup did not reach Home")
+
+    def update_check(self):
+        self.setup()
+        self.select("settings", icon=True)
+        self.wait_screen("settings", lambda t: "settings" in t and "bookshelf" not in t)
+        self.select("about")
+        self.wait_screen("about", lambda t: "about" in t and "system update" in t)
+        self.select("system update")
+        # A successful WebSocket connection alone is not a successful TLS or
+        # HTTP request. Require a positive result rendered by the stock guest.
+        positive = re.compile(r"up.to.date|already.{0,30}latest|latest.{0,30}version|no.{0,15}update|new.{0,20}version|update available|download update")
+        negative = re.compile(r"check failed|update failed|network error|check the network|connection failed")
+        deadline = time.monotonic() + 120
+        while time.monotonic() < deadline:
+            _, _, text = self.snapshot("system-update")
+            if negative.search(text):
+                raise RuntimeError("Stock firmware reports an update-check failure")
+            console = self.console()
+            if positive.search(text) and "end-to-end TLS via configured relay for " in console:
+                result = {"result": "stock-update-check", "screen": text,
+                          "relay_hosts": sorted(set(re.findall(
+                              r"end-to-end TLS via configured relay for ([A-Za-z0-9.-]+)", console)))}
+                (self.evidence / "result.json").write_text(json.dumps(result, indent=2) + "\n")
+                print(json.dumps(result), flush=True)
+                return
+            self.page.wait_for_timeout(2000)
+        raise RuntimeError("No positive update-check result from stock firmware")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--url", required=True)
+    parser.add_argument("--firmware", required=True, type=Path)
+    parser.add_argument("--evidence", required=True, type=Path)
+    parser.add_argument("--relay", default="ws://127.0.0.1:8765/")
+    parser.add_argument("--browser", default=shutil.which("google-chrome") or shutil.which("chromium"))
+    args = parser.parse_args()
+    token = os.environ.get("RELAY_TOKEN")
+    if not token or len(token) < 32 or not args.firmware.is_file() or not args.browser:
+        parser.error("RELAY_TOKEN, firmware and Chromium are required")
+    args.evidence.mkdir(parents=True, exist_ok=True)
+    (args.evidence / "result.json").unlink(missing_ok=True)
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(
+            executable_path=args.browser, args=["--no-sandbox", "--disable-dev-shm-usage", "--enable-unsafe-swiftshader"])
+        context = browser.new_context(viewport={"width": 1500, "height": 1000}, service_workers="block")
+        page = context.new_page()
+        smoke = StockBrowser(page, args.evidence, token)
+        try:
+            page.goto(args.url, wait_until="domcontentloaded")
+            page.wait_for_function('window.einkQemu && document.querySelector("#setup-relay-url")', timeout=60000)
+            page.wait_for_function('window.einkQemu.image()?.byteLength > 0', timeout=60000)
+            page.locator("#flash").click()
+            page.locator("#setup-relay summary").click()
+            page.locator("#setup-relay-url").fill(args.relay)
+            page.locator("#setup-relay-token").fill(token)
+            with page.expect_file_chooser() as picker:
+                page.locator("#setup-choose").click()
+            picker.value.set_files(str(args.firmware.resolve()))
+            smoke.canvas.wait_for(timeout=90000)
+            page.wait_for_function('document.querySelector("#console").textContent.includes("end-to-end TLS relay configured")', timeout=90000)
+            smoke.update_check()
+        finally:
+            # Do not publish a screenshot of the configuration form or the
+            # firmware itself. Panel captures contain only the guest display.
+            try:
+                (args.evidence / "guest-console.log").write_text(smoke.console(), encoding="utf-8")
+            except Exception:
+                pass
+            browser.close()
+
+
+if __name__ == "__main__":
+    main()
