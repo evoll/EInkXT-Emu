@@ -213,6 +213,28 @@ class X4ClassicBoard(unittest.TestCase):
         self.clock_step(3_000_000_000)
         self.assertNotEqual(self.read(self.GPIO_IN) & mask, 0)
 
+    def test_rtc_side_keys_idle_through_cold_boot_and_reset(self):
+        # Stock factory mode can be entered by holding side buttons during
+        # startup. Both GPIO and RTC IO must reflect the released board pins.
+        rtc_in = 0x60008424
+        path = '/machine/x4classic-keys'
+        side_pins = {'up': 0, 'down': 7, 'left': 5, 'right': 2}
+        side_mask = sum(1 << pin for pin in side_pins.values())
+        def assert_levels(expected):
+            self.assertEqual(self.read(self.GPIO_IN) & side_mask, expected)
+            self.assertEqual((self.read(rtc_in) >> 10) & side_mask, expected)
+        assert_levels(side_mask)
+        self.clock_step(3_000_000_000)
+        assert_levels(side_mask)
+        for name, pin in side_pins.items():
+            with self.subTest(key=name):
+                self.qmp('qom-set', path=path, property=name, value=True)
+                assert_levels(side_mask & ~(1 << pin))
+                self.qmp('qom-set', path=path, property=name, value=False)
+                assert_levels(side_mask)
+        self.qmp('system_reset')
+        assert_levels(side_mask)
+
     def test_board_status_inputs(self):
         levels = self.read(self.GPIO_IN)
         self.assertEqual(levels & (1 << 21), 0, 'GPIO21 charger status must idle low')

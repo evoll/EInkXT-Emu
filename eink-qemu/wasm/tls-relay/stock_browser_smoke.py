@@ -16,7 +16,7 @@ import shutil
 import subprocess
 import time
 
-from PIL import Image, ImageStat
+from PIL import Image, ImageFilter, ImageOps, ImageStat
 from playwright.sync_api import sync_playwright
 
 
@@ -38,10 +38,16 @@ class StockBrowser:
         image = Image.open(io.BytesIO(raw)).convert("L")
         image = image.resize((960, 1600))
         image.save(stem.with_suffix(".png"))
+        # Stock Licorice uses a stippled grey background even with optical
+        # ghosting disabled. Remove that pattern for OCR, but keep the raw
+        # frame and use it for all geometry / selection checks.
+        clean = image.filter(ImageFilter.GaussianBlur(1.2)).point(lambda v: 255 if v > 110 else 0)
+        encoded = io.BytesIO()
+        clean.save(encoded, format="PNG")
         output = subprocess.run(
-            ["tesseract", str(stem.with_suffix(".png")), "stdout", "--psm", "11", "tsv"],
-            check=True, capture_output=True, text=True, timeout=30,
-        ).stdout
+            ["tesseract", "stdin", "stdout", "--psm", "11", "tsv"],
+            input=encoded.getvalue(), check=True, capture_output=True, timeout=30,
+        ).stdout.decode("utf-8")
         rows = list(csv.DictReader(io.StringIO(output), delimiter="\t"))
         lines = {}
         for row in rows:
@@ -56,6 +62,27 @@ class StockBrowser:
             r = max(int(w["left"]) + int(w["width"]) for w in words)
             b = max(int(w["top"]) + int(w["height"]) for w in words)
             labels.append((label, (x, y, r, b)))
+        # Tesseract often omits white text in a wide black selected row.
+        # Detect such rows from luminance, then read the inverted label.
+        dark = image.crop((100, 0, 860, 1600)).resize((1, 1600))
+        spans = []
+        start = None
+        for y, value in enumerate(list(dark.getdata()) + [255]):
+            if value < 90 and start is None:
+                start = y
+            elif value >= 90 and start is not None:
+                if 42 <= y - start <= 165:
+                    spans.append((start, y))
+                start = None
+        for y, b in spans:
+            crop = ImageOps.invert(image.crop((48, y + 3, 780, b - 3)))
+            encoded = io.BytesIO()
+            crop.save(encoded, format="PNG")
+            label = subprocess.run(["tesseract", "stdin", "stdout", "--psm", "7"],
+                                   input=encoded.getvalue(), check=True, capture_output=True,
+                                   timeout=15).stdout.decode("utf-8").casefold().strip()
+            if label:
+                labels.append((label, (48, y + 4, 780, b - 4)))
         text = " ".join(label for label, _ in labels)
         stem.with_suffix(".txt").write_text(text + "\n", encoding="utf-8")
         (self.evidence / "guest-console.log").write_text(self.console(), encoding="utf-8")
