@@ -1,4 +1,4 @@
-# Release gates: 0.9.8 stabilization and 0.10.0 upstream parity
+# Release gates: 0.9.8, 0.9.9 and 0.10.0
 
 Decision (2026-12-27): stabilize the existing emulator first. Do not change
 CI workflows, runner selection, the macOS universal package scheme or release
@@ -21,6 +21,17 @@ desktop packages. No version bump until the corresponding gates are met.
 
 Do not treat a successful HTTP status, relay socket, CI packaging run, or
 synthetic firmware test as proof that the stock firmware's OTA succeeded.
+
+## 0.9.9 — intermediate maintenance release
+
+Decision (2026-12-27): after 0.9.8 meets its release gates, replace its old
+release, tag and obsolete release-branch snapshot with the verified main
+state, subject to the existing release workflow. Then develop 0.9.9 as a
+separate maintenance checkpoint: boot and input responsiveness, network
+reliability, platform parity, additional regression coverage, documentation
+and individually verified low-risk upstream fixes. Keep the release CI order
+and macOS strategy unchanged. Do not mix incomplete 0.10.0 feature ports
+into the 0.9.8 stabilization release.
 
 ## 0.10.0 — feature parity
 

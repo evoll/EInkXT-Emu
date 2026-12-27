@@ -387,6 +387,31 @@ test('a binary OTA response without Content-Length is measured before guest head
     assert.deepEqual(response.body, body);
 });
 
+test('a large direct OTA response retains Content-Length after browser decoding', {timeout: 30000}, async () => {
+    const body = Buffer.alloc(17 * 1024 * 1024, 0x6a);
+    body.write('XOTA');
+    const response = await requestFont(true, '/firmware/encrypted/model/update.xota', {}, async url => {
+        if (new URL(url).protocol === 'file:') return localFetch(url);
+        return new Response(body, {headers: {'content-type': 'application/octet-stream',
+            'content-length': String(body.length)}});
+    }, undefined, 'overseas-cdn-file.xteink.com');
+    assert.equal(response.status, 200);
+    assert.equal(Number(response.headers['content-length']), body.length);
+    assert.equal(response.headers['transfer-encoding'], undefined);
+    assert.deepEqual(response.body, body);
+});
+
+test('HTTPS upgrade preserves upload type without forwarding credentials', () => {
+    const request = parseRequest('POST /api HTTP/1.1\r\nHost: updates.example\r\nContent-Length: 2\r\nContent-Type: application/json\r\nAuthorization: Bearer fixture\r\nCookie: session=fixture', false);
+    const target = browserFetchTarget(request.url, true);
+    const headers = browserRequestHeaders(request, target);
+    assert.equal(headers.get('content-type'), 'application/json');
+    assert.equal(headers.has('authorization'), false);
+    assert.equal(headers.has('cookie'), false);
+    assert.equal(browserRequestHeaders(request, new URL('https://mirror.example/api')).has('content-type'), false);
+    assert.equal(browserRequestHeaders(request, target, true).has('content-type'), false);
+});
+
 test('browser fetch bridge measures unknown binary length with injected stack', {timeout: 10000}, async () => {
     const body = Uint8Array.from({length: 4097}, (_, i) => i & 255);
     let callbacks, finish, parts = [];

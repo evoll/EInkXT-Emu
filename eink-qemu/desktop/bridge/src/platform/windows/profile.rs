@@ -63,12 +63,28 @@ pub struct Route {
     #[serde(default, skip_serializing_if="Option::is_none")]
     pub preferred_lifetime_ticks: Option<u64>,
 }
+// Windows can report an explicitly empty DNS address list or connection
+// suffix as JSON null. This is distinct from a missing property: a missing
+// field still fails deserialization. Configured DNS and registration options
+// remain independently required and are never inferred from runtime DNS.
+fn null_as_empty<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where D: serde::Deserializer<'de>, T: Deserialize<'de> + Default {
+    Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
+}
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all="PascalCase", deny_unknown_fields)]
-pub struct Dns { pub address_family: u32, pub server_addresses: Vec<String> }
+pub struct Dns {
+    pub address_family: u32,
+    #[serde(deserialize_with="null_as_empty")]
+    pub server_addresses: Vec<String>,
+}
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all="PascalCase", deny_unknown_fields)]
-pub struct DnsClient { pub connection_specific_suffix: String, pub register_this_connections_address: bool, pub use_suffix_when_registering: bool }
+pub struct DnsClient {
+    #[serde(deserialize_with="null_as_empty")]
+    pub connection_specific_suffix: String,
+    pub register_this_connections_address: bool, pub use_suffix_when_registering: bool,
+}
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all="camelCase", deny_unknown_fields)]
 pub struct ManualDns { pub protocol: String, pub name_server: String, pub domain: String }
@@ -122,6 +138,38 @@ pub(crate) fn lifetimes(valid: Option<u64>, preferred: Option<u64>) -> Result<()
     }
 }
 impl Snapshot {
+    fn decode(bytes: &[u8]) -> Result<Self, BridgeError> {
+        serde_json::from_slice(bytes).map_err(|_| {
+            // Identify the failing section without including the actual host
+            // addresses, registry data or untrusted native output in errors.
+            let Ok(value) = serde_json::from_slice::<serde_json::Value>(bytes) else {
+                return invalid_at("Windows returned invalid snapshot JSON");
+            };
+            macro_rules! field {
+                ($name:literal,$ty:ty) => {
+                    if value.get($name).is_none_or(|v|serde_json::from_value::<$ty>(v.clone()).is_err()) {
+                        return invalid_at(concat!("unexpected snapshot field: ",$name));
+                    }
+                };
+            }
+            field!("guid",String); field!("instanceId",String); field!("mac",String);
+            field!("interfaces",Vec<Interface>); field!("addresses",Vec<Address>); field!("routes",Vec<Route>);
+            field!("activeAddresses",Vec<Address>); field!("activeRoutes",Vec<Route>);
+            field!("dns",Vec<Dns>); field!("dnsClient",Vec<DnsClient>); field!("manualDns",Vec<ManualDns>);
+            // Optional historical fields may be absent or null during decode;
+            // require_restorable still disallows that for a live migration.
+            macro_rules! optional_field {
+                ($name:literal,$ty:ty) => {
+                    if value.get($name).is_some_and(|v|serde_json::from_value::<Option<$ty>>(v.clone()).is_err()) {
+                        return invalid_at(concat!("unexpected snapshot field: ",$name));
+                    }
+                };
+            }
+            optional_field!("persistentInterfaces",Vec<Interface<Option<u32>>>);
+            optional_field!("configuredDhcp",Vec<ConfiguredDhcp>); optional_field!("legacy",Legacy);
+            invalid_at("Windows returned an unexpected snapshot format")
+        })
+    }
     pub fn read(expected: &DeviceIdentity) -> Result<Self, BridgeError> {
         let id=windows_device::guid(&expected.guid)?;
         if windows_device::enumerate()?.get(&id) != Some(expected) { return Err(invalid()); }
@@ -131,15 +179,14 @@ impl Snapshot {
         let arguments=["-NoProfile","-NonInteractive","-Command",&script].map(OsStr::new);
         let output=windows_command::run(Tool::PowerShell,&arguments,Duration::from_secs(120))
             .and_then(|output|output.checked()).map_err(|error|error.context("Read Windows connection settings"))?;
-        let mut snapshot: Self=serde_json::from_slice(&output.stdout)
-            .map_err(|_| invalid_at("Windows returned an unexpected snapshot format"))?;
+        let mut snapshot=Self::decode(&output.stdout)?;
         snapshot.normalize().map_err(|mut error| {
             if error.detail.is_none() {
                 error.detail = invalid_at("a snapshot field could not be validated").detail;
             }
             error
         })?;
-        if snapshot.active_addresses.iter().any(|address| address.address_state.is_none()) { return Err(invalid()); }
+        if snapshot.active_addresses.iter().any(|address| address.address_state.is_none()) { return Err(invalid_at("active address state is missing")); }
         snapshot.require_restorable()?;
         if snapshot.guid != id || !snapshot.instance_id.eq_ignore_ascii_case(&expected.instance_id)
             || windows_device::enumerate()?.get(&id) != Some(expected) { return Err(invalid()); }
@@ -299,6 +346,24 @@ mod tests {
     fn fixture() -> Snapshot {
         let mut snapshot: Snapshot=serde_json::from_str(include_str!("../../../tests/fixtures/windows-dhcp-profile.json")).unwrap();
         snapshot.normalize().unwrap(); snapshot
+    }
+    #[test]
+    fn empty_runtime_dns_is_distinct_from_missing_configuration() {
+        let mut value=serde_json::to_value(fixture()).unwrap();
+        value["dns"][1]["ServerAddresses"]=serde_json::Value::Null;
+        value["dnsClient"][0]["ConnectionSpecificSuffix"]=serde_json::Value::Null;
+        let mut snapshot=Snapshot::decode(&serde_json::to_vec(&value).unwrap()).unwrap();
+        snapshot.normalize().unwrap();
+        assert!(snapshot.dns[1].server_addresses.is_empty());
+        assert!(snapshot.dns_client[0].connection_specific_suffix.is_empty());
+        // Missing and malformed properties are not silently converted to defaults.
+        value["dns"][1].as_object_mut().unwrap().remove("ServerAddresses");
+        let err=Snapshot::decode(&serde_json::to_vec(&value).unwrap()).unwrap_err();
+        assert!(err.detail.unwrap().contains("unexpected snapshot field: dns"));
+        value["dns"][1]["ServerAddresses"]=serde_json::json!([]);
+        value["configuredDhcp"]=serde_json::json!([{"AddressFamily":2,"Enabled":null}]);
+        let err=Snapshot::decode(&serde_json::to_vec(&value).unwrap()).unwrap_err();
+        assert!(err.detail.unwrap().contains("unexpected snapshot field: configuredDhcp"));
     }
     #[test]
     fn migration_allows_ipv6_privacy_rotation_but_checks_prefix_routes_and_dns() {

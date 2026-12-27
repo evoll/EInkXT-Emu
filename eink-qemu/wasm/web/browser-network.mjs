@@ -55,6 +55,15 @@ export function browserRequestHeaders(request, target, isMirror = false) {
             }
         }
     }
+    // The secure-page transport may upgrade HTTP to HTTPS on the original
+    // host. Preserve the representation metadata of an upload without
+    // forwarding authorization, cookies, or arbitrary guest headers across
+    // that origin boundary. A mirror is never an upload destination.
+    if (!isMirror && request.url.protocol === 'http:' && target.protocol === 'https:' &&
+        target.origin === browserFetchTarget(request.url, true).origin &&
+        !['GET', 'HEAD'].includes(request.method) && request.headers.has('content-type')) {
+        headers.set('content-type', request.headers.get('content-type'));
+    }
     const stockApi = !isMirror &&
         ['api-prod.xteink.cc', 'api-prod.xteink.cn'].includes(request.url.hostname) &&
         target.origin === browserFetchTarget(request.url, target.protocol === 'https:').origin &&
@@ -776,8 +785,16 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
             let prefix = [];
             const binaryDownload = /^(application\/(octet-stream|zip|x-[\w.+-]+)|binary\/octet-stream)(?:\s*;|$)/i
                 .test(response.headers.get('content-type') ?? '');
+            // A complete OTA container can exceed the normal 16 MiB buffer
+            // even though its application fits flash. Use the same 32 MiB
+            // threshold as the XOTA bridge for firmware downloads, including
+            // CDN responses with missing MIME metadata. Other streams retain
+            // the normal limit. Measure decoded bytes before sending headers.
+            const firmwareDownload = request.method === 'GET' && response.ok &&
+                /\.(?:bin|xota|ota)$/i.test(request.url.pathname);
+            const bufferLimit = firmwareDownload ? maxXotaDownload : maxBufferedDownload;
             if (reader && length === null &&
-                (declaredLength !== null ? declaredLength <= maxBufferedDownload : binaryDownload)) {
+                (declaredLength !== null ? declaredLength <= bufferLimit : binaryDownload || firmwareDownload)) {
                 let buffered = 0;
                 try {
                     while (true) {
@@ -791,7 +808,7 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
                         if (!value.length) continue;
                         prefix.push(value);
                         buffered += value.length;
-                        if (buffered > maxBufferedDownload) break;
+                        if (buffered > bufferLimit) break;
                     }
                 } catch (error) {
                     await reader.cancel().catch(() => {});
