@@ -34,10 +34,17 @@ reverse proxy for public deployments.
 
 ## Browser
 
-Open the emulator with a URL fragment such as
+In the emulator firmware card, open **TLS relay**, enter the `wss://` endpoint
+and a 32–256 character printable ASCII access token (no spaces), then Start.
+The settings are kept only in the open page; clear both fields to return to
+browser Fetch. Invalid or incomplete configuration blocks Wi-Fi startup
+instead of silently using the local certificate.
+
+Legacy URL fragment links are also accepted, such as
 `#tlsRelay=wss%3A%2F%2Frelay.example.org%2Feinkxt-ws%2F&relayToken=YOUR_TOKEN`.
-Replace the example domain and token. The fragment is visible to page scripts
-and browser history. Do not share it. The relay requires SNI and the guest
+Replace the example domain and token. The page removes these two fragment parameters after initialization. The
+original fragment can still be visible to browser history, extensions or page
+scripts before initialization; prefer the fields and do not share token links. The relay requires SNI and the guest
 must trust the destination certificate. It only handles HTTPS on port 443.
 HTTP still uses browser Fetch and its CORS restrictions.
 

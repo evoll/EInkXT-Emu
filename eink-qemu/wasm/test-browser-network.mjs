@@ -15,7 +15,7 @@ import {existsSync} from 'node:fs';
 import {join} from 'node:path';
 const {createBrowserNetwork, replyDatagram, parseRequest, resolveCorsRedirect, browserFetchTarget, browserRequestHeaders, stockXotaName, readStockXota, stockBridgeTarget, clientHelloServerName, localDownloadResponse, readStockBridgeImage} = await import(
     new URL('../../build-wasm-deps/browser-net/build/browser-network.mjs', import.meta.url));
-const {loadBrowserAssetIndex} = await import(
+const {loadBrowserAssetIndex, validateRelay} = await import(
     new URL('../../build-wasm-deps/browser-net/build/browser-network.mjs', import.meta.url));
 const assets = new URL('../../build-wasm-deps/wifi-assets/', import.meta.url);
 const requests = [];
@@ -932,7 +932,7 @@ test('configured TLS relay forwards encrypted bytes without terminating TLS', as
     let network;
     try {
         network = await createBrowserNetwork({
-            tlsRelay: {url: 'wss://relay.example/ws', token: 'test-token'}, relayReadyTimeoutMs: 100,
+            tlsRelay: {url: 'wss://relay.example/ws', token: 'test-token-012345678901234567890123456789'}, relayReadyTimeoutMs: 100,
             log() {}, fetchResource: async () => new Response('', {status: 404}),
             stackFactory: async cb => {
                 callbacks = cb;
@@ -955,7 +955,7 @@ test('configured TLS relay forwards encrypted bytes without terminating TLS', as
         callbacks.onData(1, wire.subarray(7));
         assert.equal(socket.url, 'wss://relay.example/ws');
         socket.readyState = 1; socket.onopen();
-        assert.deepEqual(JSON.parse(socket.sent[0]), {host: 'example.org', token: 'test-token', flow: 1});
+        assert.deepEqual(JSON.parse(socket.sent[0]), {host: 'example.org', token: 'test-token-012345678901234567890123456789', flow: 1});
         socket.onmessage({data: '{"ready":true,"flow":1}'});
         assert.deepEqual(Buffer.concat(socket.sent.slice(1)), wire);
         socket.onmessage({data: Uint8Array.from([22, 3, 3, 0, 1, 42]).buffer});
@@ -1036,4 +1036,22 @@ test('strict guest TLS through real lwIP and WebSocket downloads a multi-megabyt
         await exited.catch(() => {});
         clearTimeout(shutdown);
     }
+});
+
+test('relay configuration fails closed without leaking credentials', async () => {
+    const token = 'secret-token-012345678901234567890123456789';
+    assert.equal(validateRelay(null), null);
+    assert.deepEqual(validateRelay({url: 'wss://relay.example', token}), {url: 'wss://relay.example/', token});
+    assert.deepEqual(validateRelay({url: 'ws://127.0.0.1:8765/', token}, true), {url: 'ws://127.0.0.1:8765/', token});
+    assert.throws(() => validateRelay({url: 'ws://relay.example/', token}, true));
+    for (const url of ['ws://relay.example', 'https://relay.example', 'wss://u:p@relay.example',
+        'wss://relay.example/?token=secret', 'wss://relay.example/#secret', 'not-a-url']) {
+        assert.throws(() => validateRelay({url, token}), error => !error.message.includes(token));
+    }
+    for (const bad of ['', 'short', 'x'.repeat(257), 'é'.repeat(32), 'a'.repeat(32) + '\n',
+        'REPLACE_' + 'x'.repeat(32)]) {
+        assert.throws(() => validateRelay({url: 'wss://relay.example/', token: bad}), /TLS relay requires/);
+    }
+    await assert.rejects(createBrowserNetwork({tlsRelay: {url: '', token},
+        stackFactory: () => assert.fail('invalid relay must not initialize a local TLS stack')}), /Invalid TLS relay endpoint/);
 });
