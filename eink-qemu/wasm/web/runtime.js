@@ -374,7 +374,7 @@ window.addEventListener('message', async ({source, origin, data}) => {
         try {
             if (wifi) {
                 browserNetwork = await (await import('./browser-network.mjs')).createBrowserNetwork({
-                    log: output,
+                    log: output, tlsRelay: data.tlsRelay,
                 });
             }
         } catch (error) {

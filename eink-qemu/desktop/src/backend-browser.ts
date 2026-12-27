@@ -11,6 +11,7 @@ import type { AttachHandlers, Backend, DropHandlers, FileRef, Screen } from './b
 import { firmwareStore, type KeptFirmware } from './firmware-store';
 import { deviceOf } from './devices';
 import { forwardKeyboard } from './keyboard';
+import { importRelayLink } from './relay-config';
 import { BrowserHeapReader } from './heap-browser';
 import {
   AppError, type CardInfo, type FirmwareInfo, type HeapPast, type HeapSnapshot, type MadeCard, type SdListing, type SessionInfo,
@@ -71,6 +72,36 @@ function loadSettings(): Settings {
   };
 }
 let settings = loadSettings();
+
+// Relay credentials live only in this page, not in saved firmware/settings.
+// Import old fragment links after the isolation reload, then scrub the URL.
+function relayFields() {
+  const url = document.querySelector<HTMLInputElement>('#setup-relay-url')!;
+  const token = document.querySelector<HTMLInputElement>('#setup-relay-token')!;
+  return {url, token};
+}
+function relaySettings() {
+  const {url, token} = relayFields();
+  return url.value || token.value ? {url: url.value.trim(), token: token.value} : null;
+}
+function initRelayFields() {
+  const {url, token} = relayFields();
+  const imported = importRelayLink(location.href);
+  if (imported) {
+    url.value = imported.url;
+    token.value = imported.token;
+    history.replaceState(history.state, '', imported.cleanHref);
+    document.querySelector<HTMLDetailsElement>('#setup-relay')!.open = true;
+  }
+  const paint = () => {
+    document.getElementById('setup-relay-status')!.textContent =
+      url.value && token.value ? 'Configured' : url.value || token.value ? 'Incomplete' : 'Browser Fetch';
+  };
+  url.addEventListener('input', paint);
+  token.addEventListener('input', paint);
+  paint();
+}
+
 
 /* Files: pickers and drops hand the page a token; the File or entry stays here. */
 type Source = { kind: 'file'; file: File } | { kind: 'entry'; entry: FileSystemEntry } | { kind: 'url'; url: string };
@@ -658,6 +689,7 @@ export const browser: Backend = {
     // (IndexedDB queues it behind the old connection), so storage waits for
     // the reload, for a while, in case it never comes.
     for (let waited = 0; window.coiReloading && waited < 10000; waited += 100) await new Promise((resolve) => setTimeout(resolve, 100));
+    initRelayFields();
     try { recent = await firmwareStore.list(); } catch {}
     // ?flash=<url>: a same-origin firmware image, started as soon as the page opens.
     const flash = params.get('flash');
@@ -753,7 +785,7 @@ export const browser: Backend = {
     const sd = image.byteOffset === 0 && image.byteLength === image.buffer.byteLength ? image : image.slice();
     bootData = {
       type: 'boot', machine, panel: options.panel, flash: bytes.buffer, sd: sd.buffer, rom: rom.buffer,
-      wifi: options.wifi, turbo: options.turbo, ghosting: options.ghosting,
+      wifi: options.wifi, turbo: options.turbo, ghosting: options.ghosting, tlsRelay: relaySettings(),
     };
     // The runtime owns the card from here until the stop snapshot returns it.
     image = null;

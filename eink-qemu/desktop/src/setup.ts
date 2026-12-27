@@ -155,6 +155,10 @@ export function paintSetup(next: Setup | null, nextIdle: boolean) {
     paintBridgeStatus();
   }
 
+  for (const input of document.querySelectorAll<HTMLInputElement>('#setup-relay input')) {
+    input.disabled = !idle;
+  }
+
   // Recent firmware, the chosen one marked.
   const recent = next?.recent ?? [];
   $('setup-recent-section').hidden = recent.length < 2;

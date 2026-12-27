@@ -141,8 +141,9 @@ async def main():
     token = os.environ.get("RELAY_TOKEN", "")
     hosts = {s.strip().lower() for s in os.environ.get("RELAY_HOSTS", "").split(",") if s.strip()}
     origins = [s.strip() for s in os.environ.get("RELAY_ORIGINS", "").split(",") if s.strip()]
-    if len(token) < 32 or token.startswith("REPLACE_") or not hosts or not origins or "*" in origins:
-        raise SystemExit("Set RELAY_TOKEN (32+ characters), RELAY_HOSTS and RELAY_ORIGINS")
+    if (not 32 <= len(token) <= 256 or any(not 33 <= ord(c) <= 126 for c in token)
+            or token.startswith("REPLACE_") or not hosts or not origins or "*" in origins):
+        raise SystemExit("Set RELAY_TOKEN (32–256 printable ASCII characters without spaces), RELAY_HOSTS and RELAY_ORIGINS")
     limit = asyncio.Semaphore(32)
 
     async def handler(websocket):

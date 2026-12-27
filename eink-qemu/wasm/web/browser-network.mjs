@@ -431,19 +431,33 @@ export function clientHelloServerName(bytes) {
     return null;
 }
 
+// A configured relay must never silently downgrade to a local certificate.
+// Never include the endpoint or token in validation errors.
+export function validateRelay(config, allowLoopback = false) {
+    if (config == null) return null;
+    if (typeof config.url !== 'string' || typeof config.token !== 'string' ||
+        (config.token.length < 32 || config.token.length > 256 || /[^!-~]/.test(config.token)) || config.token.startsWith('REPLACE_')) {
+        throw new Error('TLS relay requires an endpoint and a 32–256 character printable ASCII token');
+    }
+    let url;
+    try { url = new URL(config.url); }
+    catch { throw new Error('Invalid TLS relay endpoint'); }
+    const local = allowLoopback && url.protocol === 'ws:' &&
+        ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+    if ((!local && url.protocol !== 'wss:') || url.username || url.password || url.search || url.hash) {
+        throw new Error('TLS relay endpoint must use wss:// without credentials, query or fragment');
+    }
+    return {url: url.href, token: config.token};
+}
+
 function configuredRelay() {
     let hash;
     try { hash = globalThis.parent?.location.hash || globalThis.location?.hash; }
     catch { hash = globalThis.location?.hash; }
     if (!hash) return null;
     const params = new URLSearchParams(hash.slice(1));
-    const endpoint = params.get('tlsRelay'), token = params.get('relayToken');
-    if (!endpoint || !token) return null;
-    try {
-        const url = new URL(endpoint);
-        if (url.protocol !== 'wss:' || url.username || url.password || url.search || url.hash) return null;
-        return {url: url.href, token};
-    } catch { return null; }
+    if (!params.has('tlsRelay') && !params.has('relayToken')) return null;
+    return {url: params.get('tlsRelay'), token: params.get('relayToken')};
 }
 
 // The optional catalog must never block the guest's boot indefinitely.
@@ -473,6 +487,7 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
     securePage = globalThis.location?.protocol === 'https:', onStockDownload = showStockDownload,
     stockBridge = globalThis.location?.origin === 'https://evoll.github.io' ? 'https://crs-proxy.awg-home.ru' : null,
     tlsRelay = configuredRelay(), relayReadyTimeoutMs = 30000} = {}) {
+    tlsRelay = validateRelay(tlsRelay, !securePage);
     const sessions = new Map(), frames = [];
     let bytes = 0, closed = false, stack, timer, stockFile = null, bridgeFile = null, lastClockReply = null;
     const assetBase = new URL(assets);
