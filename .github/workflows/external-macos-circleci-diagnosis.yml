@@ -43,6 +43,7 @@ jobs:
           if pipeline.get("id") != run_id or pipeline.get("project_slug") != project:
               sys.exit("Unexpected pipeline identity")
           report("Pipeline", {k: pipeline.get(k) for k in ("id", "number", "state", "errors")})
+          report("Pipeline VCS", {k: pipeline.get("vcs", {}).get(k) for k in ("revision", "branch", "tag")})
           workflows = get("/api/v2/pipeline/" + run_id + "/workflow").get("items", [])
           report("Workflow count", len(workflows))
           for workflow in workflows:
@@ -78,7 +79,9 @@ jobs:
                       for index, step in enumerate(execution.get("steps", [])):
                           if step.get("name") != "Build and verify macOS packages" or step.get("exit_code") in (None, 0):
                               continue
-                          step_num = step.get("step_num", step.get("number", index))
+                          report("Build step keys", sorted(step.keys()))
+                          report("Build step numbering", {k: v for k,v in step.items() if isinstance(v, int) or k in ("phase", "outcome", "current_outcome")})
+                          step_num = step.get("step_num", step.get("number", step.get("index", index)))
                           if not isinstance(step_num, int):
                               continue
                           for stream in ("stdout", "stderr"):
@@ -87,7 +90,24 @@ jobs:
                               req = urllib.request.Request("https://circleci.com" + path + "?" + urllib.parse.urlencode(query), method="GET", headers={"Authorization": "Bearer " + token, "Accept": "*/*"})
                               try:
                                   with client.open(req, timeout=30) as resp:
-                                      raw = resp.read(262144).decode("utf-8", "replace")
+                                      payload = resp.read(262144)
+                                      report("Log response", {"stream": stream, "length": len(payload), "content_type": resp.headers.get("Content-Type"), "step": step_num})
+                                      raw = payload.decode("utf-8", "replace")
+                                  try:
+                                      obj = json.loads(raw)
+                                  except ValueError:
+                                      pass
+                                  else:
+                                      def log_text(value):
+                                          if isinstance(value, str):
+                                              return [value]
+                                          if isinstance(value, list):
+                                              return [x for item in value for x in log_text(item)]
+                                          if isinstance(value, dict):
+                                              return [x for k, item in value.items() if k in ("data", "content", "message", "text", "output", "lines", "stdout", "stderr", "attributes") for x in log_text(item)]
+                                          return []
+                                      report("JSON log shape", sorted(obj.keys()) if isinstance(obj, dict) else type(obj).__name__)
+                                      raw = "\n".join(log_text(obj))
                                   raw = raw.replace(token, "[redacted]")
                                   # Never display URLs with queries or likely credential lines.
                                   raw = re.sub(r"https?://[^\\s\"<>]+", "[url]", raw)
