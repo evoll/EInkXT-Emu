@@ -74,3 +74,25 @@ References:
 During preparation, the GitHub-hosted macOS jobs run on version-tag pushes or
 explicit manual dispatches only. External release automation remains disabled.
 Ordinary pushes and pull requests continue Windows, Linux and WASM CI.
+
+## Persistent reservation guard (offline)
+
+`ledger.py` stores a single active reservation across both providers in a
+SQLite database. Initialise it explicitly once on private persistent storage;
+subsequent invocations must open the existing database. Do not use a temporary
+GitHub Actions workspace, cache, or artifact as the authoritative ledger.
+Use one coordinator and a fresh verified provider balance on every reservation.
+
+The coordinator must call `begin_submission` before making a single API POST,
+then persist the remote ID with `submitted`. A timeout, transport failure, or
+crash after `begin_submission` keeps the reservation locked until the remote
+provider is reconciled. A verified terminal status or proof that no build was
+started can unlock it. The same ref/SHA and moved release tags cannot silently
+be submitted again. This module does not itself send requests, query account
+balances, retrieve artifacts, or publish releases.
+
+In Codemagic, `eink-macos-test` supports a manual isolated branch test with the
+exact 40-character commit SHA as an input. It checks the provider's branch and
+commit metadata before calling the shared build. The standard `eink-macos`
+workflow still requires explicit API-supplied SHA and ref. Neither workflow
+has automatic triggers or publishing configured.
