@@ -81,7 +81,7 @@ jobs:
                               continue
                           report("Build step keys", sorted(step.keys()))
                           report("Build step numbering", {k: v for k,v in step.items() if isinstance(v, int) or k in ("phase", "outcome", "current_outcome")})
-                          step_num = step.get("step_num", step.get("number", step.get("index", index)))
+                          step_num = step.get("num", step.get("step_num", step.get("number", index)))
                           if not isinstance(step_num, int):
                               continue
                           for stream in ("stdout", "stderr"):
