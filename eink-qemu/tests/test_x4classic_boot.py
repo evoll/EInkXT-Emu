@@ -247,6 +247,29 @@ class X4ClassicBoard(unittest.TestCase):
         self.clock_step(3_000_000_000)
         assert_levels(side_mask)
 
+    def test_gpio_mux_register_readback_does_not_change_board_keys(self):
+        # ESP-IDF programs the pad and matrix fields via read-modify-write.
+        # The board remains fixed-wired until alternate routing is modeled.
+        side_mask = (1 << 0) | (1 << 7)
+        mux = 0x60009000
+        for offset in (0x04, 0x20, 0xc4):
+            self.write(mux + offset, 0x1000)
+            self.write(mux + offset, self.read(mux + offset) | 0x300)
+            self.assertEqual(self.read(mux + offset), 0x1300)
+        for offset in (0x154, 0x550):
+            self.write(self.GPIO + offset, 0xffffffff)
+            self.assertEqual(self.read(self.GPIO + offset), 0xff)
+        for offset in (0x554, 0x614):
+            self.assertEqual(self.read(self.GPIO + offset), 0x100)
+            self.write(self.GPIO + offset, 0xffffffff)
+            self.assertEqual(self.read(self.GPIO + offset), 0xfff)
+        self.assertEqual(self.read(self.GPIO_IN) & side_mask, side_mask)
+        self.qmp('system_reset')
+        self.assertEqual(self.read(mux + 0x04), 0)
+        self.assertEqual(self.read(self.GPIO + 0x154), 0)
+        self.assertEqual(self.read(self.GPIO + 0x554), 0x100)
+        self.assertEqual(self.read(self.GPIO_IN) & side_mask, side_mask)
+
     def test_board_status_inputs(self):
         levels = self.read(self.GPIO_IN)
         self.assertEqual(levels & (1 << 21), 0, 'GPIO21 charger status must idle low')

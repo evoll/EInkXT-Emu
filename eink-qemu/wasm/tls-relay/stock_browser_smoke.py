@@ -15,6 +15,7 @@ import re
 import shutil
 import subprocess
 import time
+import unicodedata
 
 from PIL import Image, ImageFilter, ImageOps, ImageStat
 from playwright.sync_api import sync_playwright
@@ -67,7 +68,7 @@ class StockBrowser:
         dark = image.crop((100, 0, 860, 1600)).resize((1, 1600))
         spans = []
         start = None
-        for y, value in enumerate(list(dark.getdata()) + [255]):
+        for y, value in enumerate([dark.getpixel((0, y)) for y in range(dark.height)] + [255]):
             if value < 90 and start is None:
                 start = y
             elif value >= 90 and start is not None:
@@ -134,6 +135,27 @@ class StockBrowser:
             self.key("Down" if not icon or n < 12 else "Right")
         raise RuntimeError(f"Could not identify highlighted menu item: {target}")
 
+    @staticmethod
+    def normal_language_screen(text):
+        # Tesseract often returns francais/espanol without diacritics.
+        plain = "".join(c for c in unicodedata.normalize("NFKD", text)
+                        if not unicodedata.combining(c))
+        return sum(word in plain for word in ("deutsch", "italiano", "francais", "espanol")) >= 3
+
+    @staticmethod
+    def factory_overlay(image):
+        # The actual factory-mode dialog is a boxed modal centered on the
+        # Language page, with its first row selected. Require its interior
+        # and both border edges, independently of OCR text recognition.
+        def mean(box):
+            return ImageStat.Stat(image.crop(box)).mean[0]
+        return (mean((200, 580, 800, 650)) > 205
+                and mean((200, 850, 800, 870)) < 100
+                and mean((200, 910, 800, 950)) > 205
+                and mean((72, 610, 84, 1100)) < 180
+                and mean((876, 610, 890, 1100)) < 180
+                and mean((90, 1132, 870, 1144)) < 180)
+
     def setup(self):
         def home(text):
             return "bookshelf" in text and "settings" in text
@@ -147,20 +169,15 @@ class StockBrowser:
             if home(text):
                 return
             if "language" in text and "english" in text:
-                # The factory-mode dialog can overlay the language screen.
-                central = sum(word in text for word in ("deutsch", "italiano", "français", "español"))
-                if central < 3:
-                    # Confirm the specific factory-mode modal geometry before
-                    # dismissing it. Never select any of its destructive options.
-                    top = ImageStat.Stat(image.crop((200, 580, 800, 650))).mean[0]
-                    selected = ImageStat.Stat(image.crop((200, 850, 800, 870))).mean[0]
-                    bottom = ImageStat.Stat(image.crop((200, 910, 800, 950))).mean[0]
-                    if top < 210 or selected > 90 or bottom < 210:
-                        raise RuntimeError("Unrecognized overlay on Language screen")
+                if self.factory_overlay(image):
                     print("Factory-mode overlay reproduced without input; dismissing with Back", flush=True)
                     self.key("Back")
-                else:
+                elif self.normal_language_screen(text):
                     self.select("english")
+                else:
+                    # OCR may omit accents or a row during a screen refresh.
+                    # Never confirm a menu when the overlay status is uncertain.
+                    self.page.wait_for_timeout(2000)
             else:
                 self.key("Back")
         raise RuntimeError("Initial setup did not reach Home")

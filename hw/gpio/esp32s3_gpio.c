@@ -6,8 +6,9 @@
  * lines) nor enabled as outputs read as 1, as if pulled up. Outputs are
  * reported on "pin-out" lines (1 while not enabled), and the levels of the
  * RTC pads GPIO0..21 on "rtc-pad" lines for the RTC controller's deep-sleep
- * wake. The GPIO matrix and IO_MUX are not modeled: the board wiring
- * connects pins directly.
+ * wake. GPIO matrix and IO_MUX configuration are retained for register
+ * readback. Signal routing and pad electrical behavior remain fixed by
+ * the board wiring; these register files do not emulate alternate functions.
  *
  * Copyright (c) 2023 Espressif Systems (Shanghai) Co. Ltd.
  *
@@ -51,6 +52,11 @@
 #define R_PIN48         (R_PIN0 + 4 * 48)
 #define R_STATUS_NEXT   0x14C
 #define R_STATUS_NEXT1  0x150
+#define R_MATRIX_IN0    0x154
+#define R_MATRIX_IN255  0x550
+#define R_MATRIX_OUT0   0x554
+#define R_MATRIX_OUT48  0x614
+#define MATRIX_OUT_RESET 0x100
 #define R_DATE          0x6FC
 
 #define PIN_INT_TYPE(v) (((v) >> 7) & 0x7)
@@ -149,6 +155,12 @@ static uint64_t gpio_read(void *opaque, hwaddr addr, unsigned int size)
     if (addr >= R_PIN0 && addr <= R_PIN48) {
         return s->pin[(addr - R_PIN0) / 4];
     }
+    if (addr >= R_MATRIX_IN0 && addr <= R_MATRIX_IN255) {
+        return s->matrix_in[(addr - R_MATRIX_IN0) / 4];
+    }
+    if (addr >= R_MATRIX_OUT0 && addr <= R_MATRIX_OUT48) {
+        return s->matrix_out[(addr - R_MATRIX_OUT0) / 4];
+    }
     switch (addr) {
     case R_OUT:            return LO32(s->out_reg);
     case R_OUT1:           return HI32(s->out_reg);
@@ -190,6 +202,14 @@ static void gpio_write(void *opaque, hwaddr addr, uint64_t value, unsigned int s
         gpio_update(s);
         return;
     }
+    if (addr >= R_MATRIX_IN0 && addr <= R_MATRIX_IN255) {
+        s->matrix_in[(addr - R_MATRIX_IN0) / 4] = v & 0xff;
+        return;
+    }
+    if (addr >= R_MATRIX_OUT0 && addr <= R_MATRIX_OUT48) {
+        s->matrix_out[(addr - R_MATRIX_OUT0) / 4] = v & 0xfff;
+        return;
+    }
     switch (addr) {
     case R_OUT:           set_lo(&s->out_reg, v); break;
     case R_OUT_W1TS:      s->out_reg |= v; break;
@@ -221,12 +241,41 @@ static const MemoryRegionOps gpio_ops = {
     .endianness = DEVICE_LITTLE_ENDIAN,
 };
 
+/* Preserve the pad configuration written by ESP-IDF read-modify-write
+ * operations. Pad-specific power-on defaults and electrical muxing are
+ * not modeled; unprogrammed words start at zero. */
+static uint64_t iomux_read(void *opaque, hwaddr addr, unsigned int size)
+{
+    ESP32S3GPIOState *s = opaque;
+    return s->mux[addr / 4];
+}
+
+static void iomux_write(void *opaque, hwaddr addr, uint64_t value,
+                        unsigned int size)
+{
+    ESP32S3GPIOState *s = opaque;
+    s->mux[addr / 4] = value & 0xffff;
+}
+
+static const MemoryRegionOps iomux_ops = {
+    .read = iomux_read,
+    .write = iomux_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid.min_access_size = 4,
+    .valid.max_access_size = 4,
+};
+
 static void esp32s3_gpio_reset_hold(Object *obj, ResetType type)
 {
     ESP32S3GPIOState *s = ESP32S3_GPIO(obj);
     s->out_reg = s->enable = s->status = 0;
     s->trace_reads = 0;
     memset(s->pin, 0, sizeof(s->pin));
+    memset(s->matrix_in, 0, sizeof(s->matrix_in));
+    memset(s->mux, 0, sizeof(s->mux));
+    for (int i = 0; i < ESP32S3_GPIO_COUNT; i++) {
+        s->matrix_out[i] = MATRIX_OUT_RESET;
+    }
     memset(s->int_type, 0, sizeof(s->int_type));
     s->int_type[0] = PIN_MASK;
     s->int_enabled = s->wake_enabled = 0;
@@ -253,6 +302,9 @@ static void esp32s3_gpio_init(Object *obj)
 
     memory_region_init_io(&s->iomem, obj, &gpio_ops, s, TYPE_ESP32S3_GPIO, 0x1000);
     sysbus_init_mmio(sbd, &s->iomem);
+    memory_region_init_io(&s->iomux, obj, &iomux_ops, s,
+                          "esp32s3.iomux", sizeof(s->mux));
+    sysbus_init_mmio(sbd, &s->iomux);
     sysbus_init_irq(sbd, &s->irq);
     qdev_init_gpio_in_named(DEVICE(obj), gpio_set_in, ESP32S3_GPIO_IN, ESP32S3_GPIO_COUNT);
     qdev_init_gpio_out_named(DEVICE(obj), s->out, ESP32S3_GPIO_OUT, ESP32S3_GPIO_COUNT);
