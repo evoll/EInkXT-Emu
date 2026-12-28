@@ -9,7 +9,7 @@ SCRIPT = Path(__file__).with_name("brew_install.sh").resolve()
 
 
 class HomebrewRecoveryTests(unittest.TestCase):
-    def run_install(self, mode):
+    def run_install(self, mode, refresh=False):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             fake = root / "brew"
@@ -29,6 +29,8 @@ if [[ "$1" == install ]]; then
         echo 'Another version is already linked: /opt/homebrew/Cellar/ca-certificates/2026-12-03'
         exit 1
     fi
+elif [[ "$1" == update && "$MODE" == update_fails ]]; then
+    exit 1
 elif [[ "$1" == link && "$MODE" == link_fails ]]; then
     exit 1
 fi
@@ -38,7 +40,8 @@ exit 0
             calls = root / "calls"
             env = dict(os.environ, PATH=f"{root}:{os.environ['PATH']}",
                        CALLS=str(calls), MODE=mode)
-            result = subprocess.run(["bash", str(SCRIPT), "cmake", "meson"],
+            args = ["bash", str(SCRIPT)] + (["--update"] if refresh else []) + ["cmake", "meson"]
+            result = subprocess.run(args,
                                     env=env, text=True, capture_output=True, timeout=15)
             return result, calls.read_text().splitlines()
 
@@ -46,6 +49,22 @@ exit 0
         result, calls = self.run_install("success")
         self.assertEqual(result.returncode, 0)
         self.assertEqual(calls, ["install cmake meson"])
+
+    def test_explicit_update_before_install(self):
+        result, calls = self.run_install("success", refresh=True)
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(calls, ["--version", "update", "--version", "install cmake meson"])
+
+    def test_update_failure_does_not_install(self):
+        result, calls = self.run_install("update_fails", refresh=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(calls, ["--version", "update"])
+
+    def test_repair_after_update_does_not_update_again(self):
+        result, calls = self.run_install("conflict", refresh=True)
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(calls.count("update"), 1)
+        self.assertEqual(calls.count("install cmake meson"), 2)
 
     def test_known_conflict_repairs_once(self):
         result, calls = self.run_install("conflict")

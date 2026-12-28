@@ -1,13 +1,26 @@
 #!/usr/bin/env bash
 # Recover only the observed preinstalled Homebrew CA formula link conflict.
 set -euo pipefail
+refresh=0
+if [[ ${1:-} == --update ]]; then
+    refresh=1
+    shift
+fi
 if [[ $# -eq 0 ]]; then
-    echo 'Usage: brew_install.sh FORMULA ...' >&2
+    echo 'Usage: brew_install.sh [--update] FORMULA ...' >&2
     exit 2
 fi
 log=$(mktemp)
 trap 'rm -f "$log"' EXIT
 export HOMEBREW_NO_COLOR=1
+if [[ $refresh == 1 ]]; then
+    # CircleCI's preinstalled brew code may be older than the current API
+    # formula metadata (e.g. "unknown install step: run"). Refresh them
+    # together once before installing anything, without global brew upgrade.
+    brew --version
+    brew update
+    brew --version
+fi
 if brew install "$@" 2>&1 | tee "$log"; then
     exit 0
 fi

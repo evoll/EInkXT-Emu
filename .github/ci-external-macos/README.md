@@ -132,3 +132,16 @@ has automatic triggers or publishing configured.
   Codemagic. No external build result is yet assumed successful.
 - Local tests: `python3 -m unittest discover -s .github/ci-external-macos -v`
   (37 tests) and `python3 .github/workflows/scripts/test-ci-contract.py -v` (6 tests).
+
+## Retest result — Homebrew runner image
+
+The second CircleCI run `f2bc41a0-5528-427b-94c6-c03dcbd858cb` reached the
+exact checked-out revision. The CA unlink/link repair succeeded, but Homebrew
+failed during postinstall with `unknown install step: run` and explicitly
+requested a Homebrew update. [Diagnosis](https://github.com/evoll/EInkXT-Emu/actions/runs/52365917737).
+The build now performs one explicit `brew update` before the first tool install,
+logs the before/after Homebrew version, and keeps the narrow CA recovery.
+No global formula upgrade or security bypass is used. Update failure stops the
+build, and an unrelated installation error remains terminal. Local mocked tests
+verify ordering and failure behavior (40 external CI tests + 6 contract tests).
+No third external macOS build has been submitted; live validation remains pending.

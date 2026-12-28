@@ -34,7 +34,7 @@ fi
 arch -x86_64 /usr/bin/true
 
 start_stage homebrew
-bash .github/ci-external-macos/brew_install.sh cmake ninja pkgconf meson autoconf automake libtool autoconf-archive dosfstools node@24
+bash .github/ci-external-macos/brew_install.sh --update cmake ninja pkgconf meson autoconf automake libtool autoconf-archive dosfstools node@24
 export PATH="$(brew --prefix node@24)/bin:$HOME/.cargo/bin:$PATH"
 node -e 'if (process.versions.node.split(".")[0] !== "24") process.exit(1)'
 start_stage rust-node
