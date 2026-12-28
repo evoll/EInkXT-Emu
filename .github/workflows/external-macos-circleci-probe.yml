@@ -1,0 +1,78 @@
+name: External macOS - CircleCI API probe
+on:
+  push:
+    branches:
+      - ci/runner-modernization
+    paths:
+      - .github/workflows/external-macos-circleci-probe.yml
+
+permissions: {}
+concurrency:
+  group: circleci-api-probe
+  cancel-in-progress: false
+
+jobs:
+  verify-token:
+    if: github.repository == 'evoll/EInkXT-Emu' && github.ref == 'refs/heads/ci/runner-modernization'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: external-macos-ci-test
+    steps:
+      - name: Verify CircleCI API and discover target project (GET only)
+        env:
+          CIRCLECI_TOKEN: ${{ secrets.CIRCLECI_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, sys, urllib.error, urllib.parse, urllib.request
+
+          token = os.environ.get("CIRCLECI_TOKEN")
+          if not token:
+              sys.exit("CircleCI environment secret CIRCLECI_TOKEN is unavailable")
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  return None
+          client = urllib.request.build_opener(NoRedirect())
+          def get(path, query=None):
+              url = "https://circleci.com" + path
+              if query:
+                  url += "?" + urllib.parse.urlencode(query)
+              request = urllib.request.Request(url, headers={
+                  "Authorization": "Bearer " + token,
+                  "Accept": "application/json",
+              }, method="GET")
+              try:
+                  with client.open(request, timeout=30) as response:
+                      return json.load(response)
+              except urllib.error.HTTPError as error:
+                  sys.exit(f"CircleCI {path}: HTTP {error.code}")
+              except (OSError, ValueError):
+                  sys.exit(f"CircleCI {path}: connection or JSON response failed")
+          def items(response):
+              data = response.get("data") if isinstance(response, dict) else None
+              if not isinstance(data, list):
+                  sys.exit("Unexpected CircleCI collection response format")
+              return data
+          def is_uuid(value):
+              return isinstance(value, str) and re.fullmatch(
+                  r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", value)
+          orgs = items(get("/api/v3/orgs"))
+          print(f"CircleCI API v3 authentication successful; accessible organizations: {len(orgs)}")
+          candidates = set()
+          for org in orgs:
+              org_id = org.get("id")
+              if not is_uuid(org_id):
+                  sys.exit("Unexpected organization identifier")
+              for name in ("EInkXT-Emu", "eink-qemu"):
+                  projects = items(get("/api/v3/projects", {"filter[org_id]": org_id, "filter[name]": name}))
+                  for project in projects:
+                      attrs = project.get("attributes", {})
+                      project_id = project.get("id")
+                      if str(attrs.get("name", "")).lower() in ("einkxt-emu", "eink-qemu") and is_uuid(project_id):
+                          candidates.add(project_id)
+          print(f"Matching project names: {len(candidates)}")
+          for project_id in sorted(candidates):
+              print(f"Candidate project ID (repository identity still requires validation): {project_id}")
+          if not candidates:
+              print("No matching project found in returned organizations; connect the GitHub project first.")
+          print("GET-only probe complete; no build was requested.")
+          PY
