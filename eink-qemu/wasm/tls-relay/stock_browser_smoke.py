@@ -272,20 +272,49 @@ class StockBrowser:
                 and mean((570, 690, 740, 775)) + 30 < mean((570, 945, 740, 1025)))
 
     @staticmethod
-    def xtos_upgrade_row(image, text):
-        if not all(word in text for word in ("settings", "wifi setup", "wallpaper")):
-            return False
-        if not (ImageStat.Stat(image.crop((19, 428, 27, 488))).mean[0] < 120
-                and ImageStat.Stat(image.crop((933, 428, 941, 488))).mean[0] < 120):
-            return False
-        # Full-page sparse OCR omits the label inside the outlined selected
-        # row on real V7.2.5 frames. Read only the verified row interior.
+    def read_label(image, box):
         encoded = io.BytesIO()
-        image.crop((45, 425, 850, 490)).save(encoded, format="PNG")
-        label = subprocess.run(["tesseract", "stdin", "stdout", "--psm", "7"],
-                               input=encoded.getvalue(), check=True,
-                               capture_output=True, timeout=15).stdout.decode("utf-8").casefold().strip()
-        return label == "upgrade to new system"
+        image.crop(box).save(encoded, format="PNG")
+        return subprocess.run(["tesseract", "stdin", "stdout", "--psm", "7"],
+                              input=encoded.getvalue(), check=True,
+                              capture_output=True, timeout=15).stdout.decode("utf-8").casefold().strip()
+
+    @classmethod
+    def xtos_settings_row(cls, image, text, label, y):
+        if not all(word in text for word in ("settings", "wallpaper", "saved wifi")):
+            return False
+        if not (ImageStat.Stat(image.crop((19, y, 27, y + 60))).mean[0] < 120
+                and ImageStat.Stat(image.crop((933, y, 941, y + 60))).mean[0] < 120):
+            return False
+        # Sparse OCR drops labels inside the outlined selected row.
+        return cls.read_label(image, (45, y - 3, 850, y + 62)) == label
+
+    @classmethod
+    def xtos_upgrade_row(cls, image, text):
+        return cls.xtos_settings_row(image, text, "upgrade to new system", 428)
+
+    @classmethod
+    def xtos_wifi_selected(cls, image, text):
+        # V7.2.5 displays Scan Results, not the Licorice WLAN dialog.
+        if not all(word in text for word in ("scan results", "espressif", "masseywifi")):
+            return False
+        if not (ImageStat.Stat(image.crop((58, 265, 66, 325))).mean[0] < 120
+                and ImageStat.Stat(image.crop((894, 265, 902, 325))).mean[0] < 120):
+            return False
+        return cls.read_label(image, (150, 250, 810, 330)) == "picsimlabwifi"
+
+    @classmethod
+    def xtos_empty_wifi_keyboard(cls, image, text):
+        return ("only supports 2.4g wifi" in text and "compatibility mode" in text
+                and cls.read_label(image, (150, 580, 810, 650)) == "picsimlabwifi"
+                and ImageStat.Stat(image.crop((100, 650, 860, 730))).mean[0] > 225)
+
+    @classmethod
+    def xtos_wifi_ok(cls, image, text):
+        return (cls.xtos_empty_wifi_keyboard(image, text)
+                and ImageStat.Stat(image.crop((418, 1175, 425, 1248))).mean[0] < 120
+                and ImageStat.Stat(image.crop((527, 1175, 534, 1248))).mean[0] < 120
+                and cls.read_label(image, (430, 1180, 520, 1244)) == "ok")
 
     @staticmethod
     def is_xtos_home(text):
@@ -310,6 +339,59 @@ class StockBrowser:
                 self.page.wait_for_timeout(2000)
         raise RuntimeError("XTOS setup did not reach Home")
 
+    def xtos_join_wifi(self):
+        # The factory seed may retain TEST2.4G. Select the actual open guest
+        # access point through stock Wi-Fi Setup before asking for the OTA.
+        for _ in range(5):
+            image, _, text = self.snapshot("xtos-wifi-setup-row")
+            if self.xtos_settings_row(image, text, "wifi setup", 530):
+                self.key("Confirm")
+                break
+            self.key("Down")
+        else:
+            raise RuntimeError("XTOS Wi-Fi Setup row not selected")
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            image, _, text = self.snapshot("xtos-scan-results")
+            if self.xtos_wifi_selected(image, text):
+                self.key("Confirm")
+                break
+            self.page.wait_for_timeout(2000)
+        else:
+            raise RuntimeError("XTOS open access point not selected")
+        # Stock V7.2.5 also displays the password keyboard for an open AP.
+        # The observed initial selection is r; vertical navigation traverses
+        # f, v and SPC, then Right selects OK. Never enter a character.
+        for _ in range(9):
+            image, _, text = self.snapshot("xtos-wifi-keyboard")
+            if not self.xtos_empty_wifi_keyboard(image, text):
+                self.page.wait_for_timeout(1000)
+                continue
+            if self.xtos_wifi_ok(image, text):
+                self.key("Confirm")
+                break
+            if (ImageStat.Stat(image.crop((226, 1175, 233, 1248))).mean[0] < 120
+                    and ImageStat.Stat(image.crop((362, 1175, 369, 1248))).mean[0] < 120):
+                self.key("Right")
+            elif any(ImageStat.Stat(image.crop((266, y, 274, y + 65))).mean[0] < 120
+                     for y in (885, 985, 1085)):
+                self.key("Down")
+            else:
+                raise RuntimeError("Unrecognized XTOS password keyboard selection")
+        else:
+            raise RuntimeError("XTOS open Wi-Fi password confirmation not selected")
+        self.page.wait_for_timeout(6000)
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            image, _, text = self.snapshot("xtos-wifi-return")
+            if self.xtos_settings_row(image, text, "wifi setup", 530):
+                self.key("Up")
+                return
+            if re.search(r"connection failed|connect failed|wrong password", text):
+                raise RuntimeError("XTOS guest reported Wi-Fi connection failure")
+            self.page.wait_for_timeout(2000)
+        raise RuntimeError("XTOS did not return to Wi-Fi Setup after password confirmation")
+
     def xtos_upgrade(self):
         # V7.2.5 has an outlined list selection, rather than Licorice's
         # inverted row. Require the exact highlighted upgrade row observed
@@ -326,12 +408,16 @@ class StockBrowser:
         else:
             raise RuntimeError("XTOS Settings icon not selected")
         self.wait_screen("xtos-settings", lambda t: "upgrade to new system" in t and "wifi setup" in t)
+        self.xtos_join_wifi()
         for _ in range(5):
             image, _, text = self.snapshot("xtos-upgrade-row")
             if self.xtos_upgrade_row(image, text):
                 self.key("Confirm")
                 break
-            self.key("Down")
+            if self.xtos_settings_row(image, text, "wifi setup", 530):
+                self.key("Up")
+            else:
+                raise RuntimeError("Unexpected XTOS row after Wi-Fi setup")
         else:
             raise RuntimeError("XTOS upgrade row not selected")
         deadline = time.monotonic() + 360
