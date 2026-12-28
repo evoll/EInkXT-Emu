@@ -156,6 +156,21 @@ class StockBrowser:
                 and mean((876, 610, 890, 1100)) < 180
                 and mean((90, 1132, 870, 1144)) < 180)
 
+    @staticmethod
+    def clean_language_page(image):
+        # A modal can leave the English selection and surrounding language
+        # labels visible. Only confirm when the entire lower language list
+        # has no additional wide dark selection and the lateral margins
+        # are clear. Fail closed during an intermediate refresh.
+        rows = image.crop((100, 520, 860, 1170)).resize((1, 650))
+        run = 0
+        for y in range(rows.height):
+            run = run + 1 if rows.getpixel((0, y)) < 115 else 0
+            if run >= 24:
+                return False
+        return (ImageStat.Stat(image.crop((25, 550, 55, 1120))).mean[0] > 215
+                and ImageStat.Stat(image.crop((905, 550, 935, 1120))).mean[0] > 215)
+
     def setup(self):
         def home(text):
             return "bookshelf" in text and "settings" in text
@@ -172,8 +187,19 @@ class StockBrowser:
                 if self.factory_overlay(image):
                     print("Factory-mode overlay reproduced without input; dismissing with Back", flush=True)
                     self.key("Back")
-                elif self.normal_language_screen(text):
-                    self.select("english")
+                elif self.normal_language_screen(text) and self.clean_language_page(image):
+                    # Wait for the late factory overlay to appear, and
+                    # recheck the *same* frame on which we will act.
+                    self.page.wait_for_timeout(2200)
+                    fresh, labels, fresh_text = self.snapshot("language-confirm-guard")
+                    if self.factory_overlay(fresh):
+                        self.key("Back")
+                    elif (self.normal_language_screen(fresh_text)
+                          and self.clean_language_page(fresh)
+                          and self.selected(fresh, labels, "english")):
+                        self.key("Confirm")
+                    else:
+                        print("Language confirmation withheld: ambiguous screen", flush=True)
                 else:
                     # OCR may omit accents or a row during a screen refresh.
                     # Never confirm a menu when the overlay status is uncertain.
