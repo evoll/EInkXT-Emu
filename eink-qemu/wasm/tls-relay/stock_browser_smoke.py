@@ -255,6 +255,22 @@ class StockBrowser:
                 self.page.wait_for_timeout(2000)
         raise RuntimeError("Initial setup did not reach Home")
 
+    @staticmethod
+    def update_wifi_selected(image, text):
+        # Only join the emulator's documented open access point, and only
+        # on the actual WLAN modal with its first row highlighted. Stock
+        # uses a stippled selection here rather than an inverted black row.
+        if not all(word in text for word in ("wlan", "picsimlabwifi", "espressif",
+                                               "masseywifi", "scan again")):
+            return False
+        def mean(box):
+            return ImageStat.Stat(image.crop(box)).mean[0]
+
+        return (mean((72, 550, 84, 1140)) < 180
+                and mean((876, 550, 890, 1140)) < 180
+                and mean((570, 690, 740, 775)) + 30 < mean((570, 820, 740, 895))
+                and mean((570, 690, 740, 775)) + 30 < mean((570, 945, 740, 1025)))
+
     def update_check(self):
         self.setup()
         self.select("settings", icon=True)
@@ -267,9 +283,17 @@ class StockBrowser:
         # HTTP request. Require a positive result rendered by the stock guest.
         positive = re.compile(r"up.to.date|already.{0,30}latest|latest.{0,30}version|no.{0,15}update|new.{0,20}version|update available|download update")
         negative = re.compile(r"check failed|update failed|network error|check the network|connection failed")
-        deadline = time.monotonic() + 120
+        deadline = time.monotonic() + 180
+        joined = False
         while time.monotonic() < deadline:
-            _, _, text = self.snapshot("system-update")
+            image, _, text = self.snapshot("system-update")
+            if not joined and self.update_wifi_selected(image, text):
+                print("Joining the emulated PICSimLabWifi access point", flush=True)
+                self.key("Confirm")
+                joined = True
+                # Association and DHCP can take several seconds in guest time.
+                self.page.wait_for_timeout(4000)
+                continue
             if negative.search(text):
                 raise RuntimeError("Stock firmware reports an update-check failure")
             console = self.console()
