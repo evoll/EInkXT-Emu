@@ -22,7 +22,7 @@ jobs:
           token = os.environ.get("CIRCLECI_TOKEN")
           if not token:
               sys.exit("Token missing")
-          run_id = "c90ff692-32ec-4b73-9518-418a2d869b7a"
+          run_id = "f2bc41a0-5528-427b-94c6-c03dcbd858cb"
           project = "gh/evoll/EInkXT-Emu"
           uuid = re.compile(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
           class NoRedirect(urllib.request.HTTPRedirectHandler):
