@@ -4,10 +4,23 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
+import codespaces
 from urllib.parse import parse_qs, urlsplit
 
 
 class CodespacesTests(unittest.TestCase):
+    def test_default_hosts_match_deployment_example(self):
+        sample = Path(__file__).with_name("relay.env.example").read_text()
+        expected = set(next(line.split("=", 1)[1] for line in sample.splitlines()
+                            if line.startswith("RELAY_HOSTS=")).split(","))
+        self.assertIn("fw.cdn-xteink.com", expected)
+        with tempfile.TemporaryDirectory() as home:
+            with patch.dict(os.environ, {"HOME": home, "CODESPACE_NAME": "test-space"}, clear=True), \
+                 patch.object(sys, "argv", ["codespaces.py"]), patch.object(os, "execve") as launch:
+                codespaces.main()
+            self.assertEqual(set(launch.call_args.args[2]["RELAY_HOSTS"].split(",")), expected)
+
     def test_url_uses_private_stable_token(self):
         script = Path(__file__).with_name("codespaces.py")
         with tempfile.TemporaryDirectory() as home:

@@ -85,7 +85,7 @@ jobs:
           export RELAY_TOKEN="$(openssl rand -hex 32)"
           echo "::add-mask::$RELAY_TOKEN"
           export RELAY_ORIGINS=http://127.0.0.1:8000
-          export RELAY_HOSTS=api-prod.xteink.cc,overseas-cdn-file.xteink.com,overseas-static-file.xteink.com,overseas-static-file.oss-ap-southeast-1.aliyuncs.com
+          export RELAY_HOSTS=api-prod.xteink.cc,fw.cdn-xteink.com,overseas-cdn-file.xteink.com,overseas-static-file.xteink.com,overseas-static-file.oss-ap-southeast-1.aliyuncs.com
           python eink-qemu/wasm/tls-relay/server.py > "$RUNNER_TEMP/stock-browser-evidence/relay.log" 2>&1 &
           relay_pid=$!
           python eink-qemu/wasm/serve.py "$RUNNER_TEMP/stock-web" > "$RUNNER_TEMP/stock-browser-evidence/http.log" 2>&1 &
@@ -101,6 +101,12 @@ jobs:
             --url 'http://127.0.0.1:8000/?device=x4classic&turbo=1&ghosting=0' \
             --firmware "$RUNNER_TEMP/Licorice_20261218-X4CLA-PROD-1217_163644-2DBED506.xota" \
             --evidence "$RUNNER_TEMP/stock-browser-evidence" "${browser[@]}"
+      - name: Discover original XTOS OTA fixture (metadata only)
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/stock-browser-evidence"
+          python eink-qemu/wasm/tls-relay/discover_stock_ota.py \
+            --output "$RUNNER_TEMP/stock-browser-evidence/xtos-source.json"
       - name: Save guest diagnostic evidence only
         if: always()
         uses: actions/upload-artifact@v7
