@@ -22,7 +22,7 @@ jobs:
           token = os.environ.get("CIRCLECI_TOKEN")
           if not token:
               sys.exit("Token missing")
-          run_id = "f2bc41a0-5528-427b-94c6-c03dcbd858cb"
+          run_id = "2f39e529-5835-4f3c-b921-85f4760aef19"
           project = "gh/evoll/EInkXT-Emu"
           uuid = re.compile(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
           class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -77,7 +77,7 @@ jobs:
                   executions = record.get("data", {}).get("attributes", {}).get("parallel_executions", [])
                   for i, execution in enumerate(executions):
                       for index, step in enumerate(execution.get("steps", [])):
-                          if step.get("name") != "Build and verify macOS packages" or step.get("exit_code") in (None, 0):
+                          if step.get("name") != "Build and verify macOS packages":
                               continue
                           report("Build step keys", sorted(step.keys()))
                           report("Build step numbering", {k: v for k,v in step.items() if isinstance(v, int) or k in ("phase", "outcome", "current_outcome")})
@@ -112,7 +112,7 @@ jobs:
                                   # Never display URLs with queries or likely credential lines.
                                   raw = re.sub(r"https?://[^\\s\"<>]+", "[url]", raw)
                                   lines = [line for line in raw.splitlines() if not re.search(r"(?i)token|password|credential|private.key|authorization|secret|ssh-rsa", line)]
-                                  report("Failed build " + stream, "\\n".join(lines[-40:])[-5000:])
+                                  report("Build log " + stream, "\\n".join(lines[-40:])[-5000:])
                               except urllib.error.HTTPError as error:
                                   print(f"Step log GET failed: HTTP {error.code}")
                   number = job.get("job_number")

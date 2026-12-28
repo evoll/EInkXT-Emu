@@ -145,3 +145,33 @@ No global formula upgrade or security bypass is used. Update failure stops the
 build, and an unrelated installation error remains terminal. Local mocked tests
 verify ordering and failure behavior (40 external CI tests + 6 contract tests).
 No third external macOS build has been submitted; live validation remains pending.
+
+## Migration overview (before vs after)
+
+Baseline of this test branch: [ae53134](https://github.com/evoll/EInkXT-Emu/tree/ae53134cd24a81734bc5ef68ef044c5d67110bbf).
+The independent macOS upload jobs were already present in that baseline; this
+branch preserves them rather than counting them as a new feature.
+
+| Area | Baseline | Test branch |
+| --- | --- | --- |
+| Ubuntu native runners and containers | 22.04 / 22.04-arm | 24.04 / 24.04-arm, matching 24.04 containers |
+| Windows | windows-2022 | unchanged |
+| Linux desktop DEB dependencies | older ABI baseline | Noble ABI dependencies updated |
+| Rust | floating stable | 1.101.0 across CLI/Desktop |
+| Node / pnpm | 24 / 12.5.1 | unchanged versions; shared pin for pnpm |
+| GitHub Actions | mostly version tags | updated and pinned to reviewed commit SHAs |
+| macOS scheduling | all regular pushes / PRs | version tags or explicit manual macOS scope only |
+| macOS runner | fixed macos-15 cross-build | validated macos-15 default, selectable ARM label, opt-in native Intel mode |
+| Cache | general platform key | OS, Xcode, SDK, compiler and architecture-specific key |
+| Concurrency | cancellation of every superseded run | release tags and manual invocations protected from automatic cancellation |
+| Release assets | independent macOS QEMU/CLI/Desktop uploads | same contract; ordinary Windows/Linux/WASM unaffected |
+| External macOS | none | isolated CircleCI/Codemagic configuration and common build, budget router and ledger, no automatic dispatch/publishing yet |
+| External package verification | none | exact commit, seven packages, manifest, independent SHA-256 verification |
+
+Third CircleCI test [52367871253](https://github.com/evoll/EInkXT-Emu/actions/runs/52367871253),
+run `2f39e529-5835-4f3c-b921-85f4760aef19`, revision `10d3088c4b498de2066696c3dc06a18b9ead44de`.
+It was submitted after confirming both previous runs terminated and total observed
+job duration of 78.6 seconds (not a billing total). The monitor verifies exact
+revision and package content on success. No release publishing is enabled for
+this test. Codemagic accepted the repository connection but its branch selector
+still did not finish loading; no simultaneous build was started there.
