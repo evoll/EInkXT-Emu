@@ -70,9 +70,23 @@ jobs:
                       if str(attrs.get("name", "")).lower() in ("einkxt-emu", "eink-qemu") and is_uuid(project_id):
                           candidates.add(project_id)
           print(f"Matching project names: {len(candidates)}")
-          for project_id in sorted(candidates):
-              print(f"Candidate project ID (repository identity still requires validation): {project_id}")
           if not candidates:
-              print("No matching project found in returned organizations; connect the GitHub project first.")
+              sys.exit("No matching project found; connect the GitHub project first.")
+          # Resolve the canonical GitHub OAuth project slug rather than trusting a name.
+          repo = get("/api/v2/project/gh/evoll/EInkXT-Emu")
+          project_id = repo.get("id")
+          if not is_uuid(project_id) or project_id not in candidates:
+              sys.exit("Project UUID does not match canonical GitHub repository lookup")
+          print(f"Verified project gh/evoll/EInkXT-Emu: {project_id}")
+          pipelines = items(get("/api/v3/pipelines", {"filter[project_id]": project_id}))
+          print(f"Pipeline definitions: {len(pipelines)}")
+          for pipeline in pipelines:
+              pipeline_id = pipeline.get("id")
+              if not is_uuid(pipeline_id):
+                  sys.exit("Unexpected pipeline identifier")
+              print(f"Pipeline definition ID: {pipeline_id}")
+          # Discover whether runs already exist; do not print their metadata.
+          runs = items(get("/api/v3/runs", {"filter[project_id]": project_id, "page[limit]": 10}))
+          print(f"Recent runs returned: {len(runs)}")
           print("GET-only probe complete; no build was requested.")
           PY
