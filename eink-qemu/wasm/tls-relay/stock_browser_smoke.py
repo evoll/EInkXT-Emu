@@ -271,6 +271,104 @@ class StockBrowser:
                 and mean((570, 690, 740, 775)) + 30 < mean((570, 820, 740, 895))
                 and mean((570, 690, 740, 775)) + 30 < mean((570, 945, 740, 1025)))
 
+    @staticmethod
+    def xtos_upgrade_row(image, text):
+        if not all(word in text for word in ("settings", "upgrade to new system", "wifi setup", "wallpaper")):
+            return False
+        return (ImageStat.Stat(image.crop((19, 428, 27, 488))).mean[0] < 120
+                and ImageStat.Stat(image.crop((933, 428, 941, 488))).mean[0] < 120)
+
+    def xtos_first_boot(self):
+        def home(t):
+            return "choose a book" in t and "update now" in t and "back select" in t
+        for _ in range(12):
+            image, labels, text = self.wait_screen("xtos-first-boot", lambda t:
+                home(t) or ("english" in t and self.normal_language_screen(t))
+                or "first use" in t or "scan to download" in t, timeout=100)
+            if home(text):
+                return
+            if "first use" in text or "scan to download" in text:
+                self.key("Back")
+            elif (self.clean_language_page(image) and self.selected(image, labels, "english")):
+                self.key("Confirm")
+            else:
+                self.page.wait_for_timeout(2000)
+        raise RuntimeError("XTOS setup did not reach Home")
+
+    def xtos_upgrade(self):
+        # V7.2.5 has an outlined list selection, rather than Licorice's
+        # inverted row. Require the exact highlighted upgrade row observed
+        # in native screenshots; never confirm an unidentified menu.
+        self.xtos_first_boot()
+        for _ in range(7):
+            image, _, text = self.snapshot("xtos-home")
+            if "choose a book" not in text or "update now" not in text:
+                raise RuntimeError("Unexpected XTOS home screen")
+            if ImageStat.Stat(image.crop((80, 1080, 430, 1300))).mean[0] < 115:
+                self.key("Confirm")
+                break
+            self.key("Down")
+        else:
+            raise RuntimeError("XTOS Settings icon not selected")
+        self.wait_screen("xtos-settings", lambda t: "upgrade to new system" in t and "wifi setup" in t)
+        for _ in range(5):
+            image, _, text = self.snapshot("xtos-upgrade-row")
+            if self.xtos_upgrade_row(image, text):
+                self.key("Confirm")
+                break
+            self.key("Down")
+        else:
+            raise RuntimeError("XTOS upgrade row not selected")
+        deadline = time.monotonic() + 360
+        negative = re.compile(r"update failed|check failed|connection failed|check the network")
+        joined = confirmed = False
+        while time.monotonic() < deadline:
+            image, labels, text = self.snapshot("xtos-upgrade")
+            if negative.search(text):
+                raise RuntimeError("XTOS guest reported upgrade failure")
+            if not joined and self.update_wifi_selected(image, text):
+                self.key("Confirm")
+                joined = True
+            elif (not confirmed and "note" in text and "restart" in text and
+                  "update" in text and "back" in text and "updating" not in text and
+                  "successful" not in text):
+                # The V7.2.5 update dialog has a visibly outlined Update
+                # button on the left. Fail closed if OCR/geometry differs.
+                for label, (x, y, r, b) in labels:
+                    if label.strip() != "update" or y < 1150 or b > 1450 or r > 500:
+                        continue
+                    top, bottom = y + 3, b - 3
+                    if bottom <= top:
+                        continue
+                    def edge(lo, hi):
+                        return min((ImageStat.Stat(image.crop((a, top, a + 3, bottom))).mean[0]
+                                    for a in range(max(0, lo), min(957, hi))), default=255)
+                    if edge(x - 45, x - 3) < 115 and edge(r + 3, r + 45) < 115:
+                        self.key("Confirm")
+                        confirmed = True
+                        break
+            elif ("system update successful" in text or
+                  ("bookshelf" in text and "settings" in text)):
+                self.page.wait_for_timeout(10000)
+                self.setup()
+                self.select("settings", icon=True)
+                self.wait_screen("post-ota-settings", lambda t: "settings" in t and "bookshelf" not in t)
+                self.select("about")
+                _, _, about = self.wait_screen("post-ota-about", lambda t:
+                    "about" in t and "licorice" in t and "20261218" in t)
+                console = self.console()
+                hosts = sorted(set(re.findall(r"end-to-end TLS via configured relay for ([A-Za-z0-9.-]+)", console)))
+                cdns = ("fw.cdn-xteink.com", "overseas-cdn-file.xteink.com",
+                        "overseas-static-file.oss-ap-southeast-1.aliyuncs.com")
+                if not any(h in hosts or re.search(r"GET " + re.escape(h) + r"/[^\s]+\.xota[^\n]*→ 200", console) for h in cdns):
+                    raise RuntimeError("New version rendered but OTA transport evidence missing")
+                result = {"result": "stock-ota-upgrade", "screen": about, "relay_hosts": hosts}
+                (self.evidence / "result.json").write_text(json.dumps(result, indent=2) + "\n")
+                print(json.dumps(result), flush=True)
+                return
+            self.page.wait_for_timeout(2000)
+        raise RuntimeError("No verified stock OTA migration to Licorice")
+
     def update_check(self):
         self.setup()
         self.select("settings", icon=True)
@@ -310,6 +408,7 @@ class StockBrowser:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--upgrade-from-xtos", action="store_true", help="require V7.2.5 to Licorice OTA migration")
     parser.add_argument("--url", required=True)
     parser.add_argument("--firmware", required=True, type=Path)
     parser.add_argument("--evidence", required=True, type=Path)
@@ -340,7 +439,10 @@ def main():
             picker.value.set_files(str(args.firmware.resolve()))
             smoke.canvas.wait_for(timeout=90000)
             page.wait_for_function('document.querySelector("#console").textContent.includes("end-to-end TLS relay configured")', timeout=90000)
-            smoke.update_check()
+            if args.upgrade_from_xtos:
+                smoke.xtos_upgrade()
+            else:
+                smoke.update_check()
         finally:
             # Do not publish a screenshot of the configuration form or the
             # firmware itself. Panel captures contain only the guest display.
