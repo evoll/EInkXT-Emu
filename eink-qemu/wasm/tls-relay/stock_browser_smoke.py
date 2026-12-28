@@ -287,14 +287,20 @@ class StockBrowser:
                                capture_output=True, timeout=15).stdout.decode("utf-8").casefold().strip()
         return label == "upgrade to new system"
 
+    @staticmethod
+    def is_xtos_home(text):
+        # Sparse OCR can lose the update banner when Settings is highlighted.
+        # Both legitimate variants retain the book prompt and home key hints.
+        return ("choose a book" in text and "back select" in text
+                and "left right" in text
+                and ("update now" in text or ("settings" in text and "cloud" in text)))
+
     def xtos_first_boot(self):
-        def home(t):
-            return "choose a book" in t and "update now" in t and "back select" in t
         for _ in range(12):
             image, labels, text = self.wait_screen("xtos-first-boot", lambda t:
-                home(t) or ("english" in t and self.normal_language_screen(t))
+                self.is_xtos_home(t) or ("english" in t and self.normal_language_screen(t))
                 or "first use" in t or "scan to download" in t, timeout=100)
-            if home(text):
+            if self.is_xtos_home(text):
                 return
             if "first use" in text or "scan to download" in text:
                 self.key("Back")
@@ -311,7 +317,7 @@ class StockBrowser:
         self.xtos_first_boot()
         for _ in range(7):
             image, _, text = self.snapshot("xtos-home")
-            if "choose a book" not in text or "update now" not in text:
+            if not self.is_xtos_home(text):
                 raise RuntimeError("Unexpected XTOS home screen")
             if ImageStat.Stat(image.crop((80, 1080, 430, 1300))).mean[0] < 115:
                 self.key("Confirm")
