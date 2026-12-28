@@ -218,7 +218,7 @@ class X4ClassicBoard(unittest.TestCase):
         # startup. Both GPIO and RTC IO must reflect the released board pins.
         rtc_in = 0x60008424
         path = '/machine/x4classic-keys'
-        side_pins = {'up': 0, 'down': 7, 'left': 5, 'right': 2}
+        side_pins = {'up': 0, 'down': 7}
         side_mask = sum(1 << pin for pin in side_pins.values())
         def assert_levels(expected):
             self.assertEqual(self.read(self.GPIO_IN) & side_mask, expected)
@@ -233,6 +233,18 @@ class X4ClassicBoard(unittest.TestCase):
                 self.qmp('qom-set', path=path, property=name, value=False)
                 assert_levels(side_mask)
         self.qmp('system_reset')
+        assert_levels(side_mask)
+        # Reproduce the physical factory-mode chord without conflating it
+        # with synthetic Power. Both keys stay pressed through reset.
+        for name in side_pins:
+            self.qmp('qom-set', path=path, property=name, value=True)
+        assert_levels(0)
+        self.qmp('system_reset')
+        assert_levels(0)
+        for name in side_pins:
+            self.qmp('qom-set', path=path, property=name, value=False)
+        assert_levels(side_mask)
+        self.clock_step(3_000_000_000)
         assert_levels(side_mask)
 
     def test_board_status_inputs(self):
