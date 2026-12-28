@@ -14,7 +14,7 @@ concurrency:
 jobs:
   dispatch:
     # One authorized test, only on the first attempt of the exact transition.
-    if: github.repository == 'evoll/EInkXT-Emu' && github.ref == 'refs/heads/ci/runner-modernization' && github.event.before == 'a057ae9c3477871931f49b2612cd7fa7f005ccd5' && github.run_attempt == 1
+    if: github.repository == 'evoll/EInkXT-Emu' && github.ref == 'refs/heads/ci/runner-modernization' && github.event.before == '077b92194190958704b622781a82d39ceeff244e' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     environment: external-macos-ci-test
@@ -74,26 +74,36 @@ jobs:
           pipelines = request("/api/v3/pipelines", scoped).get("data")
           if not isinstance(pipelines, list) or not any(p.get("id") == pipeline for p in pipelines):
               sys.exit("Configured CircleCI pipeline ID not visible")
-          # The single previous paid-limited/free-tier test ended, and failed
-          # before compiling (Homebrew CA link conflict). Never replay it.
-          previous_run = "c90ff692-32ec-4b73-9518-418a2d869b7a"
+          # Only two known, short, terminal failures may precede this retry.
+          previous_runs = {
+              "c90ff692-32ec-4b73-9518-418a2d869b7a": ("af5c309f37f773b848ec93981db9ef93d65cf1ab", 1),
+              "f2bc41a0-5528-427b-94c6-c03dcbd858cb": ("392c1e4296d7f564441fbd13fb41a9814ea2ee77", 2),
+          }
           legacy_path = "/api/v2/project/gh/evoll/EInkXT-Emu/pipeline"
           def verified_prior():
               listing = request("/api/v3/runs", {**scoped, "page[limit]": 10})
               runs = listing.get("data")
               page = listing.get("page") or {}
-              if not isinstance(runs, list) or len(runs) != 1 or runs[0].get("id") != previous_run or page.get("next_cursor"):
+              if not isinstance(runs, list) or len(runs) != len(previous_runs) or {r.get("id") for r in runs} != set(previous_runs) or page.get("next_cursor"):
                   sys.exit("Unexpected CircleCI run history; reconcile, do not dispatch")
-              attrs = request(f"/api/v3/runs/{previous_run}").get("data", {}).get("attributes", {})
-              if attrs.get("phase") != "ended" or attrs.get("current_outcome") != "failed":
-                  sys.exit("Prior run is not confirmed terminal failed")
               legacy = request(legacy_path)
               items = legacy.get("items")
-              if legacy.get("next_page_token") or not isinstance(items, list) or len(items) != 1 or items[0].get("id") != previous_run:
+              if legacy.get("next_page_token") or not isinstance(items, list) or len(items) != len(previous_runs) or {r.get("id") for r in items} != set(previous_runs):
                   sys.exit("Unexpected legacy pipeline history; reconcile manually")
-              prev = request(f"/api/v2/pipeline/{previous_run}")
-              if prev.get("vcs", {}).get("revision") != "af5c309f37f773b848ec93981db9ef93d65cf1ab" or prev.get("vcs", {}).get("branch") != ref:
-                  sys.exit("Prior revision mismatch")
+              duration_ms = 0
+              for rid, (revision, number) in previous_runs.items():
+                  attrs = request(f"/api/v3/runs/{rid}").get("data", {}).get("attributes", {})
+                  if attrs.get("phase") != "ended" or attrs.get("current_outcome") != "failed":
+                      sys.exit("Prior run is not confirmed terminal failed")
+                  prev = request(f"/api/v2/pipeline/{rid}")
+                  if prev.get("vcs", {}).get("revision") != revision or prev.get("vcs", {}).get("branch") != ref:
+                      sys.exit("Prior revision mismatch")
+                  job = request(f"/api/v2/project/gh/evoll/EInkXT-Emu/job/{number}")
+                  runtime = job.get("duration")
+                  if job.get("status") != "failed" or job.get("name") != "macos-release" or job.get("executor", {}).get("type") != "macos" or type(runtime) is not int or not 0 < runtime <= 5 * 60 * 1000:
+                      sys.exit("Previous macOS usage not confirmed short; inspect balance")
+                  duration_ms += runtime
+              print(f"Prior project job duration: {duration_ms / 1000:.1f} seconds (not a billing statement).")
           verified_prior()
           # Existing read-only checkout key: never create or change credentials here.
           keys = request("/api/v2/project/gh/evoll/EInkXT-Emu/checkout-key")
@@ -108,7 +118,7 @@ jobs:
           print(f"Submitting one macOS test build for {sha} through OAuth API v2; no publishing.")
           result = request(legacy_path, body=body)
           run_id = result.get("id", "")
-          if run_id == previous_run or not re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", run_id):
+          if run_id in previous_runs or not re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", run_id):
               sys.exit("Submission result uncertain; reconcile, do not replay")
           print(f"CircleCI run ID: {run_id}")
           with open(os.environ["GITHUB_OUTPUT"], "a") as out:
@@ -117,10 +127,15 @@ jobs:
 
   monitor:
     needs: dispatch
+    permissions:
+      contents: read
     runs-on: ubuntu-24.04
     timeout-minutes: 145
     environment: external-macos-ci-test
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Follow CircleCI run and report artifacts (GET only)
         env:
           CIRCLECI_TOKEN: ${{ secrets.CIRCLECI_TOKEN }}
@@ -186,23 +201,15 @@ jobs:
               sys.exit("Monitor deadline reached; reconcile remote run before any new build")
           if outcome != "succeeded":
               sys.exit(f"CircleCI test finished: {outcome}")
-          workflows = get("/api/v3/workflows", {"filter[run_id]": run_id}).get("data", [])
-          jobs = []
-          for workflow in workflows:
-              wid = workflow.get("id", "")
-              if not uuid.fullmatch(wid):
-                  sys.exit("Unexpected workflow ID")
-              jobs.extend(get("/api/v3/jobs", {"filter[workflow_id]": wid}).get("data", []))
-          artifact_count = 0
-          for job in jobs:
-              jid = job.get("id", "")
-              if not uuid.fullmatch(jid):
-                  sys.exit("Unexpected job ID")
-              artifacts = get(f"/api/v3/jobs/{jid}/artifacts").get("data", [])
-              artifact_count += len(artifacts)
-              print(f"CircleCI job {jid}: {len(artifacts)} artifacts")
-          print(f"CircleCI total artifacts: {artifact_count}")
-          if artifact_count < 8:
-              sys.exit("Expected seven packages and manifest; inspect artifact list")
-          print("Build succeeded; artifact hashes still require independent verification.")
+          print("CircleCI build completed; verifying package content independently.")
           PY
+      - name: Verify exact macOS packages and checksums
+        env:
+          CIRCLECI_TOKEN: ${{ secrets.CIRCLECI_TOKEN }}
+          CIRCLECI_RUN_ID: ${{ needs.dispatch.outputs.run_id }}
+        run: |
+          python3 .github/ci-external-macos/circleci_artifacts.py \
+            --run-id "$CIRCLECI_RUN_ID" --sha "$GITHUB_SHA" --ref ci/runner-modernization \
+            --output "$RUNNER_TEMP/verified-circleci-macos"
+      - name: Report verified manifest
+        run: cat "$RUNNER_TEMP/verified-circleci-macos/external-macos-manifest.json"
