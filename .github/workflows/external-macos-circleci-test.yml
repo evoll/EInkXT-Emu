@@ -14,7 +14,7 @@ concurrency:
 jobs:
   dispatch:
     # One authorized test, only on the first attempt of the exact transition.
-    if: github.repository == 'evoll/EInkXT-Emu' && github.ref == 'refs/heads/ci/runner-modernization' && github.event.before == '76e44867ebd03d817fdf43b4ad261706f960273a' && github.run_attempt == 1
+    if: github.repository == 'evoll/EInkXT-Emu' && github.ref == 'refs/heads/ci/runner-modernization' && github.event.before == 'bf6e9bf2c04b0075571331605d5f87755d05800b' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     environment: external-macos-ci-test
@@ -57,6 +57,14 @@ jobs:
                           sys.exit("Unexpected CircleCI HTTP status; reconcile before retry")
                       return json.load(response)
               except urllib.error.HTTPError as error:
+                  if method == "POST":
+                      try:
+                          detail = json.loads(error.read(4096)).get("message", "")
+                          # Escape control characters, never print the token or raw response.
+                          if isinstance(detail, str):
+                              print("CircleCI error message: " + json.dumps(detail.replace(token, "[redacted]")[:500]))
+                      except (ValueError, AttributeError):
+                          pass
                   sys.exit(f"CircleCI {method} returned HTTP {error.code}; no automatic retry")
               except (OSError, ValueError):
                   sys.exit(f"CircleCI {method} result uncertain; reconcile before retry")
@@ -69,13 +77,19 @@ jobs:
           prior = request("/api/v3/runs", {**scoped, "page[limit]": 10}).get("data")
           if not isinstance(prior, list) or prior:
               sys.exit("Existing CircleCI runs must be reconciled before this first test")
-          body = {"data": {"attributes": {
-              "config": {"branch": ref}, "checkout": {"branch": ref},
-              "parameters": {"external_macos": True, "expected_sha": sha, "build_ref": ref},
-          }, "references": {"pipeline": {"id": pipeline}}}}
-          print(f"Submitting one macOS test build for {sha}; no publishing.")
-          result = request("/api/v3/runs", scoped, body)
-          run_id = result.get("data", {}).get("id", "")
+          # The prior v3 request was rejected (HTTP 400) and the project has
+          # zero runs. The documented GitHub OAuth project pipeline endpoint
+          # uses a single branch field instead of independent config/checkout.
+          legacy_path = "/api/v2/project/gh/evoll/EInkXT-Emu/pipeline"
+          legacy_runs = request(legacy_path).get("items")
+          if not isinstance(legacy_runs, list) or legacy_runs:
+              sys.exit("Existing OAuth pipelines must be reconciled before submitting")
+          body = {"branch": ref, "parameters": {
+              "external_macos": True, "expected_sha": sha, "build_ref": ref,
+          }}
+          print(f"Submitting one macOS test build for {sha} through OAuth API v2; no publishing.")
+          result = request(legacy_path, body=body)
+          run_id = result.get("id", "")
           if not re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", run_id):
               sys.exit("Submission result uncertain; reconcile, do not replay")
           print(f"CircleCI run ID: {run_id}")
