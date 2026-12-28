@@ -18,7 +18,7 @@ on:
         description: Apple Silicon runner label
         type: choice
         options: [macos-latest, macos-15, macos-26, xcode-27]
-        default: macos-latest
+        default: macos-15
       macos_intel_runner:
         description: Intel runner label (native mode only)
         type: choice
@@ -556,7 +556,7 @@ jobs:
       max-parallel: 1
       matrix:
         include: ${{ fromJSON(inputs.macos_mode == 'native' && '[{"arch":"arm64","targets":"aarch64-apple-darwin"},{"arch":"x86_64","targets":"x86_64-apple-darwin"}]' || '[{"arch":"both","targets":"aarch64-apple-darwin,x86_64-apple-darwin"}]') }}
-    runs-on: ${{ matrix.arch == 'x86_64' && (inputs.macos_intel_runner || 'macos-15-intel') || inputs.macos_runner || 'macos-latest' }}
+    runs-on: ${{ matrix.arch == 'x86_64' && (inputs.macos_intel_runner || 'macos-15-intel') || inputs.macos_runner || 'macos-15' }}
     timeout-minutes: 180
     permissions:
       contents: read
@@ -640,7 +640,7 @@ jobs:
       max-parallel: 1
       matrix:
         include: ${{ fromJSON(inputs.macos_mode == 'native' && '[{"arch":"arm64","targets":"aarch64-apple-darwin"},{"arch":"x86_64","targets":"x86_64-apple-darwin"}]' || '[{"arch":"both","targets":"aarch64-apple-darwin,x86_64-apple-darwin"}]') }}
-    runs-on: ${{ matrix.arch == 'x86_64' && (inputs.macos_intel_runner || 'macos-15-intel') || inputs.macos_runner || 'macos-latest' }}
+    runs-on: ${{ matrix.arch == 'x86_64' && (inputs.macos_intel_runner || 'macos-15-intel') || inputs.macos_runner || 'macos-15' }}
     timeout-minutes: 45
     permissions:
       contents: read
@@ -698,7 +698,7 @@ jobs:
   macos-desktop:
     if: (github.event_name == 'push' && github.ref_type == 'tag') || (github.event_name == 'workflow_dispatch' && inputs.build_scope != 'non-macos')
     needs: [ Vars, macos-qemu, macos-cli, desktop-resources ]
-    runs-on: ${{ inputs.macos_runner || 'macos-latest' }}
+    runs-on: ${{ inputs.macos_runner || 'macos-15' }}
     timeout-minutes: 90
     permissions:
       contents: read

@@ -87,6 +87,9 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(inputs["build_scope"]["options"], ["all", "macos-only", "non-macos"])
         self.assertEqual(inputs["build_scope"]["default"], "all")
         self.assertEqual(inputs["macos_runner"]["options"], ["macos-latest", "macos-15", "macos-26", "xcode-27"])
+        self.assertEqual(inputs["macos_runner"]["default"], "macos-15")
+        for job in ("macos-qemu", "macos-cli", "macos-desktop"):
+            self.assertIn("inputs.macos_runner || 'macos-15'", self.jobs[job]["runs-on"])
         self.assertEqual(inputs["macos_intel_runner"]["options"], ["macos-15-intel", "macos-26-intel"])
         for job in ("Build", "cli", "desktop", "wasm"):
             self.assertEqual(self.jobs[job]["if"], "github.event_name != 'workflow_dispatch' || inputs.build_scope != 'macos-only'")

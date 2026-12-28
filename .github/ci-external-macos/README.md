@@ -96,3 +96,22 @@ exact 40-character commit SHA as an input. It checks the provider's branch and
 commit metadata before calling the shared build. The standard `eink-macos`
 workflow still requires explicit API-supplied SHA and ref. Neither workflow
 has automatic triggers or publishing configured.
+
+## 2026-12-28 test checkpoint
+
+- GitHub Actions on `main` completed `macos-qemu` on macOS 15 ARM64 on
+  run [51823488152](https://github.com/evoll/EInkXT-Emu/actions/runs/51823488152).
+  All four native QEMU archives were uploaded; CLI and Desktop were cancelled.
+  Prefer `macos-15` for the cross-build default while retaining manual runner choices.
+- CircleCI pipeline 1 (`c90ff692-32ec-4b73-9518-418a2d869b7a`) acquired its
+  M4 Pro macOS executor, checked out the exact requested commit
+  `af5c309f37f773b848ec93981db9ef93d65cf1ab`, then failed during Homebrew
+  install: `Cannot link ca-certificates` / `Another version is already linked`.
+  [Read-only diagnosis](https://github.com/evoll/EInkXT-Emu/actions/runs/52363368748).
+- The shared external build now repairs that precise CA formula link conflict
+  using ordinary `brew unlink`, `brew link` and `brew postinstall`, then retries
+  the tools installation once. It does not force-overwrite files or disable TLS.
+  Other errors remain terminal. No remote build is triggered by this correction.
+- Local regression tests exercise the known conflict, unrelated failures, failure
+  of relinking, and a failed retry. A new approved free-only macOS test is still
+  required to verify the fix on the actual executor.
