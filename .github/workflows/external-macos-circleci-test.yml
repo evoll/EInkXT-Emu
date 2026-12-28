@@ -14,7 +14,7 @@ concurrency:
 jobs:
   dispatch:
     # One authorized test, only on the first attempt of the exact transition.
-    if: github.repository == 'evoll/EInkXT-Emu' && github.ref == 'refs/heads/ci/runner-modernization' && github.event.before == 'a74bb8904945a05a1220356336451751129d4ff5' && github.run_attempt == 1
+    if: github.repository == 'evoll/EInkXT-Emu' && github.ref == 'refs/heads/ci/runner-modernization' && github.event.before == 'a057ae9c3477871931f49b2612cd7fa7f005ccd5' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     environment: external-macos-ci-test
@@ -74,40 +74,41 @@ jobs:
           pipelines = request("/api/v3/pipelines", scoped).get("data")
           if not isinstance(pipelines, list) or not any(p.get("id") == pipeline for p in pipelines):
               sys.exit("Configured CircleCI pipeline ID not visible")
-          prior = request("/api/v3/runs", {**scoped, "page[limit]": 10}).get("data")
-          if not isinstance(prior, list) or prior:
-              sys.exit("Existing CircleCI runs must be reconciled before this first test")
-          # The prior v3 request was rejected (HTTP 400) and the project has
-          # zero runs. The documented GitHub OAuth project pipeline endpoint
-          # uses a single branch field instead of independent config/checkout.
+          # The single previous paid-limited/free-tier test ended, and failed
+          # before compiling (Homebrew CA link conflict). Never replay it.
+          previous_run = "c90ff692-32ec-4b73-9518-418a2d869b7a"
           legacy_path = "/api/v2/project/gh/evoll/EInkXT-Emu/pipeline"
-          legacy_runs = request(legacy_path).get("items")
-          if not isinstance(legacy_runs, list) or legacy_runs:
-              sys.exit("Existing OAuth pipelines must be reconciled before submitting")
-          # HTTP 403 confirmed the checkout key was missing. Provision only a
-          # repository-scoped read-only deploy key; never create a user key.
-          keys_path = "/api/v2/project/gh/evoll/EInkXT-Emu/checkout-key"
-          key_list = request(keys_path)
-          keys = key_list.get("items")
-          if key_list.get("next_page_token") or not isinstance(keys, list) or keys:
-              sys.exit("Checkout keys already exist or response is ambiguous; inspect manually")
-          new_key = request(keys_path, body={"type": "deploy-key"})
-          if new_key.get("type") != "deploy-key":
-              sys.exit("Checkout key creation result uncertain; inspect manually")
-          key_list = request(keys_path)
-          keys = key_list.get("items")
-          if key_list.get("next_page_token") or not isinstance(keys, list) or len(keys) != 1 or keys[0].get("type") != "deploy-key" or keys[0].get("preferred") is not True:
-              sys.exit("Could not verify the single repository checkout key")
-          print("Verified one repository-scoped deploy key (no key material logged).")
-          if request(legacy_path).get("items") != [] or request("/api/v3/runs", {**scoped, "page[limit]": 10}).get("data") != []:
-              sys.exit("Run state changed while provisioning key; reconcile before dispatch")
+          def verified_prior():
+              listing = request("/api/v3/runs", {**scoped, "page[limit]": 10})
+              runs = listing.get("data")
+              page = listing.get("page") or {}
+              if not isinstance(runs, list) or len(runs) != 1 or runs[0].get("id") != previous_run or page.get("next_cursor"):
+                  sys.exit("Unexpected CircleCI run history; reconcile, do not dispatch")
+              attrs = request(f"/api/v3/runs/{previous_run}").get("data", {}).get("attributes", {})
+              if attrs.get("phase") != "ended" or attrs.get("current_outcome") != "failed":
+                  sys.exit("Prior run is not confirmed terminal failed")
+              legacy = request(legacy_path)
+              items = legacy.get("items")
+              if legacy.get("next_page_token") or not isinstance(items, list) or len(items) != 1 or items[0].get("id") != previous_run:
+                  sys.exit("Unexpected legacy pipeline history; reconcile manually")
+              prev = request(f"/api/v2/pipeline/{previous_run}")
+              if prev.get("vcs", {}).get("revision") != "af5c309f37f773b848ec93981db9ef93d65cf1ab" or prev.get("vcs", {}).get("branch") != ref:
+                  sys.exit("Prior revision mismatch")
+          verified_prior()
+          # Existing read-only checkout key: never create or change credentials here.
+          keys = request("/api/v2/project/gh/evoll/EInkXT-Emu/checkout-key")
+          items = keys.get("items")
+          if keys.get("next_page_token") or not isinstance(items, list) or len(items) != 1 or items[0].get("type") != "deploy-key" or items[0].get("preferred") is not True:
+              sys.exit("Could not verify existing checkout deploy key")
+          print("Verified terminal previous run and one existing read-only deploy key.")
+          verified_prior()
           body = {"branch": ref, "parameters": {
               "external_macos": True, "expected_sha": sha, "build_ref": ref,
           }}
           print(f"Submitting one macOS test build for {sha} through OAuth API v2; no publishing.")
           result = request(legacy_path, body=body)
           run_id = result.get("id", "")
-          if not re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", run_id):
+          if run_id == previous_run or not re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", run_id):
               sys.exit("Submission result uncertain; reconcile, do not replay")
           print(f"CircleCI run ID: {run_id}")
           with open(os.environ["GITHUB_OUTPUT"], "a") as out:
@@ -148,9 +149,18 @@ jobs:
                   return json.load(response)
           print(f"Monitoring CircleCI run {run_id}; no other provider will be started by this workflow.")
           deadline = time.monotonic() + 135 * 60
+          expected_sha = os.environ.get("GITHUB_SHA")
+          verified_revision = False
           previous = None
           while time.monotonic() < deadline:
               try:
+                  if not verified_revision:
+                      vcs = get(f"/api/v2/pipeline/{run_id}").get("vcs") or {}
+                      if vcs.get("revision") and vcs.get("branch"):
+                          if vcs["revision"] != expected_sha or vcs["branch"] != "ci/runner-modernization":
+                              sys.exit("Remote checkout revision mismatch; reconcile manually")
+                          verified_revision = True
+                          print("Verified exact remote checkout SHA.")
                   data = get(f"/api/v3/runs/{run_id}")["data"]
                   if data.get("id") != run_id:
                       sys.exit("Unexpected run identity")
@@ -163,7 +173,7 @@ jobs:
                   if (phase, outcome) != previous:
                       print(f"CircleCI run phase={phase}, outcome={outcome}")
                       previous = phase, outcome
-                  if phase == "ended":
+                  if phase == "ended" and verified_revision:
                       break
               except urllib.error.HTTPError as error:
                   if error.code not in (404, 429, 500, 502, 503, 504):
