@@ -17,6 +17,10 @@ these observations are not a WASM acceptance result.
   did not reproduce the intentional popup with that seed, despite GPIO
   levels reflecting the presses. Do not make the provisioning seed a
   default until intentional physical factory-mode entry is verified.
+- With the provisioning seed present, holding Power+Up+Down from a paused
+  cold boot opened the stock "Flash from SD card" screen. Power alone
+  reached Language. This establishes that at least one boot gesture reaches
+  stock firmware, but it does not establish the reported factory-mode chord.
 - Actions TLS origin and relay tests passed; the browser diagnostic entered
   the factory SD test during language selection before reaching the network.
   The language confirmation guard now checks a fresh screen, fails closed
