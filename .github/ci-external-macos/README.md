@@ -24,3 +24,53 @@ Before enabling release triggers, implement and validate a single serialized
 dispatch, exact commit verification, artifact retrieval and existing release
 publication checks. A build failure must be investigated before switching
 providers. Keep ordinary pushes and pull requests on GitHub Actions.
+
+## Build and artifact preparation
+
+The root `codemagic.yaml` and `.circleci/config.yml` define one Apple Silicon
+build. Codemagic has no webhook trigger definition. CircleCI requires an
+explicit boolean pipeline parameter (false by default) and accepts only
+version tags or the designated test branch. Disable automatic triggering
+in the providers' project settings as well.
+
+The common build script checks the exact commit before compiling, uses the
+existing thin binary and universal packaging scripts, and stages seven
+packages with a SHA-256 manifest. The test branch uses a gSHA version name.
+No external job contains GitHub release credentials or publishing steps.
+The archive manifest can be checked locally with:
+```sh
+python3 .github/ci-external-macos/artifacts.py verify --output external-macos-dist --sha EXPECTED_SHA --ref VERSION_TAG
+```
+
+The build process is capped at 110 minutes with a 10-minute reservation
+buffer (minimum reservation 120 minutes). This is only an initial budget
+estimate, not a measured runtime or a guarantee about billing. Provider
+free-only limits and disabled overage remain mandatory. A cold build may
+exceed the time cap. Do not retry blindly or switch after a compilation
+failure.
+
+The API request planner is read-only. It uses a verified balance snapshot,
+selects one provider and produces its request body without any credentials.
+It rejects ordinary branch builds and requires the precise SHA and a
+120-minute reservation. For Codemagic use the app ID, for CircleCI the
+pipeline definition ID (and project ID for GitHub OAuth).
+
+```sh
+python3 .github/ci-external-macos/request_plan.py --ref ci/runner-modernization --sha EXPECTED_SHA --reserve-minutes 120 < verified-settings.json
+```
+
+Actual authenticated dispatch, durable reservations/idempotency, remote
+status and commit verification, artifact download, and release attachment
+are not enabled yet. Verify provider configuration and free-only billing
+before the first real build. Tests use synthetic provider balances and
+files; neither platform's macOS execution has yet been tested.
+
+References:
+- https://docs.codemagic.io/rest-api/builds/
+- https://help.codemagic.io/articles/8304243676-how-do-i-trigger-builds-and-pass-dynamic-configuration-using-the-codemagic-api-v3
+- https://circleci.com/docs/guides/orchestrate/triggers-overview/
+- https://circleci.com/docs/guides/execute/using-macos/
+
+During preparation, the GitHub-hosted macOS jobs run on version-tag pushes or
+explicit manual dispatches only. External release automation remains disabled.
+Ordinary pushes and pull requests continue Windows, Linux and WASM CI.

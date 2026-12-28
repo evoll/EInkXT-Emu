@@ -549,7 +549,7 @@ jobs:
 
   # Cross-build the two native QEMU architectures on Apple Silicon.
   macos-qemu:
-    if: github.event_name != 'workflow_dispatch' || inputs.build_scope != 'non-macos'
+    if: (github.event_name == 'push' && github.ref_type == 'tag') || (github.event_name == 'workflow_dispatch' && inputs.build_scope != 'non-macos')
     needs: [ Vars ]
     strategy:
       fail-fast: false
@@ -633,7 +633,7 @@ jobs:
 
   # CLI remains independent of QEMU; cross-build or native architecture matrix.
   macos-cli:
-    if: github.event_name != 'workflow_dispatch' || inputs.build_scope != 'non-macos'
+    if: (github.event_name == 'push' && github.ref_type == 'tag') || (github.event_name == 'workflow_dispatch' && inputs.build_scope != 'non-macos')
     needs: [ Vars ]
     strategy:
       fail-fast: false
@@ -696,7 +696,7 @@ jobs:
 
   # Desktop alone merges the already packaged native slices into Universal 2.
   macos-desktop:
-    if: github.event_name != 'workflow_dispatch' || inputs.build_scope != 'non-macos'
+    if: (github.event_name == 'push' && github.ref_type == 'tag') || (github.event_name == 'workflow_dispatch' && inputs.build_scope != 'non-macos')
     needs: [ Vars, macos-qemu, macos-cli, desktop-resources ]
     runs-on: ${{ inputs.macos_runner || 'macos-latest' }}
     timeout-minutes: 90
@@ -1035,6 +1035,7 @@ jobs:
           python3 .github/workflows/scripts/test-release-assets.py -v
           python3 .github/workflows/scripts/test-ci-contract.py -v
           python3 .github/workflows/scripts/test-macos-retry-plan.py -v
+          python3 -m unittest discover -s .github/ci-external-macos -v
       - name: Test browser modules and shared front end
         run: node --test eink-qemu/wasm/web/*.test.mjs eink-qemu/tests/*.mjs
       - name: Test optional TLS relay

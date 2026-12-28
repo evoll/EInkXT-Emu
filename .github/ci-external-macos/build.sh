@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# Shared build for an explicitly selected external macOS provider.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+: "${EXPECTED_SHA:?Expected exact commit SHA}"
+: "${BUILD_REF:?Version tag or ci/runner-modernization}"
+[[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]
+[[ "$(git rev-parse HEAD)" == "$EXPECTED_SHA" ]]
+if [[ "$BUILD_REF" == ci/runner-modernization ]]; then
+    export VERSION="g${EXPECTED_SHA:0:8}"
+else
+    [[ "$BUILD_REF" =~ ^[0-9]+\.[0-9]+\.[0-9]+[A-Za-z0-9._+-]*$ ]]
+    git fetch --no-tags origin "refs/tags/$BUILD_REF"
+    [[ "$(git rev-parse 'FETCH_HEAD^{commit}')" == "$EXPECTED_SHA" ]]
+    export VERSION="${BUILD_REF//-/_}"
+fi
+export GITHUB_REPOSITORY=evoll/EInkXT-Emu
+export MACOSX_DEPLOYMENT_TARGET=12.3
+export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_UPGRADE=1
+export RUNNER_TEMP="$(mktemp -d)"
+trap 'rm -rf "$RUNNER_TEMP"' EXIT
+[[ "$(uname -s)" == Darwin && "$(uname -m)" == arm64 ]]
+sw_vers
+xcodebuild -version
+xcrun --show-sdk-version
+if ! arch -x86_64 /usr/bin/true; then
+    sudo softwareupdate --install-rosetta --agree-to-license
+fi
+arch -x86_64 /usr/bin/true
+
+brew install cmake ninja pkgconf meson autoconf automake libtool autoconf-archive dosfstools node@24
+export PATH="$(brew --prefix node@24)/bin:$HOME/.cargo/bin:$PATH"
+node -e 'if (process.versions.node.split(".")[0] !== "24") process.exit(1)'
+if ! command -v rustup >/dev/null; then
+    brew install rustup
+fi
+rustup toolchain install 1.101.0 --profile minimal --target aarch64-apple-darwin,x86_64-apple-darwin
+export RUSTUP_TOOLCHAIN=1.101.0
+npm install --global pnpm@12.5.1
+
+bash scripts/ci/macos-universal/build-qemu.sh both
+python3 scripts/ci/macos-universal/package.py qemu --work "$RUNNER_TEMP/eink-universal" --arch both
+(
+    cd eink-qemu/desktop
+    for target in aarch64-apple-darwin x86_64-apple-darwin; do
+        cargo build --locked --release -p eink-qemu-cli --target "$target"
+        cargo test --locked -p eink-qemu-cli --target "$target"
+    done
+)
+python3 scripts/ci/macos-universal/package.py cli --arch both
+mkdir "$RUNNER_TEMP/macos-dist"
+find release-dist -name '*.tar.xz' -exec cp '{}' "$RUNNER_TEMP/macos-dist/" \;
+sh eink-qemu/desktop/scripts/prepare-resources.sh
+python3 scripts/ci/macos-universal/stage.py "$RUNNER_TEMP/macos-dist" "$RUNNER_TEMP/eink-desktop-slices"
+(
+    cd eink-qemu/desktop
+    pnpm install --frozen-lockfile
+    # Build with the same tests and packaging contract as GitHub Actions.
+    tests=()
+    for test in ../tests/*.mjs; do
+        [[ "$test" == ../tests/test_sd_erase.mjs ]] || tests+=("$test")
+    done
+    node --test "${tests[@]}"
+    pnpm exec tsc --noEmit
+    cargo test --workspace
+    pnpm tauri build --target universal-apple-darwin --bundles app,dmg \
+        --config src-tauri/tauri.bundle.conf.json \
+        --config '{"build":{"beforeBuildCommand":"pnpm build:web"}}'
+    app=target/universal-apple-darwin/release/bundle/macos/EInkXT-Emu.app
+    executable=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Contents/Info.plist")
+    for binary in "$app/Contents/MacOS/$executable" "$app/Contents/MacOS/eink-qemu" \
+        "$app/Contents/Resources/qemu/bin/qemu-system-xtensa" \
+        "$app/Contents/Resources/qemu/bin/qemu-system-riscv32" \
+        "$app/Contents/Resources/qemu/plugins/libheaptrace.dylib"; do
+        lipo "$binary" -verify_arch arm64 x86_64
+    done
+    codesign --verify --deep --strict "$app"
+    for cpu in arm64 x86_64; do
+        arch "-$cpu" "$app/Contents/MacOS/eink-qemu" --version
+        for qemu in qemu-system-xtensa qemu-system-riscv32; do
+            arch "-$cpu" "$app/Contents/Resources/qemu/bin/$qemu" -machine none -netdev help | grep vmnet-bridged
+        done
+        EINK_SMOKE_ARCH="$cpu" python3 ../../.github/workflows/scripts/smoke-bundled-qemu.py "$app/Contents/Resources/qemu"
+    done
+)
+python3 scripts/ci/macos-universal/package.py desktop
+python3 .github/ci-external-macos/artifacts.py collect --source release-dist --output external-macos-dist --sha "$EXPECTED_SHA" --ref "$BUILD_REF"

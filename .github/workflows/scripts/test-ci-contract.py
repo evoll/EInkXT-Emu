@@ -91,7 +91,7 @@ class WorkflowTests(unittest.TestCase):
         for job in ("Build", "cli", "desktop", "wasm"):
             self.assertEqual(self.jobs[job]["if"], "github.event_name != 'workflow_dispatch' || inputs.build_scope != 'macos-only'")
         for job in ("macos-qemu", "macos-cli", "macos-desktop"):
-            self.assertEqual(self.jobs[job]["if"], "github.event_name != 'workflow_dispatch' || inputs.build_scope != 'non-macos'")
+            self.assertEqual(self.jobs[job]["if"], "(github.event_name == 'push' && github.ref_type == 'tag') || (github.event_name == 'workflow_dispatch' && inputs.build_scope != 'non-macos')")
         for job in ("Vars", "desktop-resources"):
             self.assertNotIn("if", self.jobs[job])
 

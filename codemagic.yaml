@@ -1,0 +1,16 @@
+# No webhook triggers. This workflow is explicitly started by the coordinator.
+workflows:
+  eink-macos:
+    name: EInkXT-Emu macOS Universal 2
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+    environment:
+      xcode: '26.6'
+      vars:
+        EXPECTED_SHA: ""
+        BUILD_REF: ""
+    scripts:
+      - name: Build and verify macOS packages
+        script: python3 .github/ci-external-macos/run_limited.py
+    artifacts:
+      - external-macos-dist/*
