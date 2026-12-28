@@ -7,10 +7,36 @@ workflows:
     environment:
       xcode: '26.6'
       vars:
-        EXPECTED_SHA: ""
-        BUILD_REF: ""
+        EXPECTED_SHA: "UNSET"
+        BUILD_REF: "UNSET"
     scripts:
       - name: Build and verify macOS packages
         script: python3 .github/ci-external-macos/run_limited.py
+    artifacts:
+      - external-macos-dist/*
+
+  # UI-only smoke build: no trigger, no credentials and no release publishing.
+  # Production requests still require explicit SHA and ref overrides.
+  eink-macos-test:
+    name: EInkXT-Emu macOS Universal 2 (isolated test)
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+    inputs:
+      expected_sha:
+        description: Exact 40-character commit SHA on ci/runner-modernization
+        type: string
+    environment:
+      xcode: '26.6'
+      vars:
+        EXPECTED_SHA: ${{ inputs.expected_sha }}
+        BUILD_REF: ci/runner-modernization
+    scripts:
+      - name: Build and verify macOS packages (test branch only)
+        script: |
+          set -eu
+          test "${CM_TRIGGER_SOURCE:-}" = api
+          test "${CM_BRANCH:-}" = ci/runner-modernization
+          test "${CM_COMMIT:-}" = "$EXPECTED_SHA"
+          python3 .github/ci-external-macos/run_limited.py
     artifacts:
       - external-macos-dist/*
