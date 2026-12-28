@@ -1,0 +1,167 @@
+name: External macOS - CircleCI isolated test
+on:
+  push:
+    branches:
+      - ci/runner-modernization
+    paths:
+      - .github/workflows/external-macos-circleci-test.yml
+
+permissions: {}
+concurrency:
+  group: external-macos-ci-test
+  cancel-in-progress: false
+
+jobs:
+  dispatch:
+    # One authorized test, only on the first attempt of the exact transition.
+    if: github.repository == 'evoll/EInkXT-Emu' && github.ref == 'refs/heads/ci/runner-modernization' && github.event.before == '76e44867ebd03d817fdf43b4ad261706f960273a' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: external-macos-ci-test
+    outputs:
+      run_id: ${{ steps.submit.outputs.run_id }}
+    steps:
+      - name: Submit exactly one isolated CircleCI build
+        id: submit
+        env:
+          CIRCLECI_TOKEN: ${{ secrets.CIRCLECI_TOKEN }}
+        run: |
+          python3 -u - <<'PY'
+          import json, os, re, sys, urllib.error, urllib.parse, urllib.request
+
+          project = "7279e5ea-1b4b-4183-82ec-3b35b53cc8b2"
+          pipeline = "1f04ac00-4af6-5e80-9340-e69a863852d1"
+          ref = "ci/runner-modernization"
+          sha = os.environ.get("GITHUB_SHA", "")
+          token = os.environ.get("CIRCLECI_TOKEN")
+          if not token or not re.fullmatch(r"[a-f0-9]{40}", sha):
+              sys.exit("Missing token or invalid commit SHA")
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  return None
+          client = urllib.request.build_opener(NoRedirect())
+          scoped = {"filter[project_id]": project}
+          def request(path, query=None, body=None):
+              url = "https://circleci.com" + path
+              if query:
+                  url += "?" + urllib.parse.urlencode(query)
+              method = "POST" if body is not None else "GET"
+              req = urllib.request.Request(url, method=method, headers={
+                  "Authorization": "Bearer " + token,
+                  "Accept": "application/json",
+                  "Content-Type": "application/json",
+              }, data=json.dumps(body).encode() if body is not None else None)
+              try:
+                  with client.open(req, timeout=30) as response:
+                      if response.status != (201 if method == "POST" else 200):
+                          sys.exit("Unexpected CircleCI HTTP status; reconcile before retry")
+                      return json.load(response)
+              except urllib.error.HTTPError as error:
+                  sys.exit(f"CircleCI {method} returned HTTP {error.code}; no automatic retry")
+              except (OSError, ValueError):
+                  sys.exit(f"CircleCI {method} result uncertain; reconcile before retry")
+          canonical = request("/api/v2/project/gh/evoll/EInkXT-Emu")
+          if canonical.get("id") != project:
+              sys.exit("CircleCI project ID mismatch")
+          pipelines = request("/api/v3/pipelines", scoped).get("data")
+          if not isinstance(pipelines, list) or not any(p.get("id") == pipeline for p in pipelines):
+              sys.exit("Configured CircleCI pipeline ID not visible")
+          prior = request("/api/v3/runs", {**scoped, "page[limit]": 10}).get("data")
+          if not isinstance(prior, list) or prior:
+              sys.exit("Existing CircleCI runs must be reconciled before this first test")
+          body = {"data": {"attributes": {
+              "config": {"branch": ref}, "checkout": {"branch": ref},
+              "parameters": {"external_macos": True, "expected_sha": sha, "build_ref": ref},
+          }, "references": {"pipeline": {"id": pipeline}}}}
+          print(f"Submitting one macOS test build for {sha}; no publishing.")
+          result = request("/api/v3/runs", scoped, body)
+          run_id = result.get("data", {}).get("id", "")
+          if not re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", run_id):
+              sys.exit("Submission result uncertain; reconcile, do not replay")
+          print(f"CircleCI run ID: {run_id}")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              print(f"run_id={run_id}", file=out)
+          PY
+
+  monitor:
+    needs: dispatch
+    runs-on: ubuntu-24.04
+    timeout-minutes: 145
+    environment: external-macos-ci-test
+    steps:
+      - name: Follow CircleCI run and report artifacts (GET only)
+        env:
+          CIRCLECI_TOKEN: ${{ secrets.CIRCLECI_TOKEN }}
+          CIRCLECI_RUN_ID: ${{ needs.dispatch.outputs.run_id }}
+        run: |
+          python3 -u - <<'PY'
+          import json, os, re, sys, time, urllib.error, urllib.parse, urllib.request
+
+          token = os.environ.get("CIRCLECI_TOKEN")
+          run_id = os.environ.get("CIRCLECI_RUN_ID", "")
+          uuid = re.compile(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
+          if not token or not uuid.fullmatch(run_id):
+              sys.exit("Missing token or invalid run ID")
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  return None
+          client = urllib.request.build_opener(NoRedirect())
+          def get(path, query=None):
+              url = "https://circleci.com" + path
+              if query:
+                  url += "?" + urllib.parse.urlencode(query)
+              req = urllib.request.Request(url, method="GET", headers={
+                  "Authorization": "Bearer " + token, "Accept": "application/json",
+              })
+              with client.open(req, timeout=30) as response:
+                  return json.load(response)
+          print(f"Monitoring CircleCI run {run_id}; no other provider will be started by this workflow.")
+          deadline = time.monotonic() + 135 * 60
+          previous = None
+          while time.monotonic() < deadline:
+              try:
+                  data = get(f"/api/v3/runs/{run_id}")["data"]
+                  if data.get("id") != run_id:
+                      sys.exit("Unexpected run identity")
+                  attrs = data.get("attributes", {})
+                  phase, outcome = attrs.get("phase"), attrs.get("current_outcome")
+                  if phase not in ("queued", "held", "started", "ended"):
+                      sys.exit("Unknown run phase; reconcile manually")
+                  if outcome not in (None, "succeeded", "failed", "canceled", "errored", "not_run", "unauthorized"):
+                      sys.exit("Unknown run outcome; reconcile manually")
+                  if (phase, outcome) != previous:
+                      print(f"CircleCI run phase={phase}, outcome={outcome}")
+                      previous = phase, outcome
+                  if phase == "ended":
+                      break
+              except urllib.error.HTTPError as error:
+                  if error.code not in (404, 429, 500, 502, 503, 504):
+                      sys.exit(f"Monitoring failed: HTTP {error.code}; reconcile manually")
+                  print(f"Temporary read problem HTTP {error.code}; waiting.")
+              except (OSError, ValueError, KeyError):
+                  print("Temporary read problem; waiting.")
+              time.sleep(45)
+          else:
+              sys.exit("Monitor deadline reached; reconcile remote run before any new build")
+          if outcome != "succeeded":
+              sys.exit(f"CircleCI test finished: {outcome}")
+          workflows = get("/api/v3/workflows", {"filter[run_id]": run_id}).get("data", [])
+          jobs = []
+          for workflow in workflows:
+              wid = workflow.get("id", "")
+              if not uuid.fullmatch(wid):
+                  sys.exit("Unexpected workflow ID")
+              jobs.extend(get("/api/v3/jobs", {"filter[workflow_id]": wid}).get("data", []))
+          artifact_count = 0
+          for job in jobs:
+              jid = job.get("id", "")
+              if not uuid.fullmatch(jid):
+                  sys.exit("Unexpected job ID")
+              artifacts = get(f"/api/v3/jobs/{jid}/artifacts").get("data", [])
+              artifact_count += len(artifacts)
+              print(f"CircleCI job {jid}: {len(artifacts)} artifacts")
+          print(f"CircleCI total artifacts: {artifact_count}")
+          if artifact_count < 8:
+              sys.exit("Expected seven packages and manifest; inspect artifact list")
+          print("Build succeeded; artifact hashes still require independent verification.")
+          PY
