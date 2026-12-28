@@ -8,7 +8,7 @@ from ledger import Ledger
 SHA = "a" * 40
 OTHER = "b" * 40
 TEST = "ci/runner-modernization"
-CONFIG = {"codemagic_app_id": "test-app", "circleci_pipeline_id": "test-pipeline"}
+CONFIG = {"codemagic_app_id": "test-app", "circleci_project_slug": "gh/evoll/EInkXT-Emu"}
 def budget(minutes):
     return {"remaining_minutes": minutes, "verified": True, "paid_overage_disabled": True}
 

@@ -52,18 +52,18 @@ failure.
 The API request planner is read-only. It uses a verified balance snapshot,
 selects one provider and produces its request body without any credentials.
 It rejects ordinary branch builds and requires the precise SHA and a
-120-minute reservation. For Codemagic use the app ID, for CircleCI the
-pipeline definition ID (and project ID for GitHub OAuth).
+120-minute reservation. For Codemagic use the app ID; CircleCI uses the verified GitHub OAuth
+v2 project slug `gh/evoll/EInkXT-Emu` (the v3 trigger returned HTTP 400).
 
 ```sh
 python3 .github/ci-external-macos/request_plan.py --ref ci/runner-modernization --sha EXPECTED_SHA --reserve-minutes 120 < verified-settings.json
 ```
 
-Actual authenticated dispatch, durable reservations/idempotency, remote
-status and commit verification, artifact download, and release attachment
-are not enabled yet. Verify provider configuration and free-only billing
-before the first real build. Tests use synthetic provider balances and
-files; neither platform's macOS execution has yet been tested.
+Production authenticated dispatch and durable reservations/idempotency are
+not enabled. An isolated CircleCI test verifies provider dispatch, remote
+status and commit identity; artifact download runs only on successful
+completion. Release attachment remains disabled. Verify free-only billing
+before every real build. Codemagic execution is not yet verified.
 
 References:
 - https://docs.codemagic.io/rest-api/builds/
@@ -144,7 +144,7 @@ logs the before/after Homebrew version, and keeps the narrow CA recovery.
 No global formula upgrade or security bypass is used. Update failure stops the
 build, and an unrelated installation error remains terminal. Local mocked tests
 verify ordering and failure behavior (40 external CI tests + 6 contract tests).
-No third external macOS build has been submitted; live validation remains pending.
+The third isolated external test was subsequently submitted; see below.
 
 ## Migration overview (before vs after)
 
@@ -175,3 +175,16 @@ job duration of 78.6 seconds (not a billing total). The monitor verifies exact
 revision and package content on success. No release publishing is enabled for
 this test. Codemagic accepted the repository connection but its branch selector
 still did not finish loading; no simultaneous build was started there.
+
+## Late release attachment (offline, not enabled)
+
+`late_release.py` checks the existing published base release, exact tag-to-commit
+identity, full external package manifest, and terminal state of original tag
+builds. It appends only missing macOS packages, preserves already uploaded
+packages even if an external rebuild differs, and regenerates the canonical
+checksum after verifying all expected release assets. Applying requires an
+explicit workflow dispatch on the exact version tag. No active workflow invokes
+this write path: it must be enabled only after a real external build passes and
+under the same per-tag serialization lock as release publication. The offline
+suite (49 external tests and 6 workflow contract tests) covers success, wrong
+identity, missing base, active original builds, tampering, and idempotent retry.

@@ -4,7 +4,6 @@ import argparse
 import json
 import re
 import sys
-from urllib.parse import urlencode
 
 from artifacts import version_for
 from router import choose
@@ -18,7 +17,7 @@ def identifier(value):
 
 def plan(budgets, required_minutes, ref, sha, config):
     version_for(ref, sha)
-    if required_minutes < 120:
+    if type(required_minutes) is not int or required_minutes < 120:
         raise ValueError("Reserve at least 120 minutes for the full build")
     provider = choose(budgets, required_minutes)
     if provider == "none":
@@ -30,15 +29,16 @@ def plan(budgets, required_minutes, ref, sha, config):
                 "url": f"https://api.codemagic.io/api/v3/apps/{app}/builds",
                 "body": {"workflowId": "eink-macos", key: ref,
                          "environment": {"variables": {"EXPECTED_SHA": sha, "BUILD_REF": ref}}}}
-    pipeline = identifier(config.get("circleci_pipeline_id"))
-    url = "https://circleci.com/api/v3/runs"
-    if config.get("circleci_project_id"):
-        url += "?" + urlencode({"filter[project_id]": identifier(config["circleci_project_id"])})
-    return {"provider": provider, "method": "POST", "url": url,
-            "body": {"data": {"attributes": {
-                "config": {key: ref}, "checkout": {key: ref},
-                "parameters": {"external_macos": True, "expected_sha": sha, "build_ref": ref}},
-                "references": {"pipeline": {"id": pipeline}}}}}
+    # This project uses GitHub OAuth, for which the V2 project pipeline
+    # endpoint is the one confirmed by the isolated macOS tests. The V3 run
+    # endpoint previously rejected the request. Do not silently substitute it.
+    slug = config.get("circleci_project_slug")
+    if slug != "gh/evoll/EInkXT-Emu":
+        raise ValueError("Unverified CircleCI OAuth project slug")
+    return {"provider": provider, "method": "POST",
+            "url": f"https://circleci.com/api/v2/project/{slug}/pipeline",
+            "body": {key: ref, "parameters": {"external_macos": True,
+                                              "expected_sha": sha, "build_ref": ref}}}
 
 
 def main():

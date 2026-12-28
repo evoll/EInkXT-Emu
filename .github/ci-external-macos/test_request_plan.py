@@ -2,8 +2,7 @@ import unittest
 import request_plan as m
 
 SHA = "a" * 40
-CONFIG = {"codemagic_app_id": "test-app", "circleci_pipeline_id": "test-pipeline",
-          "circleci_project_id": "test-project"}
+CONFIG = {"codemagic_app_id": "test-app", "circleci_project_slug": "gh/evoll/EInkXT-Emu"}
 
 
 def budget(minutes):
@@ -20,11 +19,24 @@ class RequestPlanTests(unittest.TestCase):
 
     def test_fallback_test_branch(self):
         plan = m.plan({"codemagic": budget(20), "circleci": budget(150)}, 120, "ci/runner-modernization", SHA, CONFIG)
-        body = plan["body"]["data"]["attributes"]
+        body = plan["body"]
         self.assertEqual(plan["provider"], "circleci")
-        self.assertEqual(body["checkout"], {"branch": "ci/runner-modernization"})
+        self.assertEqual(plan["url"], "https://circleci.com/api/v2/project/gh/evoll/EInkXT-Emu/pipeline")
+        self.assertEqual(body["branch"], "ci/runner-modernization")
+        self.assertNotIn("tag", body)
         self.assertEqual(body["parameters"]["expected_sha"], SHA)
         self.assertTrue(body["parameters"]["external_macos"])
+
+    def test_oauth_release_tag(self):
+        plan = m.plan({"circleci": budget(150)}, 120, "0.9.9", SHA, CONFIG)
+        self.assertEqual(plan["body"]["tag"], "0.9.9")
+        self.assertNotIn("branch", plan["body"])
+        self.assertEqual(plan["body"]["parameters"]["build_ref"], "0.9.9")
+
+    def test_circleci_only_verified_project(self):
+        for config in ({}, {"circleci_project_slug": "gh/other/repo"}):
+            with self.subTest(config=config), self.assertRaises(ValueError):
+                m.plan({"circleci": budget(150)}, 120, "0.9.9", SHA, config)
 
     def test_insufficient_reservation(self):
         with self.assertRaises(ValueError):
