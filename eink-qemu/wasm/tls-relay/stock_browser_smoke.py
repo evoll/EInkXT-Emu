@@ -90,10 +90,10 @@ class StockBrowser:
         print(f"{step}: {text[:300]}", flush=True)
         return image, labels, text
 
-    def key(self, name):
+    def key(self, name, hold_ms=250):
         # A real pointer hold, not a synthetic guest key or patched firmware.
         button = self.page.locator(f'#keys button[data-key="{name}"]')
-        button.click(delay=250, timeout=10000)
+        button.click(delay=hold_ms, timeout=10000)
         self.page.wait_for_timeout(1400)
 
     def wait_screen(self, step, predicate, timeout=90):
@@ -171,20 +171,61 @@ class StockBrowser:
         return (ImageStat.Stat(image.crop((25, 550, 55, 1120))).mean[0] > 215
                 and ImageStat.Stat(image.crop((905, 550, 935, 1120))).mean[0] > 215)
 
+    @staticmethod
+    def language_confirmation(image):
+        # The second, ordinary language dialog is different from the factory
+        # modal: two horizontal buttons and English in the dialog body.
+        # OCR only the actual dialog, not the underlying language list.
+        def mean(box):
+            return ImageStat.Stat(image.crop(box)).mean[0]
+
+        if not (mean((72, 620, 84, 970)) < 180
+                and mean((876, 620, 890, 970)) < 180
+                and mean((100, 830, 850, 850)) < 205):
+            return None
+
+        def read(box):
+            crop = image.crop(box)
+            if ImageStat.Stat(crop).mean[0] < 130:
+                crop = ImageOps.invert(crop)
+            encoded = io.BytesIO()
+            crop.save(encoded, format="PNG")
+            return subprocess.run(
+                ["tesseract", "stdin", "stdout", "--psm", "6"],
+                input=encoded.getvalue(), check=True, capture_output=True,
+                timeout=15,
+            ).stdout.decode("utf-8").casefold().split()
+
+        left, right = (100, 860, 450, 970), (510, 860, 840, 970)
+        if (read((100, 645, 650, 815)) != ["language", "english"]
+                or read(left) != ["cancel"] or read(right) != ["confirm"]):
+            return None
+        if mean(left) < 115 and mean(right) > 180:
+            return "cancel"
+        if mean(right) < 115 and mean(left) > 180:
+            return "confirm"
+        return None
+
     def setup(self):
         def home(text):
             return "bookshelf" in text and "settings" in text
-        for _ in range(8):
+        for _ in range(16):
             image, _, text = self.wait_screen(
                 "first-boot", lambda t: home(t) or
                 ("language" in t and "english" in t) or
-                "first use" in t or "scan to open" in t,
+                "first use" in t or "scan to open" in t or
+                "scan to set up" in t or "quick start" in t,
                 timeout=150,
             )
             if home(text):
                 return
             if "language" in text and "english" in text:
-                if self.factory_overlay(image):
+                confirmation = self.language_confirmation(image)
+                if confirmation == "confirm":
+                    self.key("Confirm")
+                elif confirmation == "cancel":
+                    self.key("Down")
+                elif self.factory_overlay(image):
                     print("Factory-mode overlay reproduced without input; dismissing with Back", flush=True)
                     self.key("Back")
                 elif self.normal_language_screen(text) and self.clean_language_page(image):
@@ -204,8 +245,14 @@ class StockBrowser:
                     # OCR may omit accents or a row during a screen refresh.
                     # Never confirm a menu when the overlay status is uncertain.
                     self.page.wait_for_timeout(2000)
-            else:
+            elif "quick start" in text and "hold back" in text and "skip" in text:
+                self.key("Back", hold_ms=2500)
+            elif "scan to set up" in text and "skip" in text:
+                self.key("Confirm")
+            elif "first use" in text or "scan to open" in text:
                 self.key("Back")
+            else:
+                self.page.wait_for_timeout(2000)
         raise RuntimeError("Initial setup did not reach Home")
 
     def update_check(self):
