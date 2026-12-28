@@ -73,6 +73,28 @@ jobs:
                           for i, v in enumerate(obj[:50]):
                               scan(v, path + "/" + str(i), depth+1)
                   scan(record, "v3")
+                  executions = record.get("data", {}).get("attributes", {}).get("parallel_executions", [])
+                  for i, execution in enumerate(executions):
+                      for index, step in enumerate(execution.get("steps", [])):
+                          if step.get("name") != "Build and verify macOS packages" or step.get("exit_code") in (None, 0):
+                              continue
+                          step_num = step.get("step_num", step.get("number", index))
+                          if not isinstance(step_num, int):
+                              continue
+                          for stream in ("stdout", "stderr"):
+                              path = "/api/v3/jobs/" + jid + "/" + stream
+                              query = {"filter[execution]": i, "filter[step_num]": step_num}
+                              req = urllib.request.Request("https://circleci.com" + path + "?" + urllib.parse.urlencode(query), method="GET", headers={"Authorization": "Bearer " + token, "Accept": "*/*"})
+                              try:
+                                  with client.open(req, timeout=30) as resp:
+                                      raw = resp.read(262144).decode("utf-8", "replace")
+                                  raw = raw.replace(token, "[redacted]")
+                                  # Never display URLs with queries or likely credential lines.
+                                  raw = re.sub(r"https?://[^\\s\"<>]+", "[url]", raw)
+                                  lines = [line for line in raw.splitlines() if not re.search(r"(?i)token|password|credential|private.key|authorization|secret|ssh-rsa", line)]
+                                  report("Failed build " + stream, "\\n".join(lines[-40:])[-5000:])
+                              except urllib.error.HTTPError as error:
+                                  print(f"Step log GET failed: HTTP {error.code}")
                   number = job.get("job_number")
                   if isinstance(number, int) and number > 0:
                       scan(get("/api/v2/project/" + project + "/job/" + str(number)), "v2")
