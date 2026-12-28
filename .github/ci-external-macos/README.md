@@ -115,3 +115,20 @@ has automatic triggers or publishing configured.
 - Local regression tests exercise the known conflict, unrelated failures, failure
   of relinking, and a failed retry. A new approved free-only macOS test is still
   required to verify the fix on the actual executor.
+
+## CircleCI retest and read-only package verification
+
+- Retest build revision `392c1e4296d7f564441fbd13fb41a9814ea2ee77`, CircleCI pipeline ID
+  `f2bc41a0-5528-427b-94c6-c03dcbd858cb`.
+  [Dispatch/monitor](https://github.com/evoll/EInkXT-Emu/actions/runs/52365192351).
+  The existing run was submitted once, only after the previous run ended.
+- `circleci_artifacts.py` checks the successful workflow/job and exact pipeline
+  identity, rejects extra/duplicate/unsafe paths, downloads the manifest first,
+  verifies each file size and SHA-256, and writes the verified directory only when
+  the complete set matches. Only known CircleCI artifact hosts are accepted;
+  the Circle-Token is never forwarded to redirects. Unsupported hosts fail closed.
+- The isolated verification workflow only reads the already submitted run. It
+  does not dispatch, change account settings, attach release assets, or start
+  Codemagic. No external build result is yet assumed successful.
+- Local tests: `python3 -m unittest discover -s .github/ci-external-macos -v`
+  (37 tests) and `python3 .github/workflows/scripts/test-ci-contract.py -v` (6 tests).

@@ -1,0 +1,75 @@
+name: External macOS - CircleCI verify packages
+on:
+  push:
+    branches:
+      - ci/runner-modernization
+    paths:
+      - .github/workflows/external-macos-circleci-verify.yml
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 'evoll/EInkXT-Emu' && github.ref == 'refs/heads/ci/runner-modernization' && github.event.before == '392c1e4296d7f564441fbd13fb41a9814ea2ee77' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 145
+    environment: external-macos-ci-test
+    env:
+      CIRCLECI_RUN_ID: f2bc41a0-5528-427b-94c6-c03dcbd858cb
+      EXPECTED_SHA: 392c1e4296d7f564441fbd13fb41a9814ea2ee77
+      BUILD_REF: ci/runner-modernization
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Wait for existing CircleCI run (GET only)
+        env:
+          CIRCLECI_TOKEN: ${{ secrets.CIRCLECI_TOKEN }}
+        run: |
+          python3 -u - <<'PY'
+          import json, os, sys, time, urllib.error, urllib.request
+          token = os.environ.get("CIRCLECI_TOKEN")
+          run_id = os.environ["CIRCLECI_RUN_ID"]
+          if not token:
+              sys.exit("CircleCI token missing")
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  return None
+          client = urllib.request.build_opener(NoRedirect())
+          deadline = time.monotonic() + 130 * 60
+          previous = None
+          while time.monotonic() < deadline:
+              try:
+                  req = urllib.request.Request("https://circleci.com/api/v3/runs/" + run_id, method="GET", headers={"Authorization": "Bearer " + token, "Accept": "application/json"})
+                  with client.open(req, timeout=30) as resp:
+                      data = json.load(resp)["data"]
+                  if data.get("id") != run_id:
+                      sys.exit("CircleCI run identity mismatch")
+                  attrs = data.get("attributes", {})
+                  phase, outcome = attrs.get("phase"), attrs.get("current_outcome")
+                  if phase not in ("queued", "held", "started", "ended"):
+                      sys.exit("Unknown CircleCI run phase")
+                  if (phase, outcome) != previous:
+                      print(f"Existing run phase={phase}, outcome={outcome}")
+                      previous = phase, outcome
+                  if phase == "ended":
+                      if outcome != "succeeded":
+                          sys.exit("Existing run did not succeed; nothing to download")
+                      break
+              except urllib.error.HTTPError as error:
+                  if error.code not in (404, 429, 500, 502, 503, 504):
+                      sys.exit(f"Read failed: HTTP {error.code}")
+              except (OSError, ValueError, KeyError):
+                  print("Temporary read problem; waiting")
+              time.sleep(60)
+          else:
+              sys.exit("Verification deadline reached; no new run submitted")
+          PY
+      - name: Download and independently verify seven packages
+        env:
+          CIRCLECI_TOKEN: ${{ secrets.CIRCLECI_TOKEN }}
+        run: |
+          python3 .github/ci-external-macos/circleci_artifacts.py \
+            --run-id "$CIRCLECI_RUN_ID" --sha "$EXPECTED_SHA" --ref "$BUILD_REF" \
+            --output "$RUNNER_TEMP/verified-circleci-macos"
+      - name: Report verified manifest
+        run: cat "$RUNNER_TEMP/verified-circleci-macos/external-macos-manifest.json"
