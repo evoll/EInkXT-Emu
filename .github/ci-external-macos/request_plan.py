@@ -27,7 +27,7 @@ def plan(budgets, required_minutes, ref, sha, config):
         app = identifier(config.get("codemagic_app_id"))
         return {"provider": provider, "method": "POST",
                 "url": f"https://api.codemagic.io/api/v3/apps/{app}/builds",
-                "body": {"workflowId": "eink-macos", key: ref,
+                "body": {"workflow_id": "eink-macos", key: ref,
                          "environment": {"variables": {"EXPECTED_SHA": sha, "BUILD_REF": ref}}}}
     # This project uses GitHub OAuth, for which the V2 project pipeline
     # endpoint is the one confirmed by the isolated macOS tests. The V3 run

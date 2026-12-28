@@ -188,3 +188,20 @@ this write path: it must be enabled only after a real external build passes and
 under the same per-tag serialization lock as release publication. The offline
 suite (49 external tests and 6 workflow contract tests) covers success, wrong
 identity, missing base, active original builds, tampering, and idempotent retry.
+
+## Codemagic ZIP verification and manual GitHub test
+
+The current Codemagic v3 Builds API guide and parallel-workflow example (Nov–Dec
+2026) use `workflow_id`; use this spelling, not the older October help example's
+`workflowId`. A live Codemagic submission is still unverified. Its ZIP collector
+is separate from CircleCI: `codemagic_artifacts.py` verifies a locally downloaded
+ZIP's exact eight files (manifest plus seven packages), rejects duplicate or unsafe
+paths, symlinks, oversized entries and mismatched hashes without extracting arbitrary
+paths. Provider success and identity must be checked separately before publication.
+It does not create public URLs or upload files. Local tests: 56 external + 6 contract.
+
+Manual GitHub Actions macOS-only test (cross-build on macos-15):
+[52369807020](https://github.com/evoll/EInkXT-Emu/actions/runs/52369807020).
+The ordinary Linux/Windows/WASM run on the earlier branch checkpoint
+[52321749324](https://github.com/evoll/EInkXT-Emu/actions/runs/52321749324)
+completed successfully with macOS skipped as intended. No tag or release changed.

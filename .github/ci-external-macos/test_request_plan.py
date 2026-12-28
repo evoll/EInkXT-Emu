@@ -14,6 +14,8 @@ class RequestPlanTests(unittest.TestCase):
         plan = m.plan({"codemagic": budget(120), "circleci": budget(150)}, 120, "0.9.9", SHA, CONFIG)
         self.assertEqual(plan["provider"], "codemagic")
         self.assertEqual(plan["body"]["tag"], "0.9.9")
+        self.assertEqual(plan["body"]["workflow_id"], "eink-macos")
+        self.assertNotIn("workflowId", plan["body"])
         self.assertEqual(plan["body"]["environment"]["variables"]["EXPECTED_SHA"], SHA)
         self.assertNotIn("branch", plan["body"])
 

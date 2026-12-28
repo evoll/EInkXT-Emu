@@ -90,8 +90,14 @@ jobs:
                               req = urllib.request.Request("https://circleci.com" + path + "?" + urllib.parse.urlencode(query), method="GET", headers={"Authorization": "Bearer " + token, "Accept": "*/*"})
                               try:
                                   with client.open(req, timeout=30) as resp:
-                                      payload = resp.read(262144)
-                                      report("Log response", {"stream": stream, "length": len(payload), "content_type": resp.headers.get("Content-Type"), "step": step_num})
+                                      payload = b""
+                                      total = 0
+                                      for chunk in iter(lambda: resp.read(65536), b""):
+                                          total += len(chunk)
+                                          if total > 64 * 1024 * 1024:
+                                              sys.exit("Log exceeds read-only diagnostic limit")
+                                          payload = (payload + chunk)[-262144:]
+                                      report("Log response", {"stream": stream, "length": total, "tail_bytes": len(payload), "content_type": resp.headers.get("Content-Type"), "step": step_num})
                                       raw = payload.decode("utf-8", "replace")
                                   try:
                                       obj = json.loads(raw)
@@ -110,7 +116,7 @@ jobs:
                                       raw = "\n".join(log_text(obj))
                                   raw = raw.replace(token, "[redacted]")
                                   # Never display URLs with queries or likely credential lines.
-                                  raw = re.sub(r"https?://[^\\s\"<>]+", "[url]", raw)
+                                  raw = re.sub(r"https?://[^\s\"<>]+", "[url]", raw)
                                   lines = [line for line in raw.splitlines() if not re.search(r"(?i)token|password|credential|private.key|authorization|secret|ssh-rsa", line)]
                                   report("Build log " + stream, "\\n".join(lines[-40:])[-5000:])
                               except urllib.error.HTTPError as error:
