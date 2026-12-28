@@ -14,7 +14,7 @@ concurrency:
 jobs:
   dispatch:
     # One authorized test, only on the first attempt of the exact transition.
-    if: github.repository == 'evoll/EInkXT-Emu' && github.ref == 'refs/heads/ci/runner-modernization' && github.event.before == 'bf6e9bf2c04b0075571331605d5f87755d05800b' && github.run_attempt == 1
+    if: github.repository == 'evoll/EInkXT-Emu' && github.ref == 'refs/heads/ci/runner-modernization' && github.event.before == 'a74bb8904945a05a1220356336451751129d4ff5' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     environment: external-macos-ci-test
@@ -84,6 +84,23 @@ jobs:
           legacy_runs = request(legacy_path).get("items")
           if not isinstance(legacy_runs, list) or legacy_runs:
               sys.exit("Existing OAuth pipelines must be reconciled before submitting")
+          # HTTP 403 confirmed the checkout key was missing. Provision only a
+          # repository-scoped read-only deploy key; never create a user key.
+          keys_path = "/api/v2/project/gh/evoll/EInkXT-Emu/checkout-key"
+          key_list = request(keys_path)
+          keys = key_list.get("items")
+          if key_list.get("next_page_token") or not isinstance(keys, list) or keys:
+              sys.exit("Checkout keys already exist or response is ambiguous; inspect manually")
+          new_key = request(keys_path, body={"type": "deploy-key"})
+          if new_key.get("type") != "deploy-key":
+              sys.exit("Checkout key creation result uncertain; inspect manually")
+          key_list = request(keys_path)
+          keys = key_list.get("items")
+          if key_list.get("next_page_token") or not isinstance(keys, list) or len(keys) != 1 or keys[0].get("type") != "deploy-key" or keys[0].get("preferred") is not True:
+              sys.exit("Could not verify the single repository checkout key")
+          print("Verified one repository-scoped deploy key (no key material logged).")
+          if request(legacy_path).get("items") != [] or request("/api/v3/runs", {**scoped, "page[limit]": 10}).get("data") != []:
+              sys.exit("Run state changed while provisioning key; reconcile before dispatch")
           body = {"branch": ref, "parameters": {
               "external_macos": True, "expected_sha": sha, "build_ref": ref,
           }}
