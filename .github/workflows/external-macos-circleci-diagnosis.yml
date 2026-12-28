@@ -56,9 +56,24 @@ jobs:
                   if not uuid.fullmatch(jid):
                       sys.exit("Invalid job ID")
                   report("Job", {k: job.get(k) for k in ("id", "name", "status", "job_number")})
-                  details = get("/api/v3/jobs/" + jid).get("data", {}).get("attributes", {})
-                  report("Job errors", details.get("errors", []))
-                  report("Job warnings", details.get("warnings", []))
-                  for execution in details.get("executions", []):
-                      report("Steps", [{k: s.get(k) for k in ("id", "name", "type", "status", "exit_code", "duration")} for s in execution.get("steps", [])])
+                  record = get("/api/v3/jobs/" + jid)
+                  # V3 may expose execution and message fields in nested objects.
+                  # Walk only known diagnostic fields, never print the raw response.
+                  def scan(obj, path="", depth=0):
+                      if depth > 12:
+                          return
+                      if isinstance(obj, dict):
+                          for k, v in obj.items():
+                              field = path + "/" + k
+                              if k in ("name", "status", "phase", "current_outcome", "exit_code", "resource_class", "stop_reason", "message", "title", "detail", "description", "type", "started_at", "stopped_at", "duration") and isinstance(v, (str, int, float, bool)):
+                                  report(field, v)
+                              elif isinstance(v, (dict, list)) and k not in ("environment", "env", "environment_variables", "secrets", "parameters", "config", "command", "output", "headers"):
+                                  scan(v, field, depth+1)
+                      elif isinstance(obj, list):
+                          for i, v in enumerate(obj[:50]):
+                              scan(v, path + "/" + str(i), depth+1)
+                  scan(record, "v3")
+                  number = job.get("job_number")
+                  if isinstance(number, int) and number > 0:
+                      scan(get("/api/v2/project/" + project + "/job/" + str(number)), "v2")
           PY
