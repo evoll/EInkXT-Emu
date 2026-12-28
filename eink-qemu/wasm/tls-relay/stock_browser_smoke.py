@@ -273,10 +273,19 @@ class StockBrowser:
 
     @staticmethod
     def xtos_upgrade_row(image, text):
-        if not all(word in text for word in ("settings", "upgrade to new system", "wifi setup", "wallpaper")):
+        if not all(word in text for word in ("settings", "wifi setup", "wallpaper")):
             return False
-        return (ImageStat.Stat(image.crop((19, 428, 27, 488))).mean[0] < 120
-                and ImageStat.Stat(image.crop((933, 428, 941, 488))).mean[0] < 120)
+        if not (ImageStat.Stat(image.crop((19, 428, 27, 488))).mean[0] < 120
+                and ImageStat.Stat(image.crop((933, 428, 941, 488))).mean[0] < 120):
+            return False
+        # Full-page sparse OCR omits the label inside the outlined selected
+        # row on real V7.2.5 frames. Read only the verified row interior.
+        encoded = io.BytesIO()
+        image.crop((45, 425, 850, 490)).save(encoded, format="PNG")
+        label = subprocess.run(["tesseract", "stdin", "stdout", "--psm", "7"],
+                               input=encoded.getvalue(), check=True,
+                               capture_output=True, timeout=15).stdout.decode("utf-8").casefold().strip()
+        return label == "upgrade to new system"
 
     def xtos_first_boot(self):
         def home(t):
