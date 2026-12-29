@@ -205,3 +205,26 @@ Manual GitHub Actions macOS-only test (cross-build on macos-15):
 The ordinary Linux/Windows/WASM run on the earlier branch checkpoint
 [52321749324](https://github.com/evoll/EInkXT-Emu/actions/runs/52321749324)
 completed successfully with macOS skipped as intended. No tag or release changed.
+
+## 2026-12-29 checkpoint — actual QEMU success and CLI preflight repair
+
+- Third CircleCI test compiled and installed both QEMU slices (Xtensa and RISC-V),
+  then failed with `cargo: command not found` at the CLI stage. The updated
+  Homebrew preparation passed on the actual executor. The pipeline is terminal;
+  [monitor](https://github.com/evoll/EInkXT-Emu/actions/runs/52367871253),
+  [diagnosis](https://github.com/evoll/EInkXT-Emu/actions/runs/52370336499).
+- `rust_setup.sh` resolves the actual installed pinned Rust toolchain binaries
+  through `rustup which`, prepends their directory (even without Cargo proxies),
+  checks cargo/rustc versions and both installed target triples before expensive
+  compilation, and the shared build checks the pnpm version. Four regression
+  cases cover wrong/missing executables and missing target. Local tests: 60
+  external + 6 contract; no real macOS retest claimed yet.
+- GitHub Actions macOS-only test 52369807020 completed four QEMU archives;
+  CLI was cancelled before runner allocation, with explicit capacity annotation.
+  Desktop was skipped as dependent on CLI. One targeted CLI rerun was requested;
+  previous QEMU artifacts are retained. The complete native non-macOS workflow
+  [52370336560](https://github.com/evoll/EInkXT-Emu/actions/runs/52370336560)
+  passed Linux, Windows and WASM, with ordinary macOS jobs skipped as intended.
+- Further external execution is gated on verified free credit balance; CircleCI
+  browser signup error prevented a fresh Plan Overview check. Neither paid
+  usage nor a simultaneous Codemagic run is authorized. No release changed.

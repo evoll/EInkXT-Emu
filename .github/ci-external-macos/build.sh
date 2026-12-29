@@ -41,9 +41,10 @@ start_stage rust-node
 if ! command -v rustup >/dev/null; then
     bash .github/ci-external-macos/brew_install.sh rustup
 fi
-rustup toolchain install 1.101.0 --profile minimal --target aarch64-apple-darwin,x86_64-apple-darwin
-export RUSTUP_TOOLCHAIN=1.101.0
+source .github/ci-external-macos/rust_setup.sh
+setup_rust_toolchain 1.101.0
 npm install --global pnpm@12.5.1
+[[ "$(pnpm --version)" == 12.5.1 ]] || die 'Unexpected pnpm version'
 
 start_stage qemu
 bash scripts/ci/macos-universal/build-qemu.sh both
