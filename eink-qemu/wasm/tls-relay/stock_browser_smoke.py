@@ -324,8 +324,21 @@ class StockBrowser:
                 and "left right" in text
                 and ("update now" in text or ("settings" in text and "cloud" in text)))
 
+    @classmethod
+    def xtos_language_ready(cls, image, text):
+        # The old Language page has no English header. Sparse OCR may
+        # misread the selected English row, so verify its actual geometry
+        # and read only its inverted interior. Keep the modal guard.
+        return (cls.normal_language_screen(text)
+                and "back select" in text and "left right" in text
+                and cls.clean_language_page(image)
+                and not cls.factory_overlay(image)
+                and ImageStat.Stat(image.crop((100, 350, 850, 430))).mean[0] < 115
+                and cls.read_label(ImageOps.invert(image), (80, 350, 770, 435)) == "english")
+
     def xtos_first_boot(self):
-        for _ in range(12):
+        attempts = 0
+        for _ in range(16):
             image, labels, text = self.wait_screen("xtos-first-boot", lambda t:
                 self.is_xtos_home(t) or ("english" in t and self.normal_language_screen(t))
                 or "first use" in t or "scan to download" in t, timeout=100)
@@ -333,8 +346,30 @@ class StockBrowser:
                 return
             if "first use" in text or "scan to download" in text:
                 self.key("Back")
-            elif (self.clean_language_page(image) and self.selected(image, labels, "english")):
-                self.key("Confirm")
+            elif self.xtos_language_ready(image, text):
+                # A physically correct screen stayed unchanged after short
+                # pointer presses on the slower Actions runner. Wait for
+                # a stable frame, then retry with bounded real holds,
+                # alternating the public pointer and keyboard paths.
+                self.page.wait_for_timeout(2200)
+                fresh, _, fresh_text = self.snapshot("xtos-language-guard")
+                if not self.xtos_language_ready(fresh, fresh_text):
+                    continue
+                if attempts >= 4:
+                    raise RuntimeError("XTOS English remains selected after four guarded input attempts")
+                hold = (350, 450, 600, 650)[attempts]
+                keyboard = attempts % 2 == 1
+                attempts += 1
+                print(f"XTOS language: Confirm via {'keyboard' if keyboard else 'pointer'} for {hold} ms (attempt {attempts})", flush=True)
+                if keyboard:
+                    self.page.keyboard.down("Enter")
+                    try:
+                        self.page.wait_for_timeout(hold)
+                    finally:
+                        self.page.keyboard.up("Enter")
+                else:
+                    self.key("Confirm", hold_ms=hold)
+                self.page.wait_for_timeout(5000)
             else:
                 self.page.wait_for_timeout(2000)
         raise RuntimeError("XTOS setup did not reach Home")
