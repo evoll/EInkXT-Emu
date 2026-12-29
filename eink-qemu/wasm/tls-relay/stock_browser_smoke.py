@@ -29,6 +29,50 @@ class StockBrowser:
         self.canvas = page.frame_locator("iframe").locator("canvas")
         self.sequence = 0
 
+    def start_input_trace(self):
+        # Read-only diagnostics around the same public input paths. The trace
+        # excludes unrelated monitor output and never captures URLs or tokens.
+        frame = self.page.locator("iframe").element_handle().content_frame()
+        frame.evaluate(r"""() => {
+            const trace = [];
+            const record = (kind, detail) => {
+                if (trace.length < 400) trace.push({kind, detail, ms: Math.round(performance.now())});
+            };
+            const originalCommand = window.command;
+            const originalLine = window.monitorLine;
+            window.command = function(text) {
+                if (/^qom-(?:set|get) \/machine\/x4classic-keys (?:confirm|back|up|down|left|right)(?: (?:true|false))?$/.test(text)) {
+                    record('command', text);
+                }
+                return originalCommand.call(this, text);
+            };
+            window.monitorLine = function(line) {
+                // HMP errors may contain arbitrary text. Retain only the
+                // classification; do not write raw monitor output to artifacts.
+                const clean = line.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '').trim();
+                if (/^(true|false)$/.test(clean)) record('qom-value', clean);
+                else if (/error|not found|unknown command/i.test(clean)) record('monitor-error', 'HMP error');
+                return originalLine.call(this, line);
+            };
+            window.stockInputTrace = trace;
+            window.stockInputSample = (label, query) => {
+                record('sample', {label, queuedBytes: monitorInput.length, physicalCodes: [...deviceKeys.keys()]});
+                if (query) window.command('qom-get /machine/x4classic-keys confirm');
+            };
+        }""")
+        self.input_frame = frame
+
+    def input_sample(self, label, query=False):
+        frame = getattr(self, "input_frame", None)
+        if frame:
+            frame.evaluate("([label, query]) => window.stockInputSample(label, query)", [label, query])
+
+    def save_input_trace(self):
+        frame = getattr(self, "input_frame", None)
+        if frame:
+            trace = frame.evaluate("() => window.stockInputTrace")
+            (self.evidence / "input-trace.json").write_text(json.dumps(trace, indent=2) + "\n")
+
     def console(self):
         return self.page.locator("#console").inner_text().replace(self.token, "[redacted]")
 
@@ -361,15 +405,20 @@ class StockBrowser:
                 keyboard = attempts % 2 == 1
                 attempts += 1
                 print(f"XTOS language: Confirm via {'keyboard' if keyboard else 'pointer'} for {hold} ms (attempt {attempts})", flush=True)
+                self.input_sample(f"before-{attempts}")
                 if keyboard:
                     self.page.keyboard.down("Enter")
                     try:
                         self.page.wait_for_timeout(hold)
+                        self.input_sample(f"held-{attempts}", query=attempts == 4)
                     finally:
                         self.page.keyboard.up("Enter")
                 else:
                     self.key("Confirm", hold_ms=hold)
+                self.input_sample(f"released-{attempts}", query=attempts >= 3)
                 self.page.wait_for_timeout(5000)
+                self.input_sample(f"settled-{attempts}")
+                self.save_input_trace()
             else:
                 self.page.wait_for_timeout(2000)
         raise RuntimeError("XTOS setup did not reach Home")
@@ -576,6 +625,7 @@ def main():
             smoke.canvas.wait_for(timeout=90000)
             page.wait_for_function('document.querySelector("#console").textContent.includes("end-to-end TLS relay configured")', timeout=90000)
             if args.upgrade_from_xtos:
+                smoke.start_input_trace()
                 smoke.xtos_upgrade()
             else:
                 smoke.update_check()
@@ -584,6 +634,10 @@ def main():
             # firmware itself. Panel captures contain only the guest display.
             try:
                 (args.evidence / "guest-console.log").write_text(smoke.console(), encoding="utf-8")
+            except Exception:
+                pass
+            try:
+                smoke.save_input_trace()
             except Exception:
                 pass
             browser.close()
