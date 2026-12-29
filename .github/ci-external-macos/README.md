@@ -265,3 +265,28 @@ Fourth CircleCI run: `6505fe86-c302-4a30-85d3-5cfc4deba0e6`, exact revision
 [dispatch/monitor 52418603475](https://github.com/evoll/EInkXT-Emu/actions/runs/52418603475).
 Dispatch succeeded after validating previous three failed jobs (867.7 seconds
 combined observed runtime). No release change and no Codemagic dispatch.
+
+## CircleCI build and verified transfer — 2026-12-29
+
+Pipeline `6505fe86-c302-4a30-85d3-5cfc4deba0e6`, revision
+`b449b7f455f8d1de9ea109261efee156b244158f`, completed successfully.
+The initial transfer failed because the signed manifest redirect used
+`circleci-tasks-prod.s3.us-east-1.amazonaws.com`; only this exact newly
+observed host was allowed for redirects, without forwarding the token.
+No additional macOS build was submitted. All seven files were independently
+checked against the manifest and retained as
+[verified artifact 18103346271](https://github.com/evoll/EInkXT-Emu/actions/runs/52422518907/artifacts/18103346271)
+(94,173,297 bytes, SHA-256
+`f5032281df7782ff2f6f459d54fcefe04d0f2fa306696e0cfd798798a988b4b2`).
+[Successful read-only verification](https://github.com/evoll/EInkXT-Emu/actions/runs/52422518907).
+No GitHub Releases assets were changed.
+
+The new manual `external-macos-late-release.yml` workflow accepts the
+completed CircleCI pipeline ID on an exact release tag. The default is
+read-only: verify the artifacts and show the proposed additions. Only an
+explicit `apply=true` permits a write; the separate write job re-verifies
+the manifest and checks the original tag build is terminal. It shares the
+original build's tag-push concurrency group. This definition has not been
+run on a real tag; it is on the isolated branch, and no release/tag has
+been created or modified. Codemagic retrieval and live coordinator deployment
+remain pending. Local tests: 68 external + 7 workflow contract.

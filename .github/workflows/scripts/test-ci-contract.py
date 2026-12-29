@@ -32,6 +32,30 @@ class WorkflowTests(unittest.TestCase):
                          {"Vars", "Upload", "Upload-macos-qemu", "Upload-macos-cli", "Upload-macos-desktop"})
         self.assertIn("needs.Upload.result == 'success'", self.jobs["Release-checksum"]["if"])
 
+    def test_late_release_is_explicit_and_serialized(self):
+        path = ROOT / ".github/workflows/external-macos-late-release.yml"
+        workflow = yaml.load(path.read_text(), Loader=yaml.BaseLoader)
+        self.assertEqual(set(workflow["on"]), {"workflow_dispatch"})
+        self.assertEqual(workflow["on"]["workflow_dispatch"]["inputs"]["apply"]["default"], "false")
+        self.assertEqual(workflow["concurrency"]["group"], "build-${{ github.ref }}-auto")
+        self.assertEqual(workflow["concurrency"]["cancel-in-progress"], "false")
+        self.assertIn("github.workflow", self.workflow["concurrency"]["group"])
+        jobs = workflow["jobs"]
+        self.assertIn("github.ref_type == 'tag'", jobs["verify"]["if"])
+        self.assertIn("inputs.apply == true", jobs["append"]["if"])
+        self.assertIn("github.ref_type == 'tag'", jobs["append"]["if"])
+        self.assertEqual(jobs["append"]["needs"], "verify")
+        self.assertEqual(jobs["verify"]["permissions"]["contents"], "read")
+        self.assertEqual(jobs["append"]["permissions"]["contents"], "write")
+        self.assertNotIn("CIRCLECI_TOKEN", str(jobs["append"]))
+        self.assertIn("--apply", jobs["append"]["steps"][-1]["run"])
+        self.assertNotIn("--apply", str(jobs["verify"]))
+        self.assertNotIn("release upload", str(workflow))
+        for job in jobs.values():
+            for step in job["steps"]:
+                if "uses" in step:
+                    self.assertRegex(step["uses"], r"^[^@]+@[0-9a-f]{40}$")
+
     def test_linux_build_baseline(self):
         self.assertNotIn("ubuntu-22.04", self.raw)
         self.assertNotIn("ubuntu:22.04", self.raw)
