@@ -12,7 +12,7 @@ parameters:
 jobs:
   macos-release:
     macos:
-      xcode: '26.6'
+      xcode: '27.3'
     resource_class: m4pro.medium
     environment:
       EXPECTED_SHA: << pipeline.parameters.expected_sha >>

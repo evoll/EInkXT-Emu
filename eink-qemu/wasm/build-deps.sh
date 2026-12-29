@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# QEMU wasm64 dependency recipe, on macOS or Linux with Emscripten 6.0.12.
+# QEMU wasm64 dependency recipe, on macOS or Linux with Emscripten 7.0.5.
 # Uses Homebrew Emscripten/ninja/autoconf/automake/libtool and pinned pip
 # Meson 1.5.0 + tomli in build-wasm-deps/venv. No Docker or changes to QEMU sources are required.
 # Run from any directory. FORCE=1 rebuilds; WASM_SYSROOT reuses a matching sysroot.
@@ -52,7 +52,7 @@ fi
 
 if ! command -v emcc >/dev/null 2>&1; then
     if [[ "$(uname -s)" != Darwin ]]; then
-        echo 'Install/activate emsdk 6.0.12 before running build-deps.sh' >&2
+        echo 'Install/activate emsdk 7.0.5 before running build-deps.sh' >&2
         exit 1
     fi
     # Homebrew serializes installs; retry only its explicit lock error.

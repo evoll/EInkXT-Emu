@@ -107,7 +107,7 @@ class WorkflowTests(unittest.TestCase):
                 {"arch": "x86_64", "targets": "x86_64-apple-darwin"},
             ])
             self.assertEqual(cross, [{"arch": "both", "targets": "aarch64-apple-darwin,x86_64-apple-darwin"}])
-            self.assertIn("matrix.arch == 'x86_64' && (inputs.macos_intel_runner || 'macos-15-intel')", job["runs-on"])
+            self.assertIn("matrix.arch == 'x86_64' && (inputs.macos_intel_runner || 'macos-26-intel')", job["runs-on"])
             self.assertIn("inputs.macos_runner", job["runs-on"])
             self.assertEqual(job["strategy"]["fail-fast"], "false")
             self.assertEqual(job["strategy"]["max-parallel"], "1")
@@ -136,9 +136,9 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(inputs["build_scope"]["options"], ["all", "macos-only", "non-macos"])
         self.assertEqual(inputs["build_scope"]["default"], "all")
         self.assertEqual(inputs["macos_runner"]["options"], ["macos-latest", "macos-15", "macos-26", "xcode-27"])
-        self.assertEqual(inputs["macos_runner"]["default"], "macos-15")
+        self.assertEqual(inputs["macos_runner"]["default"], "xcode-27")
         for job in ("macos-qemu", "macos-cli", "macos-desktop"):
-            self.assertIn("inputs.macos_runner || 'macos-15'", self.jobs[job]["runs-on"])
+            self.assertIn("inputs.macos_runner || 'xcode-27'", self.jobs[job]["runs-on"])
         self.assertEqual(inputs["macos_intel_runner"]["options"], ["macos-15-intel", "macos-26-intel"])
         for job in ("Build", "cli", "desktop", "wasm"):
             self.assertEqual(self.jobs[job]["if"], "github.event_name != 'workflow_dispatch' || inputs.build_scope != 'macos-only'")
@@ -146,6 +146,26 @@ class WorkflowTests(unittest.TestCase):
             self.assertEqual(self.jobs[job]["if"], "(github.event_name == 'push' && github.ref_type == 'tag') || (github.event_name == 'workflow_dispatch' && inputs.build_scope != 'non-macos')")
         for job in ("Vars", "desktop-resources"):
             self.assertNotIn("if", self.jobs[job])
+
+    def test_modern_toolchain_consistent_across_providers(self):
+        env = self.workflow["env"]
+        self.assertEqual(env["NODE_VERSION"], "26.15.1")
+        self.assertEqual(env["PNPM_VERSION"], "12.31.0")
+        self.assertEqual(self.jobs["wasm"]["env"]["EMSDK_VERSION"], "7.0.5")
+        manifest = json.loads((ROOT / "eink-qemu/desktop/package.json").read_text())
+        self.assertEqual(manifest["packageManager"], "pnpm@" + env["PNPM_VERSION"])
+        external = (ROOT / ".github/ci-external-macos/build.sh").read_text()
+        self.assertIn("setup_pnpm " + env["PNPM_VERSION"], external)
+        node = (ROOT / ".github/ci-external-macos/node_setup.sh").read_text()
+        self.assertIn("version=" + env["NODE_VERSION"], node)
+        self.assertIn("shasum -a 256 -c", node)
+        codemagic = yaml.load((ROOT / "codemagic.yaml").read_text(), Loader=yaml.BaseLoader)
+        circle = yaml.load((ROOT / ".circleci/config.yml").read_text(), Loader=yaml.BaseLoader)
+        self.assertEqual(circle["jobs"]["macos-release"]["macos"]["xcode"], "27.3")
+        for workflow in codemagic["workflows"].values():
+            self.assertEqual(workflow["environment"]["xcode"], "27.3")
+        for job in ("Build", "cli", "desktop"):
+            self.assertEqual({row["runs_on"] for row in self.jobs[job]["strategy"]["matrix"]["include"] if row["runs_on"].startswith("windows-")}, {"windows-2025"})
 
     def test_action_and_toolchain_versions_pinned(self):
         for job in self.jobs.values():
@@ -155,7 +175,7 @@ class WorkflowTests(unittest.TestCase):
                     continue
                 self.assertRegex(action, r"^[^@]+@[0-9a-f]{40}$")
                 if action.startswith("actions/setup-node@"):
-                    self.assertEqual(step["with"]["node-version"], "24")
+                    self.assertEqual(step["with"]["node-version"], "${{ env.NODE_VERSION }}")
                 if action.startswith("dtolnay/rust-toolchain@"):
                     self.assertEqual(step["with"]["toolchain"], "${{ env.RUST_TOOLCHAIN }}")
 

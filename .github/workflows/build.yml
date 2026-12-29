@@ -18,12 +18,12 @@ on:
         description: Apple Silicon runner label
         type: choice
         options: [macos-latest, macos-15, macos-26, xcode-27]
-        default: macos-15
+        default: xcode-27
       macos_intel_runner:
         description: Intel runner label (native mode only)
         type: choice
         options: [macos-15-intel, macos-26-intel]
-        default: macos-15-intel
+        default: macos-26-intel
       macos_mode:
         description: Build both slices on ARM or use separate native ARM and Intel runners
         type: choice
@@ -38,7 +38,8 @@ concurrency:
 env:
   WASM_PAGES_BRANCH: main
   RUST_TOOLCHAIN: '1.101.0'
-  PNPM_VERSION: '12.5.1'
+  NODE_VERSION: '26.15.1'
+  PNPM_VERSION: '12.31.0'
 
 jobs:
 
@@ -105,7 +106,7 @@ jobs:
             run_prerequisites: "./.github/workflows/scripts/prerequisites-native.sh"
             run_configure: "./.github/workflows/scripts/configure-native.sh"
           - platform: x86_64-w64-mingw32
-            runs_on: "windows-2022"
+            runs_on: "windows-2025"
             shell: "msys2 {0}"
             run_configure: "./.github/workflows/scripts/configure-win.sh"
 
@@ -301,7 +302,7 @@ jobs:
       matrix:
         include:
           - platform: "x86_64-pc-windows-msvc"
-            runs_on: "windows-2022"
+            runs_on: "windows-2025"
           - platform: "x86_64-unknown-linux-gnu"
             runs_on: "ubuntu-24.04"
           - platform: "aarch64-unknown-linux-gnu"
@@ -370,7 +371,7 @@ jobs:
       matrix:
         include:
           - platform: "x86_64-pc-windows-msvc"
-            runs_on: "windows-2022"
+            runs_on: "windows-2025"
             qemu_platform: "x86_64-w64-mingw32"
           - platform: "x86_64-unknown-linux-gnu"
             runs_on: "ubuntu-24.04"
@@ -452,9 +453,9 @@ jobs:
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24'
+          node-version: ${{ env.NODE_VERSION }}
       - name: Install pnpm
-        run: npm install --global pnpm@${{ env.PNPM_VERSION }}
+        run: npm install --global --allow-scripts=pnpm@${{ env.PNPM_VERSION }} pnpm@${{ env.PNPM_VERSION }}
 
       - name: Install front-end dependencies
         run: pnpm install --frozen-lockfile
@@ -556,7 +557,7 @@ jobs:
       max-parallel: 1
       matrix:
         include: ${{ fromJSON(inputs.macos_mode == 'native' && '[{"arch":"arm64","targets":"aarch64-apple-darwin"},{"arch":"x86_64","targets":"x86_64-apple-darwin"}]' || '[{"arch":"both","targets":"aarch64-apple-darwin,x86_64-apple-darwin"}]') }}
-    runs-on: ${{ matrix.arch == 'x86_64' && (inputs.macos_intel_runner || 'macos-15-intel') || inputs.macos_runner || 'macos-15' }}
+    runs-on: ${{ matrix.arch == 'x86_64' && (inputs.macos_intel_runner || 'macos-26-intel') || inputs.macos_runner || 'xcode-27' }}
     timeout-minutes: 180
     permissions:
       contents: read
@@ -640,7 +641,7 @@ jobs:
       max-parallel: 1
       matrix:
         include: ${{ fromJSON(inputs.macos_mode == 'native' && '[{"arch":"arm64","targets":"aarch64-apple-darwin"},{"arch":"x86_64","targets":"x86_64-apple-darwin"}]' || '[{"arch":"both","targets":"aarch64-apple-darwin,x86_64-apple-darwin"}]') }}
-    runs-on: ${{ matrix.arch == 'x86_64' && (inputs.macos_intel_runner || 'macos-15-intel') || inputs.macos_runner || 'macos-15' }}
+    runs-on: ${{ matrix.arch == 'x86_64' && (inputs.macos_intel_runner || 'macos-26-intel') || inputs.macos_runner || 'xcode-27' }}
     timeout-minutes: 45
     permissions:
       contents: read
@@ -698,7 +699,7 @@ jobs:
   macos-desktop:
     if: (github.event_name == 'push' && github.ref_type == 'tag') || (github.event_name == 'workflow_dispatch' && inputs.build_scope != 'non-macos')
     needs: [ Vars, macos-qemu, macos-cli, desktop-resources ]
-    runs-on: ${{ inputs.macos_runner || 'macos-15' }}
+    runs-on: ${{ inputs.macos_runner || 'xcode-27' }}
     timeout-minutes: 90
     permissions:
       contents: read
@@ -756,9 +757,9 @@ jobs:
         run: python3 scripts/ci/macos-universal/stage.py macos-dist "$RUNNER_TEMP/eink-desktop-slices"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24'
+          node-version: ${{ env.NODE_VERSION }}
       - name: Install pnpm
-        run: npm install --global pnpm@${{ env.PNPM_VERSION }}
+        run: npm install --global --allow-scripts=pnpm@${{ env.PNPM_VERSION }} pnpm@${{ env.PNPM_VERSION }}
       - name: Install front-end dependencies
         working-directory: eink-qemu/desktop
         run: pnpm install --frozen-lockfile
@@ -1004,7 +1005,7 @@ jobs:
     permissions:
       contents: read
     env:
-      EMSDK_VERSION: '6.0.12'
+      EMSDK_VERSION: '7.0.5'
       JOBS: '2'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1022,10 +1023,10 @@ jobs:
           actions-cache-folder: emsdk-cache
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24'
+          node-version: ${{ env.NODE_VERSION }}
       # eink-qemu: the page is the desktop app's front end built for the browser (package-web.sh)
       - name: Install pnpm
-        run: npm install --global pnpm@${{ env.PNPM_VERSION }}
+        run: npm install --global --allow-scripts=pnpm@${{ env.PNPM_VERSION }} pnpm@${{ env.PNPM_VERSION }}
       - name: Validate macOS build scripts
         run: |
           bash -n scripts/ci/macos-universal/build-qemu.sh

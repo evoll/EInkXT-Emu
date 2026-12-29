@@ -34,9 +34,10 @@ fi
 arch -x86_64 /usr/bin/true
 
 start_stage homebrew
-bash .github/ci-external-macos/brew_install.sh --update cmake ninja pkgconf meson autoconf automake libtool autoconf-archive dosfstools node@24
-export PATH="$(brew --prefix node@24)/bin:$HOME/.cargo/bin:$PATH"
-node -e 'if (process.versions.node.split(".")[0] !== "24") process.exit(1)'
+bash .github/ci-external-macos/brew_install.sh --update cmake ninja pkgconf meson autoconf automake libtool autoconf-archive dosfstools
+export PATH="$HOME/.cargo/bin:$PATH"
+source .github/ci-external-macos/node_setup.sh
+setup_node "$RUNNER_TEMP/node"
 start_stage rust-node
 if ! command -v rustup >/dev/null; then
     bash .github/ci-external-macos/brew_install.sh rustup
@@ -44,7 +45,7 @@ fi
 source .github/ci-external-macos/rust_setup.sh
 setup_rust_toolchain 1.101.0
 source .github/ci-external-macos/pnpm_setup.sh
-setup_pnpm 12.5.1 "$PWD/eink-qemu/desktop" "$RUNNER_TEMP/pnpm"
+setup_pnpm 12.31.0 "$PWD/eink-qemu/desktop" "$RUNNER_TEMP/pnpm"
 
 start_stage qemu
 bash scripts/ci/macos-universal/build-qemu.sh both

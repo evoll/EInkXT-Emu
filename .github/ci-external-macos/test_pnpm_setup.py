@@ -9,7 +9,7 @@ SCRIPT = Path(__file__).with_name("pnpm_setup.sh").resolve()
 
 
 class PnpmSetupTests(unittest.TestCase):
-    def run_setup(self, mode="ok", pin="pnpm@12.5.1"):
+    def run_setup(self, mode="ok", pin="pnpm@12.31.0"):
         with tempfile.TemporaryDirectory() as work:
             root = Path(work)
             project = root / "repo" / "desktop"
@@ -28,14 +28,14 @@ class PnpmSetupTests(unittest.TestCase):
 echo "$PWD" >> "$CALLS"
 printf '%s\\n' "$@" >> "$CALLS"
 [[ "$MODE" != install_fails ]] || exit 1
-[[ "$1" == install && "$2" == --global && "$3" == --prefix && "$5" == --allow-scripts=pnpm@12.5.1 && "$6" == pnpm@12.5.1 ]] || exit 2
+[[ "$1" == install && "$2" == --global && "$3" == --prefix && "$5" == --allow-scripts=pnpm@12.31.0 && "$6" == pnpm@12.31.0 ]] || exit 2
 [[ "$MODE" != missing_bin ]] || exit 0
 mkdir -p "$4/bin"
 cat > "$4/bin/pnpm" <<'END'
 #!/bin/bash
 [[ "$PWD" == "$PROJECT" ]] || exit 3
 [[ "$MODE" != version_fails ]] || exit 4
-if [[ "$MODE" == wrong_version ]]; then echo 12.5.0; else echo 12.5.1; fi
+if [[ "$MODE" == wrong_version ]]; then echo 12.30.0; else echo 12.31.0; fi
 END
 chmod +x "$4/bin/pnpm"
 ''')
@@ -43,7 +43,7 @@ chmod +x "$4/bin/pnpm"
             env = dict(os.environ, PATH=f"{commands}:{os.environ['PATH']}",
                        CALLS=str(calls), PROJECT=str(project), MODE=mode)
             result = subprocess.run(["bash", "-ec",
-                                     'source "$1"; setup_pnpm 12.5.1 "$2" "$3"; command -v pnpm',
+                                     'source "$1"; setup_pnpm 12.31.0 "$2" "$3"; command -v pnpm',
                                      "test", str(SCRIPT), str(project), str(prefix)],
                                     cwd=root, env=env, text=True, capture_output=True, timeout=15)
             return result, calls.read_text().splitlines() if calls.exists() else [], str(project), str(prefix)
@@ -52,7 +52,7 @@ chmod +x "$4/bin/pnpm"
         result, calls, project, prefix = self.run_setup()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(calls, [project, "install", "--global", "--prefix", prefix,
-                                 "--allow-scripts=pnpm@12.5.1", "pnpm@12.5.1"])
+                                 "--allow-scripts=pnpm@12.31.0", "pnpm@12.31.0"])
         self.assertIn(prefix + "/bin/pnpm", result.stdout)
 
     def test_mismatch_refuses_install(self):

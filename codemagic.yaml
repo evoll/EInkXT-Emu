@@ -5,7 +5,7 @@ workflows:
     instance_type: mac_mini_m2
     max_build_duration: 120
     environment:
-      xcode: '26.6'
+      xcode: '27.3'
       vars:
         EXPECTED_SHA: "UNSET"
         BUILD_REF: "UNSET"
@@ -26,7 +26,7 @@ workflows:
         description: Exact 40-character commit SHA on ci/runner-modernization
         type: string
     environment:
-      xcode: '26.6'
+      xcode: '27.3'
       vars:
         EXPECTED_SHA: ${{ inputs.expected_sha }}
         BUILD_REF: ci/runner-modernization

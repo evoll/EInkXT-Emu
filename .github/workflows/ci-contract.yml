@@ -35,16 +35,19 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24'
+          node-version: '26.15.1'
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15.3'
       - name: Validate frozen desktop package-manager lock
         working-directory: eink-qemu/desktop
         run: |
-          npm install --global --allow-scripts=pnpm@12.5.1 pnpm@12.5.1
+          npm install --global --allow-scripts=pnpm@12.31.0 pnpm@12.31.0
           pnpm install --lockfile-only --frozen-lockfile --ignore-scripts
           git diff --exit-code -- package.json pnpm-lock.yaml pnpm-workspace.yaml
       - run: python3 -m unittest discover -s .github/ci-external-macos -v
       - run: |
           python3 -m venv "$RUNNER_TEMP/contract-venv"
-          "$RUNNER_TEMP/contract-venv/bin/python" -m pip install --disable-pip-version-check PyYAML==6.0.3
+          "$RUNNER_TEMP/contract-venv/bin/python" -m pip install --disable-pip-version-check PyYAML==6.0.5
           "$RUNNER_TEMP/contract-venv/bin/python" .github/workflows/scripts/test-ci-contract.py -v
           python3 .github/workflows/scripts/test-macos-retry-plan.py -v

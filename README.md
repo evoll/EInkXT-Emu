@@ -284,7 +284,7 @@ Timestamp pinning requires mtools 4.0.20 or newer.
 
 The WebAssembly build compiles hot guest code to WebAssembly with a JIT and
 runs cold code in an interpreter. Download the `EInkXT-Emu-<version>-wasm`
-Actions artifact, or build it with Emscripten 6.0.12:
+Actions artifact, or build it with Emscripten 7.0.5:
 
 ```sh
 eink-qemu/wasm/build-deps.sh
