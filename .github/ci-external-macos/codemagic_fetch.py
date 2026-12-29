@@ -74,9 +74,9 @@ def get_build(token, run_id):
         return json.load(resp)["data"]
 
 
-def archive_url(build, run_id, sha, ref):
-    if build.get("id") != run_id or build.get("status") != "finished":
-        raise ValueError("Expected a completed successful build")
+def verify_identity(build, run_id, sha, ref):
+    if build.get("id") != run_id:
+        raise ValueError("Codemagic build ID mismatch")
     # Live v3 metadata nests workflow.id and commit.hash. Verify both,
     # plus the exact branch/tag, independently of the archive manifest.
     workflow, commit = build.get("workflow"), build.get("commit")
@@ -90,6 +90,12 @@ def archive_url(build, run_id, sha, ref):
             raise ValueError("Codemagic branch mismatch")
     elif build.get("tag") != ref:
         raise ValueError("Codemagic tag mismatch")
+
+
+def archive_url(build, run_id, sha, ref):
+    if build.get("status") != "finished":
+        raise ValueError("Expected a completed successful build")
+    verify_identity(build, run_id, sha, ref)
     rows = build.get("artifacts")
     if not isinstance(rows, list) or len(rows) != 1:
         raise ValueError("Expected exactly one artifact ZIP")

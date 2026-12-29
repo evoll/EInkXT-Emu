@@ -428,3 +428,23 @@ The two retained verified provider package sets now feed the same isolated
 late-release simulation, with no release API writes. Production coordinator
 still requires deployment on a private persistent host and a fresh verified
 free-only budget snapshot. No paid spending or tag/release changes authorized.
+
+## Both-provider integration — successful
+
+[Integration 52571022349](https://github.com/evoll/EInkXT-Emu/actions/runs/52571022349)
+passed 88 external CI tests, 7 workflow contract tests and 7 allocation tests.
+It independently reverified seven actual packages from CircleCI and seven
+from Codemagic against their original exact revisions and manifests. For each
+provider it appended six missing packages to a simulated release, preserved
+an existing asset, repaired an empty starter, validated the updated checksum,
+confirmed idempotency and rejected tampering. All writes targeted temporary
+local fixtures. The isolated integration workflow is removed, with its logs
+and run still available at the historical checkpoint. The two provider
+archives remain available for the artifact retention period.
+
+The persistent coordinator's terminal-status handling now also uses the
+live Codemagic API identity checks (app, workflow, ref, commit hash) before
+unlocking the shared reservation. A mismatch keeps the reservation locked;
+the submit path rejects the wrong app before POST. Local targeted tests:
+11 coordinator and 6 Codemagic collector tests passed. No provider dispatch,
+release modification, or paid use was performed in this checkpoint.

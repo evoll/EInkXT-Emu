@@ -16,6 +16,7 @@ from urllib.error import HTTPError
 
 from artifacts import version_for
 from circleci_artifacts import UUID, NoRedirect, PROJECT, items
+from codemagic_fetch import APP_ID, verify_identity
 from ledger import Ledger
 from request_plan import plan
 from fallback_gate import require as require_fallback
@@ -51,6 +52,8 @@ def submit(ledger, settings, minutes, ref, sha, transport, env, now=None, *, rel
         if release_gate is None:
             raise ValueError('Production fallback requires a verified GitHub release failure')
         release_gate(ref, sha)
+    if provider == 'codemagic' and config.get('codemagic_app_id') != APP_ID:
+        raise ValueError('Unexpected Codemagic app; no job submitted')
     token = env.get(TOKENS[provider])
     if not token:
         raise ValueError('Selected provider token absent; no job submitted')
@@ -84,7 +87,7 @@ def circleci_status(get, run_id, ref, sha):
     return {'success':'success','failed':'failed','canceled':'cancelled','error':'failed'}.get(workflows[0].get('status'))
 
 
-def codemagic_status(get, run_id):
+def codemagic_status(get, run_id, ref, sha):
     data = get(f'https://codemagic.io/api/v3/builds/{run_id}')['data']
     if data.get('id') != run_id:
         raise ValueError('Codemagic build identity mismatch')
@@ -93,6 +96,9 @@ def codemagic_status(get, run_id):
         return None
     if status not in CM_TERMINAL:
         raise ValueError('Unknown Codemagic build status')
+    # A terminal status alone cannot release the shared provider lock.
+    # Use the same observed v3 identity checks as the package verifier.
+    verify_identity(data, run_id, sha, ref)
     return CM_TERMINAL[status]
 
 
@@ -108,7 +114,7 @@ def reconcile(ledger, ref, sha, transport, env):
         raise ValueError('Selected provider token absent')
     def get(url):
         return transport(provider, 'GET', url, token, None)
-    outcome = circleci_status(get, run_id, ref, sha) if provider == 'circleci' else codemagic_status(get, run_id)
+    outcome = circleci_status(get, run_id, ref, sha) if provider == 'circleci' else codemagic_status(get, run_id, ref, sha)
     if outcome:
         ledger.finish(ref, sha, outcome, confirmed_remote_id=run_id)
     return {'provider':provider,'remote_id':run_id,'state':'terminal' if outcome else 'submitted','outcome':outcome,

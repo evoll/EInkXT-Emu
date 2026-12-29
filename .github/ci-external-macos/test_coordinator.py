@@ -14,7 +14,7 @@ NOW=datetime(2026,12,29,tzinfo=timezone.utc)
 
 
 def settings(codemagic=250,circleci=150):
-    return {'verified_at':NOW.isoformat(),'config':{'codemagic_app_id':'app','circleci_project_slug':m.PROJECT},
+    return {'verified_at':NOW.isoformat(),'config':{'codemagic_app_id':m.APP_ID,'circleci_project_slug':m.PROJECT},
             'budgets':{k:{'remaining_minutes':v,'verified':True,'paid_overage_disabled':True} for k,v in [('codemagic',codemagic),('circleci',circleci)]}}
 
 
@@ -73,10 +73,24 @@ class CoordinatorTests(unittest.TestCase):
         r=m.reconcile(self.ledger,TAG,SHA,get,self.env);self.assertEqual(r['outcome'],'success');self.assertFalse(r['packages_verified'])
         self.assertEqual(self.ledger.get(TAG,SHA)['state'],'terminal')
 
+    def test_unexpected_codemagic_app_not_submitted(self):
+        post=Mock();s=settings();s['config']['codemagic_app_id']='other'
+        with self.assertRaises(ValueError):self.submit(s,post)
+        post.assert_not_called()
+        self.assertIsNone(self.ledger.get(TAG,SHA))
+
     def test_codemagic_terminal(self):
         self.submit(settings(),Mock(return_value={'data':{'id':'cm-id'}}))
-        get=Mock(return_value={'data':{'id':'cm-id','status':'finished'}})
+        get=Mock(return_value={'data':{'id':'cm-id','status':'finished','app_id':m.APP_ID,
+                                      'workflow':{'id':'eink-macos'},'commit':{'hash':SHA},'tag':TAG}})
         r=m.reconcile(self.ledger,TAG,SHA,get,self.env);self.assertEqual(r['outcome'],'success');self.assertFalse(r['packages_verified'])
+
+    def test_codemagic_wrong_terminal_revision_keeps_lock(self):
+        self.submit(settings(),Mock(return_value={'data':{'id':'cm-id'}}))
+        data={'id':'cm-id','status':'finished','app_id':m.APP_ID,
+              'workflow':{'id':'eink-macos'},'commit':{'hash':'b'*40},'tag':TAG}
+        with self.assertRaises(ValueError):m.reconcile(self.ledger,TAG,SHA,Mock(return_value={'data':data}),self.env)
+        self.assertEqual(self.ledger.get(TAG,SHA)['state'],'submitted')
 
     def test_mismatched_remote_keeps_lock(self):
         self.submit(settings(),Mock(return_value={'data':{'id':'cm-id'}}))
