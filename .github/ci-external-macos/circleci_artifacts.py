@@ -62,8 +62,11 @@ def artifact_url(url, *, redirect=False):
     p = urlsplit(url)
     host = p.hostname or ""
     provider = host == "circle-artifacts.com" or host.endswith(".circle-artifacts.com")
-    # CircleCI documents redirects to its customer artifact S3 bucket.
-    storage = redirect and re.fullmatch(r"circle-production-customer-artifacts\.s3(?:[.-][a-z0-9-]+)?\.amazonaws\.com", host)
+    # The successful 2026-12-29 CircleCI job returned a signed redirect to
+    # circleci-tasks-prod in us-east-1. Permit that exact observed storage
+    # host only on redirects, without forwarding credentials.
+    storage = redirect and (host == "circleci-tasks-prod.s3.us-east-1.amazonaws.com" or
+                            re.fullmatch(r"circle-production-customer-artifacts\.s3(?:[.-][a-z0-9-]+)?\.amazonaws\.com", host))
     if p.scheme != "https" or p.username or p.password or p.port not in (None, 443) or p.fragment or not (provider or storage):
         raise ValueError("Unrecognized CircleCI artifact URL")
     return url
