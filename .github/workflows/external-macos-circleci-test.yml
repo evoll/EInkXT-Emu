@@ -14,7 +14,7 @@ concurrency:
 jobs:
   dispatch:
     # One authorized test, only on the first attempt of the exact transition.
-    if: github.repository == 'evoll/EInkXT-Emu' && github.ref == 'refs/heads/ci/runner-modernization' && github.event.before == '077b92194190958704b622781a82d39ceeff244e' && github.run_attempt == 1
+    if: github.repository == 'evoll/EInkXT-Emu' && github.ref == 'refs/heads/ci/runner-modernization' && github.event.before == 'a1d8f919b24f89c51ca8da0703e3a4f6e75eba1a' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     environment: external-macos-ci-test
@@ -74,10 +74,12 @@ jobs:
           pipelines = request("/api/v3/pipelines", scoped).get("data")
           if not isinstance(pipelines, list) or not any(p.get("id") == pipeline for p in pipelines):
               sys.exit("Configured CircleCI pipeline ID not visible")
-          # Only two known, short, terminal failures may precede this retry.
+          # The user confirmed at least 24,000 free credits and no paid top-up.
+          # Only the three known terminal failures may precede this isolated retest.
           previous_runs = {
               "c90ff692-32ec-4b73-9518-418a2d869b7a": ("af5c309f37f773b848ec93981db9ef93d65cf1ab", 1),
               "f2bc41a0-5528-427b-94c6-c03dcbd858cb": ("392c1e4296d7f564441fbd13fb41a9814ea2ee77", 2),
+              "2f39e529-5835-4f3c-b921-85f4760aef19": ("10d3088c4b498de2066696c3dc06a18b9ead44de", 3),
           }
           legacy_path = "/api/v2/project/gh/evoll/EInkXT-Emu/pipeline"
           def verified_prior():
@@ -100,9 +102,11 @@ jobs:
                       sys.exit("Prior revision mismatch")
                   job = request(f"/api/v2/project/gh/evoll/EInkXT-Emu/job/{number}")
                   runtime = job.get("duration")
-                  if job.get("status") != "failed" or job.get("name") != "macos-release" or job.get("executor", {}).get("type") != "macos" or type(runtime) is not int or not 0 < runtime <= 5 * 60 * 1000:
+                  if job.get("status") != "failed" or job.get("name") != "macos-release" or job.get("executor", {}).get("type") != "macos" or type(runtime) is not int or not 0 < runtime <= 20 * 60 * 1000:
                       sys.exit("Previous macOS usage not confirmed short; inspect balance")
                   duration_ms += runtime
+              if duration_ms > 20 * 60 * 1000:
+                  sys.exit("Unexpected total runtime; confirm remaining credit again")
               print(f"Prior project job duration: {duration_ms / 1000:.1f} seconds (not a billing statement).")
           verified_prior()
           # Existing read-only checkout key: never create or change credentials here.
@@ -110,7 +114,7 @@ jobs:
           items = keys.get("items")
           if keys.get("next_page_token") or not isinstance(items, list) or len(items) != 1 or items[0].get("type") != "deploy-key" or items[0].get("preferred") is not True:
               sys.exit("Could not verify existing checkout deploy key")
-          print("Verified terminal previous run and one existing read-only deploy key.")
+          print("Verified all three terminal previous runs and one existing read-only deploy key.")
           verified_prior()
           body = {"branch": ref, "parameters": {
               "external_macos": True, "expected_sha": sha, "build_ref": ref,
@@ -213,3 +217,11 @@ jobs:
             --output "$RUNNER_TEMP/verified-circleci-macos"
       - name: Report verified manifest
         run: cat "$RUNNER_TEMP/verified-circleci-macos/external-macos-manifest.json"
+
+      - name: Retain verified test packages (no release upload)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verified-circleci-macos-test
+          path: ${{ runner.temp }}/verified-circleci-macos
+          if-no-files-found: error
+          retention-days: 7

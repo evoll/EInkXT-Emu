@@ -228,3 +228,34 @@ completed successfully with macOS skipped as intended. No tag or release changed
 - Further external execution is gated on verified free credit balance; CircleCI
   browser signup error prevented a fresh Plan Overview check. Neither paid
   usage nor a simultaneous Codemagic run is authorized. No release changed.
+
+## Explicit coordinator and fourth isolated test
+
+`coordinator.py` connects the previously offline budget router and persistent
+ledger to explicit HTTP submission and reconciliation. It requires a fresh
+(time-zone-aware, no more than 30 minutes old) free-balance snapshot and uses
+the secret of exactly one selected provider. A submission is durably marked
+before the single POST, and a transport/response error locks both providers
+until reconciliation. Terminal status does not mean packages are verified:
+run the independent artifact checker before any release attachment. This
+CLI is not installed as a service nor wired to production release automation;
+its persistent ledger must be on one private trusted host. Local tests: 68
+external and 6 contract.
+
+Example, with a private settings file containing `verified_at`, `budgets`, and
+`config` from the previously described request planner (no secrets in that file):
+
+```sh
+python3 .github/ci-external-macos/coordinator.py --ledger /private/path/ci.db init
+python3 .github/ci-external-macos/coordinator.py --ledger /private/path/ci.db submit --ref VERSION_TAG --sha EXACT_SHA --settings /private/path/balances.json --reserve-minutes 120 --confirm-free-only
+python3 .github/ci-external-macos/coordinator.py --ledger /private/path/ci.db reconcile --ref VERSION_TAG --sha EXACT_SHA
+```
+
+A fourth isolated CircleCI test is authorized by the user after confirmation
+of at least 24,000 free credits and no paid top-up. It checks all three prior
+terminal failures, their exact revisions and total observed duration (not a
+billing total); no Codemagic run is submitted. The monitor independently
+verifies seven artifacts and stores them as a short-lived GitHub Actions
+artifact, never as GitHub Releases assets. The isolated test does not run
+through the new persistent coordinator; that live integration still needs
+validation on a trusted host.
