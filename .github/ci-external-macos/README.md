@@ -379,3 +379,19 @@ passed Windows, Linux (both architectures) and WASM before these changes.
 The account shows 8 of 250 free minutes used with paid billing off.
 The third one-shot test checks both previously failed Codemagic builds and
 four terminal CircleCI pipelines before a single POST. No release changes.
+
+
+## Frozen pnpm lockfile correction — 2026-12-29
+
+The project package-manager pin introduced by 7092cd2 exposed
+`ERR_PNPM_FROZEN_LOCKFILE_WITH_OUTDATED_LOCKFILE` on all normal desktop/WASM
+jobs ([52526855880](https://github.com/evoll/EInkXT-Emu/actions/runs/52526855880)).
+pnpm 12.5.1 adds a separate lockfile document for packageManagerDependencies.
+Regenerated with the exact installed pnpm, confirmed the original application
+dependency lock document is byte-for-byte unchanged, and verified a full
+Linux install with `CI=true pnpm install --frozen-lockfile`. No dependency
+version was changed. The contract now checks the frozen lock before heavy
+builds, including explicit path triggers for the manifest and lock.
+The third Codemagic run was already submitted on the prior SHA; its result
+must be reconciled before another external run. This correction intentionally
+does not submit any external job or modify release assets/tags.
