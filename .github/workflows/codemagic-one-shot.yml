@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   verify:
-    if: github.repository == 'evoll/EInkXT-Emu' && github.event.before == 'b7b59a14ad66078dbff13c1c1cc6de93d1cda152' && github.run_attempt == 1
+    if: github.repository == 'evoll/EInkXT-Emu' && github.event.before == '9b2cefde7940e9922230c49e7cf0adf1535fad0e' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     environment: external-macos-ci-test

@@ -167,6 +167,22 @@ class WorkflowTests(unittest.TestCase):
         for job in ("Build", "cli", "desktop"):
             self.assertEqual({row["runs_on"] for row in self.jobs[job]["strategy"]["matrix"]["include"] if row["runs_on"].startswith("windows-")}, {"windows-2025"})
 
+    def test_macos_python_is_explicit_and_pinned(self):
+        for name in ("macos-qemu", "macos-cli", "macos-desktop"):
+            steps = self.jobs[name]["steps"]
+            python = [s for s in steps if s.get("uses", "").startswith("actions/setup-python@")]
+            self.assertEqual(len(python), 1)
+            self.assertEqual(python[0]["with"]["python-version"], "3.15.3")
+        external = (ROOT / ".github/ci-external-macos/build.sh").read_text()
+        self.assertLess(external.index("setup_python "), external.index("start_stage qemu"))
+        setup = (ROOT / ".github/ci-external-macos/python_setup.sh").read_text()
+        self.assertIn("version=3.15.3", setup)
+        self.assertIn("shasum -a 256 -c", setup)
+        self.assertIn("ssl.CERT_REQUIRED", setup)
+        qemu = (ROOT / "scripts/ci/macos-universal/build-qemu.sh").read_text()
+        self.assertIn('--python="$python"', qemu)
+        self.assertLess(qemu.index("import ssl"), qemu.index("vcpkg_revision="))
+
     def test_action_and_toolchain_versions_pinned(self):
         for job in self.jobs.values():
             for step in job.get("steps", []):

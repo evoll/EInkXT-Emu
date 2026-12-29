@@ -15,6 +15,11 @@ case "$host:$mode" in
   *) echo "Unsupported macOS host/mode: $host/$mode" >&2; exit 1 ;;
 esac
 
+# Never let QEMU rediscover a broken provider pyenv shim after dependency installation.
+python=${EINK_BUILD_PYTHON:-$(command -v python3)}
+[[ "$python" == /* && -x "$python" ]] || { echo "Invalid build Python" >&2; exit 1; }
+"$python" -I -c 'import ssl, sys; print(sys.executable, ssl.OPENSSL_VERSION)'
+
 # Pin the ports and their build helpers together.
 vcpkg_revision=4a8137c3f270e790e83bf168ca4e7ddd3833e27e
 if [[ ! -x "$vcpkg/vcpkg" ]]; then
@@ -28,7 +33,7 @@ fi
 export VCPKG_MAX_CONCURRENCY=${VCPKG_MAX_CONCURRENCY:-3}
 export VCPKG_DEFAULT_BINARY_CACHE="${VCPKG_DEFAULT_BINARY_CACHE:-$work/cache}"
 mkdir -p "$VCPKG_DEFAULT_BINARY_CACHE"
-python3 "$scripts/prepare-gcrypt-port.py" "$vcpkg/ports/libgcrypt" "$work/overlay-ports/libgcrypt"
+"$python" "$scripts/prepare-gcrypt-port.py" "$vcpkg/ports/libgcrypt" "$work/overlay-ports/libgcrypt"
 for pair in $pairs; do
   triplet=${pair#*:}
   "$vcpkg/vcpkg" install glib libgcrypt libpng libslirp pixman sdl2 \
@@ -68,7 +73,7 @@ for pair in $pairs; do
     if [[ $arch != "$host" ]]; then
       set -- --cross-prefix= --cpu=x86_64 --host-cc=clang
     fi
-    "$root/configure" "$@" --cc=clang --cxx=clang++ --objcc=clang \
+    "$root/configure" "$@" --python="$python" --cc=clang --cxx=clang++ --objcc=clang \
       --bindir=bin --datadir=share/qemu --prefix="$work/qemu-$arch" \
       --target-list=xtensa-softmmu,riscv32-softmmu --with-suffix= \
       --with-pkgversion="${VERSION:-dev}" --without-default-features \

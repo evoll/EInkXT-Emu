@@ -493,3 +493,18 @@ passed 94 external CI, 8 workflow contract and 7 allocation tests (109 total).
 The single-use probe workflow is now removed. Keep the dedicated service
 branch; it is not part of the source-branch merge. Only the implementation
 on `ci/runner-modernization` is a candidate for later transfer on owner command.
+
+## 2026-12-30 Python/TLS correction
+
+Codemagic build 4 (6b34014c39b5d8e5a1ab7c2b, revision 9b2cefd) confirmed
+Xcode 27.3, Node 26.15.1, pnpm 12.31.0 and Rust 1.101.0; QEMU configure
+selected provider pyenv Python 3.12.7 without SSL and could not get qemu.qmp
+from PyPI. The build failed before packaging. The durable reservation ended
+with failed status, no active reservation remained.
+
+External builds now download the exact CPython 3.15.3 standalone installation
+for the host architecture, validate the published SHA-256, and test SSL,
+venv/pip and verified HTTPS to PyPI before QEMU. The GitHub macOS jobs pin
+Python 3.15.3 via setup-python. QEMU receives the explicit interpreter path
+for both target slices. No TLS bypass is used. A real external retest is still
+needed; Linux unit tests do not establish Darwin toolchain compatibility.

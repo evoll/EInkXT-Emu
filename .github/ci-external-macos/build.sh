@@ -36,6 +36,9 @@ arch -x86_64 /usr/bin/true
 start_stage homebrew
 bash .github/ci-external-macos/brew_install.sh --update cmake ninja pkgconf meson autoconf automake libtool autoconf-archive dosfstools
 export PATH="$HOME/.cargo/bin:$PATH"
+start_stage python
+source .github/ci-external-macos/python_setup.sh
+setup_python "$RUNNER_TEMP/python"
 source .github/ci-external-macos/node_setup.sh
 setup_node "$RUNNER_TEMP/node"
 start_stage rust-node
