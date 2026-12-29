@@ -15,7 +15,8 @@ from codemagic_fetch import get_build, fetch, download, APP_ID
 
 REF = "ci/runner-modernization"
 TEAM = "6b321f97a9641dbe085cb6e0"
-VERIFIED_AT = "2026-12-29T07:02:28+00:00"
+VERIFIED_AT = "2026-12-29T12:12:34+00:00"
+PREVIOUS_CODEMAGIC = "6b335b6cddf4d4e19cd337b1"
 CIRCLE_IDS = {
     "c90ff692-32ec-4b73-9518-418a2d869b7a",
     "f2bc41a0-5528-427b-94c6-c03dcbd858cb",
@@ -52,24 +53,19 @@ def preflight():
                  "x-auth-token", os.environ["CODEMAGIC_API_TOKEN"])
     data = result.get("data")
     print("Codemagic list envelope keys:", sorted(result.keys()), flush=True)
+    pagination = ("cursor", "next", "next_page", "next_page_token", "next_cursor", "has_more")
+    if any(result.get(key) for key in pagination):
+        raise ValueError("Codemagic list not exhaustive")
     if isinstance(data, dict):
-        print("Codemagic data keys:", sorted(data.keys()), flush=True)
-        for key in ("builds", "items"):
-            if key in data:
-                if data[key] != []:
-                    raise ValueError("Codemagic build history not empty")
-                for pagination in ("next", "next_page", "next_page_token", "next_cursor", "has_more"):
-                    if data.get(pagination):
-                        raise ValueError("Codemagic list not exhaustive")
-                break
-        else:
-            raise ValueError("Unknown Codemagic list schema")
-    elif data != []:
-        raise ValueError("Codemagic build history not empty or unknown")
-    for key in ("next", "next_page", "next_page_token", "next_cursor", "has_more"):
-        if result.get(key):
+        if any(data.get(key) for key in pagination):
             raise ValueError("Codemagic list not exhaustive")
-    print("Codemagic list verified empty", flush=True)
+        data = data.get("builds", data.get("items"))
+    if not isinstance(data, list) or len(data) != 1 or data[0].get("id") != PREVIOUS_CODEMAGIC:
+        raise ValueError("Unexpected Codemagic history; no dispatch")
+    previous = get_build(os.environ["CODEMAGIC_API_TOKEN"], PREVIOUS_CODEMAGIC)
+    if previous.get("id") != PREVIOUS_CODEMAGIC or previous.get("status") != "failed":
+        raise ValueError("Previous Codemagic failure not terminal")
+    print("Exactly one prior Codemagic build; verified terminal failure", flush=True)
 
 
 def start():
@@ -82,7 +78,7 @@ def start():
         result = submit(ledger, {
             "verified_at": VERIFIED_AT,
             "budgets": {"codemagic": {"verified": True, "paid_overage_disabled": True,
-                                       "remaining_minutes": 250}},
+                                       "remaining_minutes": 246}},
             "config": {"codemagic_app_id": APP_ID},
         }, 120, REF, os.environ["GITHUB_SHA"], http, os.environ)
         if result.get("state") != "submitted" or result.get("provider") != "codemagic":
@@ -116,6 +112,13 @@ def monitor():
             print("Codemagic build status:", status, flush=True)
             previous = status
         if status in CM_TERMINAL:
+            # The remote job has ended, independently of archive verification.
+            ledger = Ledger(Path(os.environ["RUNNER_TEMP"]) / "codemagic-test.sqlite")
+            try:
+                ledger.finish(REF, os.environ["GITHUB_SHA"], CM_TERMINAL[status],
+                              confirmed_remote_id=run_id)
+            finally:
+                ledger.close()
             if status != "finished":
                 raise ValueError("Provider build finished without success")
             break
@@ -140,11 +143,6 @@ def monitor():
     result = fetch(lambda rid: get_build(token, rid), download, run_id,
                    os.environ["GITHUB_SHA"], REF, Path("external-macos-verified"))
     print("Verified packages:", len(result["files"]), flush=True)
-    ledger = Ledger(Path(os.environ["RUNNER_TEMP"]) / "codemagic-test.sqlite")
-    try:
-        ledger.finish(REF, os.environ["GITHUB_SHA"], "success", confirmed_remote_id=run_id)
-    finally:
-        ledger.close()
 
 
 if __name__ == "__main__":

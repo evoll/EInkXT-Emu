@@ -339,3 +339,23 @@ runner probe is manual-only. The durable verification and simulated release
 scripts remain. For routine regression checks use `ci-contract.yml`.
 Codemagic's real API operation and durable coordinator deployment remain
 unverified.
+
+
+## Codemagic isolated retest — 2026-12-29
+
+The first Codemagic API dispatch succeeded, acquired the Mac mini M2 runner
+and fetched the correct revision, but failed in the Homebrew stage because
+the runner's preinstalled `homebrew/autoupdate` tap redirects to
+`DomT4/homebrew-autoupdate`. Build
+[6b335b6cddf4d4e19cd337b1](https://codemagic.io/app/6b321ff6e6bf091fcb09dd4b/build/6b335b6cddf4d4e19cd337b1),
+[GitHub monitor 52469538253](https://github.com/evoll/EInkXT-Emu/actions/runs/52469538253).
+The shared installer now removes that exact retired, unused tap before its
+explicit update, preserving all other taps and the existing CA repair. No
+forced removal, redirect, automatic trust, or global upgrade is enabled.
+Four new regression cases cover exact tap removal, preservation of unrelated
+taps, and stopping on tap-list or untap failures (12 installer tests passed).
+The account shows 4 of 250 free minutes used, with pay-as-you-go disabled.
+The one-shot retest checks the four previous CircleCI pipelines and the
+single known failed Codemagic build are terminal and does not retry POST.
+The monitor marks terminal provider status independently of archive
+verification. Release publication remains disabled for this test.

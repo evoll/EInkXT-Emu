@@ -17,7 +17,7 @@ class HomebrewRecoveryTests(unittest.TestCase):
 echo "$*" >> "$CALLS"
 if [[ "$1" == install ]]; then
     count=$(grep -c '^install ' "$CALLS")
-    if [[ "$MODE" == success ]]; then exit 0; fi
+    if [[ "$MODE" == success || "$MODE" == obsolete_tap || "$MODE" == other_tap ]]; then exit 0; fi
     if [[ "$MODE" == unrelated ]]; then echo 'Error: network unavailable'; exit 1; fi
     if [[ "$MODE" == other_link ]]; then
         echo 'Error: Cannot link libtool'
@@ -29,6 +29,19 @@ if [[ "$1" == install ]]; then
         echo 'Another version is already linked: /opt/homebrew/Cellar/ca-certificates/2026-12-03'
         exit 1
     fi
+elif [[ "$1" == tap ]]; then
+    if [[ "$MODE" == tap_list_fails ]]; then exit 1; fi
+    if [[ "$MODE" == obsolete_tap || "$MODE" == untap_fails ]]; then
+        echo homebrew/autoupdate
+        echo example/autoupdate
+        echo domt4/autoupdate
+    elif [[ "$MODE" == other_tap ]]; then
+        echo example/autoupdate
+        echo domt4/autoupdate
+        echo homebrew/autoupdate-other
+    fi
+elif [[ "$1" == untap && "$MODE" == untap_fails ]]; then
+    exit 1
 elif [[ "$1" == update && "$MODE" == update_fails ]]; then
     exit 1
 elif [[ "$1" == link && "$MODE" == link_fails ]]; then
@@ -53,12 +66,33 @@ exit 0
     def test_explicit_update_before_install(self):
         result, calls = self.run_install("success", refresh=True)
         self.assertEqual(result.returncode, 0)
-        self.assertEqual(calls, ["--version", "update", "--version", "install cmake meson"])
+        self.assertEqual(calls, ["--version", "tap", "update", "--version", "install cmake meson"])
 
     def test_update_failure_does_not_install(self):
         result, calls = self.run_install("update_fails", refresh=True)
         self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(calls, ["--version", "update"])
+        self.assertEqual(calls, ["--version", "tap", "update"])
+
+    def test_retired_tap_removed_before_update(self):
+        result, calls = self.run_install("obsolete_tap", refresh=True)
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(calls, ["--version", "tap", "untap homebrew/autoupdate",
+                                 "update", "--version", "install cmake meson"])
+
+    def test_other_taps_preserved(self):
+        result, calls = self.run_install("other_tap", refresh=True)
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(calls, ["--version", "tap", "update", "--version", "install cmake meson"])
+
+    def test_failed_untap_stops_before_update(self):
+        result, calls = self.run_install("untap_fails", refresh=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(calls, ["--version", "tap", "untap homebrew/autoupdate"])
+
+    def test_failed_tap_list_stops_before_update(self):
+        result, calls = self.run_install("tap_list_fails", refresh=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(calls, ["--version", "tap"])
 
     def test_repair_after_update_does_not_update_again(self):
         result, calls = self.run_install("conflict", refresh=True)

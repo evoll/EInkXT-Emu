@@ -18,6 +18,14 @@ if [[ $refresh == 1 ]]; then
     # formula metadata (e.g. "unknown install step: run"). Refresh them
     # together once before installing anything, without global brew upgrade.
     brew --version
+    # Hosted images may retain the retired Homebrew/autoupdate tap.
+    # This build does not use it. Remove only this unused tap; never follow
+    # its cross-owner redirect or install/trust the replacement.
+    taps=$(brew tap)
+    if grep -Fxq 'homebrew/autoupdate' <<< "$taps"; then
+        echo 'Removing unused retired homebrew/autoupdate tap from CI runner.'
+        brew untap homebrew/autoupdate
+    fi
     brew update
     brew --version
 fi
