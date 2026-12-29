@@ -1,0 +1,58 @@
+name: Codemagic completed build readback
+on:
+  push:
+    branches: [ci/runner-modernization]
+    paths:
+      - '.github/workflows/codemagic-readback.yml'
+permissions:
+  contents: read
+jobs:
+  inspect:
+    if: github.event.before == '1ce471f10a05f0725a77cdb33da76553166f61f8' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: external-macos-ci-test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Inspect known successful build schema (GET only)
+        env:
+          CODEMAGIC_API_TOKEN: ${{ secrets.CODEMAGIC_API_TOKEN }}
+          PYTHONPATH: .github/ci-external-macos
+        run: |
+          python3 - <<'PY'
+          import os
+          from urllib.parse import urlsplit
+          from codemagic_fetch import get_build, APP_ID
+          rid = "6b33b02f41d073c39bbac850"
+          sha = "7092cd239d5dbdffa544e435072f4dd9aac38f12"
+          build = get_build(os.environ["CODEMAGIC_API_TOKEN"], rid)
+          assert build.get("id") == rid and build.get("status") == "finished"
+          assert build.get("app_id") == APP_ID
+          print("Build identity and success confirmed")
+          wf = build.get("workflow")
+          print("Workflow type:", type(wf).__name__)
+          if isinstance(wf, dict):
+              print("Workflow keys:", sorted(wf.keys()))
+              print("Workflow id matches:", wf.get("id") == "eink-macos", wf.get("workflow_id") == "eink-macos")
+          else:
+              print("Workflow matches:", wf == "eink-macos")
+          commit = build.get("commit")
+          print("Commit type:", type(commit).__name__)
+          if isinstance(commit, dict):
+              print("Commit keys:", sorted(commit.keys()))
+              print("Commit matches:", {k: commit.get(k) == sha for k in ("sha", "hash", "id", "commit_sha")})
+          else:
+              print("Commit matches:", commit == sha)
+          print("Branch matches:", build.get("branch") == "ci/runner-modernization")
+          row, = build["artifacts"]
+          print("Expected ZIP suffix:", row.get("name", "").endswith("_artifacts.zip"))
+          print("Archive size:", row.get("size_in_bytes"))
+          p = urlsplit(row["short_lived_download_url"])
+          safe = {"api","v1","v2","v3","builds","build","artifacts","artifact","download","downloads","files","file","apps","app","public","storage","media","signed","short-lived","short_lived","get","access","artifact-download","artifact_download"}
+          print("HTTPS:", p.scheme == "https", "Host:", p.hostname)
+          print("Path shape:", "/".join(x if x in safe or not x else "{redacted}" for x in p.path.split("/")))
+          print("Credentials/fragment present:",bool(p.username or p.password or p.fragment))
+          print("Has query:", bool(p.query))
+          PY
