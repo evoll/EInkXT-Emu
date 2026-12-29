@@ -395,3 +395,19 @@ builds, including explicit path triggers for the manifest and lock.
 The third Codemagic run was already submitted on the prior SHA; its result
 must be reconciled before another external run. This correction intentionally
 does not submit any external job or modify release assets/tags.
+
+## Codemagic build success and retrieval schema — 2026-12-29
+
+Codemagic build `6b33b02f41d073c39bbac850` completed successfully at
+revision `7092cd239d5dbdffa544e435072f4dd9aac38f12` and produced one ZIP
+(94,094,960 bytes as reported by API). The original monitor failed during
+transfer validation, not compilation. A separate [GET-only diagnostic](https://github.com/evoll/EInkXT-Emu/actions/runs/52570242314)
+confirmed the actual v3 API schema: `workflow.id`, `commit.hash`, exact
+branch, and the short-lived HTTPS path `//artifacts/<opaque>`. The
+collector now verifies those identities independently of the manifest and
+accepts only the narrow observed path shape, without forwarding a token.
+Unrecognized redirect destinations are rejected. No new external run.
+The ordinary [build 52530137418](https://github.com/evoll/EInkXT-Emu/actions/runs/52530137418)
+and [contract 52530137398](https://github.com/evoll/EInkXT-Emu/actions/runs/52530137398)
+passed after the frozen lockfile correction. Actual Codemagic package
+transfer remains to be verified; no published release or tag changed.

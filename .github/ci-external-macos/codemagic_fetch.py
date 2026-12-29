@@ -12,7 +12,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 import artifacts
 from codemagic_artifacts import verify_zip
-from circleci_artifacts import NoRedirect, MAX_TOTAL
+from circleci_artifacts import NoRedirect, RejectedRedirect, MAX_TOTAL
 
 APP_ID = "6b321ff6e6bf091fcb09dd4b"
 ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
@@ -20,9 +20,12 @@ MAX_ZIP = MAX_TOTAL + 16 * 1024 * 1024
 
 
 def artifact_url(url):
+    if not isinstance(url, str) or any(ord(ch) < 33 or ord(ch) == 127 for ch in url):
+        raise ValueError("Invalid Codemagic artifact URL")
     p = urlsplit(url)
     if (p.scheme != "https" or p.hostname not in {"api.codemagic.io", "codemagic.io"} or
-            not p.path.startswith("/artifacts/") or p.username or p.password or
+            not re.fullmatch(r"/{1,2}artifacts/[A-Za-z0-9._~=-]+", p.path) or
+            p.path.rsplit("/", 1)[-1] in {".", ".."} or p.username or p.password or
             p.port not in (None, 443) or p.fragment):
         raise ValueError("Unrecognized Codemagic artifact destination")
     return url
@@ -30,7 +33,10 @@ def artifact_url(url):
 
 class ArtifactRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        artifact_url(newurl)
+        try:
+            artifact_url(newurl)
+        except ValueError:
+            raise RejectedRedirect(newurl) from None
         return Request(newurl, method="GET")  # no API token, even on first hop
 
 
@@ -43,13 +49,22 @@ def get_build(token, run_id):
         return json.load(resp)["data"]
 
 
-def archive_url(build, run_id):
+def archive_url(build, run_id, sha, ref):
     if build.get("id") != run_id or build.get("status") != "finished":
         raise ValueError("Expected a completed successful build")
-    # Exact app/workflow identity must be independently provided by the API.
-    # Fail closed if its live schema differs; the manifest binds ref and SHA.
-    if build.get("app_id") != APP_ID or build.get("workflow_id") != "eink-macos":
+    # Live v3 metadata nests workflow.id and commit.hash. Verify both,
+    # plus the exact branch/tag, independently of the archive manifest.
+    workflow, commit = build.get("workflow"), build.get("commit")
+    if (build.get("app_id") != APP_ID or not isinstance(workflow, dict) or
+            workflow.get("id") != "eink-macos"):
         raise ValueError("Codemagic app/workflow identity not verified")
+    if not isinstance(commit, dict) or commit.get("hash") != sha:
+        raise ValueError("Codemagic commit mismatch")
+    if ref == "ci/runner-modernization":
+        if build.get("branch") != ref or build.get("tag"):
+            raise ValueError("Codemagic branch mismatch")
+    elif build.get("tag") != ref:
+        raise ValueError("Codemagic tag mismatch")
     rows = build.get("artifacts")
     if not isinstance(rows, list) or len(rows) != 1:
         raise ValueError("Expected exactly one artifact ZIP")
@@ -72,7 +87,7 @@ def download(url, output):
 
 def fetch(get, transfer, run_id, sha, ref, output):
     artifacts.expected(ref, sha)
-    url = archive_url(get(run_id), run_id)
+    url = archive_url(get(run_id), run_id, sha, ref)
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         archive = Path(tmp) / "artifacts.zip"
         transfer(url, archive)
@@ -94,6 +109,8 @@ def main():
                        args.sha, args.ref, args.output)
     except HTTPError as error:
         p.exit(1, f"Codemagic read failed: HTTP {error.code}; no release changes.\n")
+    except RejectedRedirect as error:
+        p.exit(1, f"Codemagic artifact redirect rejected (host: {error.host}); no release changes.\n")
     except (OSError, URLError, ValueError, TypeError, KeyError, AttributeError):
         p.exit(1, "Codemagic verification failed; no release changes.\n")
     print(f"Verified {len(result['files'])} Codemagic packages; not published.")
