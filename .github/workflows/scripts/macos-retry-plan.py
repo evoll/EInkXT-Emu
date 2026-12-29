@@ -77,6 +77,7 @@ def analyze(repo, run_id):
                         pass
             state = classify(job, annotations)
             results.append({'id': job['id'], 'name': job['name'], 'state': state,
+                            'conclusion': job.get('conclusion'),
                             'retry_command': retry_command(repo, run_id, attempt, run['status'], job, state)})
     # Do not recommend stale commands if the run was restarted during inspection.
     latest = api(f'{prefix}/actions/runs/{run_id}')
@@ -99,3 +100,4 @@ def main():
 
 if __name__ == '__main__':
     main()
+

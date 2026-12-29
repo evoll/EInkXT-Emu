@@ -25,7 +25,17 @@ class CoordinatorTests(unittest.TestCase):
         self.env={'CIRCLECI_TOKEN':'fake-cc','CODEMAGIC_API_TOKEN':'fake-cm'}
 
     def submit(self, s, transport, ref=TAG, sha=SHA):
-        return m.submit(self.ledger,s,120,ref,sha,transport,self.env,NOW)
+        return m.submit(self.ledger,s,120,ref,sha,transport,self.env,NOW,release_gate=lambda ref,sha: True)
+
+    def test_production_requires_verified_github_failure(self):
+        post=Mock()
+        with self.assertRaises(ValueError):
+            m.submit(self.ledger,settings(),120,TAG,SHA,post,self.env,NOW)
+        with self.assertRaises(ValueError):
+            m.submit(self.ledger,settings(),120,TAG,SHA,post,self.env,NOW,
+                     release_gate=Mock(side_effect=ValueError("not a capacity issue")))
+        post.assert_not_called()
+        self.assertIsNone(self.ledger.get(TAG,SHA))
 
     def test_primary_one_post(self):
         post=Mock(return_value={'data':{'id':'cm-id'}})

@@ -247,7 +247,7 @@ Example, with a private settings file containing `verified_at`, `budgets`, and
 
 ```sh
 python3 .github/ci-external-macos/coordinator.py --ledger /private/path/ci.db init
-python3 .github/ci-external-macos/coordinator.py --ledger /private/path/ci.db submit --ref VERSION_TAG --sha EXACT_SHA --settings /private/path/balances.json --reserve-minutes 120 --confirm-free-only
+python3 .github/ci-external-macos/coordinator.py --ledger /private/path/ci.db submit --ref VERSION_TAG --sha EXACT_SHA --settings /private/path/balances.json --reserve-minutes 120 --github-run-id GITHUB_RELEASE_RUN_ID --confirm-free-only
 python3 .github/ci-external-macos/coordinator.py --ledger /private/path/ci.db reconcile --ref VERSION_TAG --sha EXACT_SHA
 ```
 
@@ -290,3 +290,18 @@ original build's tag-push concurrency group. This definition has not been
 run on a real tag; it is on the isolated branch, and no release/tag has
 been created or modified. Codemagic retrieval and live coordinator deployment
 remain pending. Local tests: 68 external + 7 workflow contract.
+
+## Production fallback gate
+
+The coordinator now refuses production submission without an exact completed
+GitHub release run ID. It checks the immutable tag resolution, complete run
+history, explicit macOS runner-acquisition failure, absence of other unresolved
+build failures, an existing base release, and actual missing macOS assets.
+A successful/full existing release, ordinary push, or unconfirmed cancellation
+cannot trigger external macOS compilation. The persistent SQLite ledger and
+fresh free-only balance snapshot still gate a single provider. The test branch
+can use explicit isolated submission; this does not enable webhook or tag
+automation. The gate is offline-tested; hosted coordinator deployment and
+live Codemagic are not yet verified.
+
+Tests: 75 external CI, 7 workflow contract, 7 allocation-triage tests.

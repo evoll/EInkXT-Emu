@@ -18,6 +18,7 @@ from artifacts import version_for
 from circleci_artifacts import UUID, NoRedirect, PROJECT, items
 from ledger import Ledger
 from request_plan import plan
+from fallback_gate import require as require_fallback
 
 CM_ID = re.compile(r'[a-zA-Z0-9_-]{1,128}')
 TOKENS = {'circleci': 'CIRCLECI_TOKEN', 'codemagic': 'CODEMAGIC_API_TOKEN'}
@@ -40,12 +41,16 @@ def remote_id(provider, value):
     return value
 
 
-def submit(ledger, settings, minutes, ref, sha, transport, env, now=None):
+def submit(ledger, settings, minutes, ref, sha, transport, env, now=None, *, release_gate=None):
     budgets, config = fresh_settings(settings, now)
     request = plan(budgets, minutes, ref, sha, config)
     provider = request['provider']
     if provider == 'none':
         return request
+    if ref != 'ci/runner-modernization':
+        if release_gate is None:
+            raise ValueError('Production fallback requires a verified GitHub release failure')
+        release_gate(ref, sha)
     token = env.get(TOKENS[provider])
     if not token:
         raise ValueError('Selected provider token absent; no job submitted')
@@ -145,6 +150,7 @@ def main():
             c.add_argument('--settings',type=Path,required=True)
             c.add_argument('--reserve-minutes',type=int,required=True)
             c.add_argument('--confirm-free-only',action='store_true',required=True)
+            c.add_argument('--github-run-id', type=int, help='Exact completed GitHub release build run')
     args = p.parse_args()
     os.umask(0o077)
     if args.command == 'init':
@@ -156,7 +162,8 @@ def main():
     try:
         if args.command == 'submit':
             result = submit(ledger, json.loads(args.settings.read_text()), args.reserve_minutes,
-                            args.ref, args.sha, http, os.environ)
+                            args.ref, args.sha, http, os.environ,
+                            release_gate=lambda ref, sha: require_fallback(ref, sha, args.github_run_id))
         else:
             result = reconcile(ledger,args.ref,args.sha,http,os.environ)
         print(json.dumps(result, indent=2))
