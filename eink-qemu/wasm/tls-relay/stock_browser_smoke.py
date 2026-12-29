@@ -501,6 +501,32 @@ class StockBrowser:
             self.page.wait_for_timeout(2000)
         raise RuntimeError("XTOS did not return to Wi-Fi Setup after password confirmation")
 
+    @staticmethod
+    def xtos_conversion_selected(image, text):
+        # The real 7.2.5 migration first displays a release-notes dialog
+        # with Convert / Cancel / Update. Full-screen OCR omits this footer.
+        # Convert preserves reading data; never skip it or confirm Cancel.
+        if ("version:" not in text or "20261218" not in text or
+                "reading data must be converted" not in text or
+                image.size != (960, 1600)):
+            return False
+        footer = image.crop((100, 1290, 860, 1357))
+        encoded = io.BytesIO()
+        footer.save(encoded, format="PNG")
+        words = subprocess.run(
+            ["tesseract", "stdin", "stdout", "--psm", "7"],
+            input=encoded.getvalue(), check=True, capture_output=True, timeout=15,
+        ).stdout.decode("utf-8").casefold()
+        if re.findall(r"[a-z]+", words) != ["convert", "cancel", "update"]:
+            return False
+        # Require the visible outline around the left button independently
+        # of OCR. Check the sides, not the glyphs inside it.
+        def mean(box):
+            return ImageStat.Stat(image.crop(box)).mean[0]
+        return (mean((95, 1285, 99, 1341)) < 115 and
+                mean((367, 1285, 371, 1341)) < 115 and
+                mean((120, 1259, 345, 1263)) < 115)
+
     def xtos_upgrade(self):
         # V7.2.5 has an outlined list selection, rather than Licorice's
         # inverted row. Require the exact highlighted upgrade row observed
@@ -531,7 +557,7 @@ class StockBrowser:
             raise RuntimeError("XTOS upgrade row not selected")
         deadline = time.monotonic() + 360
         negative = re.compile(r"update failed|check failed|connection failed|check the network")
-        joined = confirmed = False
+        joined = confirmed = conversion_started = False
         while time.monotonic() < deadline:
             image, labels, text = self.snapshot("xtos-upgrade")
             if negative.search(text):
@@ -539,6 +565,9 @@ class StockBrowser:
             if not joined and self.update_wifi_selected(image, text):
                 self.key("Confirm")
                 joined = True
+            elif not conversion_started and self.xtos_conversion_selected(image, text):
+                self.key("Confirm")
+                conversion_started = True
             elif (not confirmed and "note" in text and "restart" in text and
                   "update" in text and "back" in text and "updating" not in text and
                   "successful" not in text):
