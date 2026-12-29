@@ -27,7 +27,7 @@ jobs:
       - name: Prepare read-only firmware baseline and native executable
         run: |
           sudo apt-get update
-          sudo apt-get install -y tesseract-ocr dosfstools libslirp0 libpixman-1-0 libgcrypt20
+          sudo apt-get install -y tesseract-ocr dosfstools libslirp0 libpixman-1-0 libgcrypt20 libsdl2-2.0-0 libusb-1.0-0 libfdt1
           mkdir -p "$RUNNER_TEMP/native"
           tar -xJf "$(find "$RUNNER_TEMP/native-package" -name '*.tar.xz' -print -quit)" -C "$RUNNER_TEMP/native"
           curl --fail --location --silent --show-error --retry 2 --connect-timeout 20 --max-time 180 --max-filesize 16777216 \
@@ -35,6 +35,7 @@ jobs:
             -o "$RUNNER_TEMP/crosspoint.bin"
           echo "eec8b22b96202da31c91ec73f4af3fa9e3149658c3cf38dab7aa2b810ff34b44  $RUNNER_TEMP/crosspoint.bin" | sha256sum --check
           python eink-qemu/mksd.py "$RUNNER_TEMP/blank-sd.img" 64 --cluster-size 512
+          ldd "$RUNNER_TEMP/native/qemu/bin/qemu-system-xtensa"
           "$RUNNER_TEMP/native/qemu/bin/qemu-system-xtensa" --version
       - name: Guest OTA over actual native NAT
         run: |
