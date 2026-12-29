@@ -90,11 +90,25 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
+class RejectedRedirect(ValueError):
+    """Report only a DNS hostname, never a signed URL or its query."""
+    def __init__(self, url):
+        try:
+            host = urlsplit(url).hostname or ""
+        except ValueError:
+            host = ""
+        self.host = host if re.fullmatch(r"[a-z0-9.-]{1,253}", host) else "[invalid]"
+        super().__init__("Unrecognized CircleCI artifact redirect")
+
+
 class ArtifactRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         # Never pass the authentication header to any redirect. An unfamiliar
         # destination fails closed rather than sending credentials to storage.
-        artifact_url(newurl, redirect=True)
+        try:
+            artifact_url(newurl, redirect=True)
+        except ValueError:
+            raise RejectedRedirect(newurl) from None
         return Request(newurl, method="GET")
 
 
@@ -110,10 +124,12 @@ def make_get(token):
     return get
 
 
-def make_download(token):
+def make_download(token, progress=None):
     opener = build_opener(ArtifactRedirect())
 
     def download(url, destination, limit):
+        if progress:
+            progress(destination.name)
         req = Request(artifact_url(url), method="GET")
         req.add_unredirected_header("Circle-Token", token)
         with opener.open(req, timeout=60) as resp, destination.open("xb") as out:
@@ -172,12 +188,24 @@ def main():
     if not token:
         p.error("CIRCLECI_TOKEN not set")
     try:
-        result = fetch(make_get(token), make_download(token), args.run_id, args.sha, args.ref, args.output)
+        result = fetch(make_get(token), make_download(token, lambda name: print(f"Downloading {name}", flush=True)), args.run_id, args.sha, args.ref, args.output)
     except HTTPError as error:
         # Exceptions can contain signed artifact URLs; report status only.
         p.exit(1, f"CircleCI download failed: HTTP {error.code}\n")
-    except (OSError, ValueError, TypeError, KeyError, AttributeError):
-        p.exit(1, "CircleCI artifact verification failed; no packages published\n")
+    except RejectedRedirect as error:
+        p.exit(1, f"CircleCI artifact redirect rejected (host: {error.host}); no packages published\n")
+    except (OSError, ValueError, TypeError, KeyError, AttributeError) as error:
+        # Never stringify arbitrary exceptions, even after redaction.
+        known = {
+            "Artifact exceeds permitted size", "Manifest identity or package set mismatch",
+            "Invalid manifest size or digest", "Package set exceeds permitted total size",
+            "Downloaded package checksum or size mismatch", "Manifest identity or checksum mismatch",
+            "Unexpected or missing package", "Pipeline identity or revision mismatch",
+            "Pipeline ref mismatch", "Expected exactly one successful external workflow",
+            "Expected exactly one successful macOS job", "Incomplete CircleCI listing",
+        }
+        reason = error.args[0] if type(error) is ValueError and error.args and isinstance(error.args[0], str) and error.args[0] in known else type(error).__name__
+        p.exit(1, f"CircleCI artifact verification failed ({reason}); no packages published\n")
     print(f"Verified {len(result['files'])} packages for {args.sha}; not published.")
 
 

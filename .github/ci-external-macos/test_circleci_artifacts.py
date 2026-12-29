@@ -5,7 +5,7 @@ import tempfile
 import unittest
 
 import artifacts
-from circleci_artifacts import (PROJECT, ArtifactRedirect, fetch, select_urls,
+from circleci_artifacts import (PROJECT, ArtifactRedirect, RejectedRedirect, fetch, select_urls,
                                 verified_job)
 from urllib.request import Request
 
@@ -98,8 +98,10 @@ class CircleCIArtifactTests(unittest.TestCase):
         self.assertIsNone(redirect.get_header("Circle-token"))
         storage = handler.redirect_request(req, None, 302, "Found", {}, "https://circle-production-customer-artifacts.s3.amazonaws.com/a?X-Amz-Signature=example")
         self.assertIsNone(storage.get_header("Circle-token"))
-        with self.assertRaises(ValueError):
-            handler.redirect_request(req, None, 302, "Found", {}, "https://example.net/a")
+        with self.assertRaises(RejectedRedirect) as failure:
+            handler.redirect_request(req, None, 302, "Found", {}, "https://example.net/a?signature=private")
+        self.assertEqual(failure.exception.host, "example.net")
+        self.assertNotIn("private", str(failure.exception))
         with self.assertRaises(ValueError):
             handler.redirect_request(req, None, 302, "Found", {}, "https://other-bucket.s3.amazonaws.com/a")
 

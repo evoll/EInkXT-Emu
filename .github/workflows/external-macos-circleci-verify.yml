@@ -5,6 +5,7 @@ on:
       - ci/runner-modernization
     paths:
       - .github/workflows/external-macos-circleci-verify.yml
+      - .github/ci-external-macos/circleci_artifacts.py
 permissions:
   contents: read
 concurrency:
