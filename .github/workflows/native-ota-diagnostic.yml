@@ -1,0 +1,57 @@
+name: Native OTA diagnostic
+on:
+  push:
+    branches: [audit/native-ota-20261229]
+    paths:
+      - '.github/workflows/native-ota-diagnostic.yml'
+      - 'eink-qemu/tests/native_crosspoint_ota_probe.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  native-crosspoint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Fetch previously built PR 29 native QEMU
+        uses: actions/download-artifact@v8
+        with:
+          name: dist-qemu-xtensa-softmmu-x86_64-linux-gnu
+          run-id: 52258905222
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/native-package
+      - name: Prepare read-only firmware baseline and native executable
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y tesseract-ocr dosfstools libslirp0 libpixman-1-0 libgcrypt20
+          mkdir -p "$RUNNER_TEMP/native"
+          tar -xJf "$(find "$RUNNER_TEMP/native-package" -name '*.tar.xz' -print -quit)" -C "$RUNNER_TEMP/native"
+          curl --fail --location --silent --show-error --retry 2 --connect-timeout 20 --max-time 180 --max-filesize 16777216 \
+            https://github.com/crosspoint-reader/crosspoint-reader/releases/download/2.0.0/crosspoint-2.0.0-x4pro.bin \
+            -o "$RUNNER_TEMP/crosspoint.bin"
+          echo "eec8b22b96202da31c91ec73f4af3fa9e3149658c3cf38dab7aa2b810ff34b44  $RUNNER_TEMP/crosspoint.bin" | sha256sum --check
+          python eink-qemu/mksd.py "$RUNNER_TEMP/blank-sd.img" 64 --cluster-size 512
+          "$RUNNER_TEMP/native/qemu/bin/qemu-system-xtensa" --version
+      - name: Guest OTA over actual native NAT
+        run: |
+          python eink-qemu/tests/native_crosspoint_ota_probe.py \
+            --qemu "$RUNNER_TEMP/native/qemu/bin/qemu-system-xtensa" \
+            --rom-dir "$RUNNER_TEMP/native/qemu/share/qemu" \
+            --firmware "$RUNNER_TEMP/crosspoint.bin" \
+            --sd "$RUNNER_TEMP/blank-sd.img" \
+            --evidence "$RUNNER_TEMP/native-ota-evidence"
+      - name: Upload diagnostics without firmware or SD data
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: native-crosspoint-ota-evidence
+          path: |
+            ${{ runner.temp }}/native-ota-evidence/*.ppm
+            ${{ runner.temp }}/native-ota-evidence/*.txt
+            ${{ runner.temp }}/native-ota-evidence/*.log
+            ${{ runner.temp }}/native-ota-evidence/result.json
+          if-no-files-found: warn
