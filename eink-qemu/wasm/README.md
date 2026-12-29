@@ -118,7 +118,10 @@ The browser page defaults to turbo (checkbox ticked); `?turbo=0` or unticking
 it selects accurate timing, and `?turbo=1` remains accepted. `run-node.sh` keeps
 accurate timing by default; opt in with `TURBO=1 eink-qemu/wasm/run-node.sh
 flash.bin sd.img` (`TURBO=0` remains accepted). Turbo keeps `-icount`
-with `sleep=off`, minimizes device delays and uses synchronous GPSPI transfers.
+with `sleep=off` on unpaced boards, minimizes device delays and uses synchronous GPSPI transfers.
+The browser keeps `sleep=on` on X4 Classic and Picco in Turbo to preserve
+wall-clock input timing. On Classic, unpaced idle can cause a normal Confirm
+press to be ignored by stock firmware; `?sleep=off` remains a benchmark override.
 It also reduces Wi-Fi RX frame spacing from 5 ms to 0.5 ms, leaving time for
 the guest to service receive interrupts. Accurate mode keeps the 5 ms default.
 It changes guest timing; `smoke.sh` tests accurate mode and

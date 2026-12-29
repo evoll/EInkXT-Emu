@@ -43,6 +43,8 @@ class StockBrowser:
             window.command = function(text) {
                 if (/^qom-(?:set|get) \/machine\/x4classic-keys (?:confirm|back|up|down|left|right)(?: (?:true|false))?$/.test(text)) {
                     record('command', text);
+                } else if (/^xp \/1wx 0x6000(?:403c|8424)$/.test(text) || text === 'sendkey ret 120') {
+                    record('command', text);
                 }
                 return originalCommand.call(this, text);
             };
@@ -50,14 +52,22 @@ class StockBrowser:
                 // HMP errors may contain arbitrary text. Retain only the
                 // classification; do not write raw monitor output to artifacts.
                 const clean = line.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '').trim();
-                if (/^(true|false)$/.test(clean)) record('qom-value', clean);
+                const pin = clean.match(/^(?:0x)?0*(6000403c|60008424):\s*(?:0x)?([0-9a-f]{8})$/i);
+                if (pin) {
+                    const bit = pin[1] === '6000403c' ? 8 : 18;
+                    record('confirm-pin', {register: pin[1], high: !!(parseInt(pin[2],16) & (1 << bit))});
+                } else if (/^(true|false)$/.test(clean)) record('qom-value', clean);
                 else if (/error|not found|unknown command/i.test(clean)) record('monitor-error', 'HMP error');
                 return originalLine.call(this, line);
             };
             window.stockInputTrace = trace;
             window.stockInputSample = (label, query) => {
                 record('sample', {label, queuedBytes: monitorInput.length, physicalCodes: [...deviceKeys.keys()]});
-                if (query) window.command('qom-get /machine/x4classic-keys confirm');
+                if (query) {
+                    window.command('qom-get /machine/x4classic-keys confirm');
+                    window.command('xp /1wx 0x6000403c');
+                    window.command('xp /1wx 0x60008424');
+                }
             };
         }""")
         self.input_frame = frame
@@ -399,8 +409,21 @@ class StockBrowser:
                 fresh, _, fresh_text = self.snapshot("xtos-language-guard")
                 if not self.xtos_language_ready(fresh, fresh_text):
                     continue
+                if attempts == 4 and getattr(self, "input_frame", None):
+                    # Control experiment: QEMU's native input handler releases
+                    # this key after 120 virtual milliseconds, independent of
+                    # browser wall time. This is diagnostic only, never a UI
+                    # workaround and never changes the guest's firmware.
+                    attempts += 1
+                    print("XTOS language: virtual-duration control (120 ms)", flush=True)
+                    self.input_frame.evaluate("() => window.command('sendkey ret 120')")
+                    self.page.wait_for_timeout(5000)
+                    self.input_sample("virtual-tap-settled", query=True)
+                    self.save_input_trace()
+                    self.snapshot("xtos-virtual-duration-control")
+                    raise RuntimeError("XTOS public input did not advance; virtual-duration control recorded")
                 if attempts >= 4:
-                    raise RuntimeError("XTOS English remains selected after four guarded input attempts")
+                    raise RuntimeError("XTOS English remains selected after guarded input and virtual-duration control")
                 hold = (350, 450, 600, 650)[attempts]
                 keyboard = attempts % 2 == 1
                 attempts += 1
@@ -411,6 +434,8 @@ class StockBrowser:
                     try:
                         self.page.wait_for_timeout(hold)
                         self.input_sample(f"held-{attempts}", query=attempts == 4)
+                        if attempts == 4:
+                            self.page.wait_for_timeout(120)
                     finally:
                         self.page.keyboard.up("Enter")
                 else:

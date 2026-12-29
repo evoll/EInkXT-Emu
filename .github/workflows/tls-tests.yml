@@ -44,7 +44,8 @@ jobs:
           path: tls-origins.json
           if-no-files-found: warn
   # Temporary diagnostic on the audit branch only. Reuses the exact WASM
-  # package already built by PR 28; does not compile or publish a release.
+  # package already built by PR 28; overlays the static runtime candidate
+  # for a controlled comparison. Does not compile or publish a release.
   stock-browser-diagnostic:
     if: github.event_name == 'push' && github.ref == 'refs/heads/audit/stock-smoke-20261227'
     runs-on: ubuntu-24.04
@@ -64,6 +65,10 @@ jobs:
           run-id: 52145070384
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/stock-web
+      - name: Apply paced Classic runtime for diagnostic comparison
+        run: |
+          cp eink-qemu/wasm/web/runtime.js "$RUNNER_TEMP/stock-web/runtime.js"
+          sha256sum "$RUNNER_TEMP/stock-web/runtime.js"
       - name: Install browser diagnostic dependencies
         run: |
           sudo apt-get update
