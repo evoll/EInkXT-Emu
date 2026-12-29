@@ -45,6 +45,11 @@ jobs:
           npm install --global --allow-scripts=pnpm@12.31.0 pnpm@12.31.0
           pnpm install --lockfile-only --frozen-lockfile --ignore-scripts
           git diff --exit-code -- package.json pnpm-lock.yaml pnpm-workspace.yaml
+      - name: Validate executable build scripts
+        run: |
+          test -x eink-qemu/wasm/build-deps.sh
+          bash -n eink-qemu/wasm/build-deps.sh
+          bash -n .github/ci-external-macos/node_setup.sh
       - run: python3 -m unittest discover -s .github/ci-external-macos -v
       - run: |
           python3 -m venv "$RUNNER_TEMP/contract-venv"
