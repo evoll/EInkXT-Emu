@@ -8,7 +8,7 @@ permissions:
   contents: read
 jobs:
   verify:
-    if: github.event.before == '53650c3d098178bc7f38ed33b38bfa1c27c0cc14' && github.run_attempt == 1
+    if: github.event.before == '0cbf06dc1f518849db28966e1615d7ab6162c09f' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: external-macos-ci-test

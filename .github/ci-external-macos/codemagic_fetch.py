@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 import tempfile
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 import artifacts
@@ -31,10 +31,35 @@ def artifact_url(url):
     return url
 
 
+def storage_url(url):
+    # The successful build's trusted provider URL redirects to GCS. Accept
+    # only a signed object download at that exact host, never a generic web
+    # destination or credentials on a redirect.
+    if not isinstance(url, str) or any(ord(ch) < 33 or ord(ch) == 127 for ch in url):
+        raise ValueError("Invalid signed storage URL")
+    p = urlsplit(url)
+    query = parse_qs(p.query, keep_blank_values=True, max_num_fields=40)
+    v4 = {"X-Goog-Algorithm", "X-Goog-Credential", "X-Goog-Date",
+          "X-Goog-Expires", "X-Goog-SignedHeaders", "X-Goog-Signature"}
+    v2 = {"GoogleAccessId", "Expires", "Signature"}
+    if (p.scheme != "https" or p.hostname != "storage.googleapis.com" or
+            p.port not in (443, None) or p.username or p.password or p.fragment or
+            not re.fullmatch(r"/[a-z0-9][a-z0-9._-]{1,221}[a-z0-9]/.+", p.path) or
+            not any(keys <= query.keys() and all(len(query[key]) == 1 and query[key][0]
+                                                for key in keys) for keys in (v4, v2))):
+        raise ValueError("Unrecognized Codemagic signed storage destination")
+    return url
+
+
 class ArtifactRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         try:
-            artifact_url(newurl)
+            # Only a provider-originated redirect may reach storage.
+            artifact_url(req.full_url)
+            if urlsplit(newurl).hostname == "storage.googleapis.com":
+                storage_url(newurl)
+            else:
+                artifact_url(newurl)
         except ValueError:
             raise RejectedRedirect(newurl) from None
         return Request(newurl, method="GET")  # no API token, even on first hop

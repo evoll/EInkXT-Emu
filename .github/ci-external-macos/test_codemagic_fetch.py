@@ -49,6 +49,23 @@ class CodemagicFetchTests(unittest.TestCase):
         redirect = m.ArtifactRedirect().redirect_request(req, None, 302, "", {}, URL)
         self.assertIsNone(redirect.get_header("X-auth-token"))
 
+    def test_signed_gcs_redirect_only_from_provider(self):
+        signed = ("https://storage.googleapis.com/provider-bucket/file.zip?"
+                  "GoogleAccessId=example&Expires=123&Signature=fake")
+        handler = m.ArtifactRedirect()
+        req = Request(URL, headers={"x-auth-token":"fake"})
+        redirected = handler.redirect_request(req, None, 302, "", {}, signed)
+        self.assertEqual(redirected.full_url, signed)
+        self.assertIsNone(redirected.get_header("X-auth-token"))
+        for bad in (signed.replace("https:", "http:"),
+                    signed.replace("storage.googleapis.com", "storage.googleapis.com.evil.test"),
+                    signed.split("?")[0],
+                    signed + "&Signature=duplicate"):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                handler.redirect_request(req, None, 302, "", {}, bad)
+        with self.assertRaises(ValueError):
+            handler.redirect_request(redirected, None, 302, "", {}, signed)
+
     def test_invalid_build_never_downloaded(self):
         with tempfile.TemporaryDirectory() as tmp:
             transfer = Mock()
