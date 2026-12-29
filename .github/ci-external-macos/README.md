@@ -359,3 +359,23 @@ The one-shot retest checks the four previous CircleCI pipelines and the
 single known failed Codemagic build are terminal and does not retry POST.
 The monitor marks terminal provider status independently of archive
 verification. Release publication remains disabled for this test.
+
+
+## Codemagic third isolated build — 2026-12-29
+
+Second build [6b33a3ef41d073c39bbac153](https://codemagic.io/app/6b321ff6e6bf091fcb09dd4b/build/6b33a3ef41d073c39bbac153)
+passed Homebrew and the pinned Rust setup, then stopped at pnpm preflight:
+`ERR_PNPM_OTHER_PM_EXPECTED` (parent project configured for Yarn).
+The npm log also reported skipped pnpm lifecycle scripts.
+The desktop manifest now declares `packageManager: pnpm@12.5.1` matching
+GitHub Actions. The shared external setup installs exactly that pnpm in a
+private temporary prefix, allows scripts for the pinned pnpm only, prepends
+its bin directory, and verifies the actual version in the desktop directory
+before QEMU compilation. No global package-manager check is disabled.
+Three mocked tests cover the provider shim, parent Yarn manifest, wrong
+project pin, failed install, missing executable, and version failure.
+The latest normal [build 52518097257](https://github.com/evoll/EInkXT-Emu/actions/runs/52518097257)
+passed Windows, Linux (both architectures) and WASM before these changes.
+The account shows 8 of 250 free minutes used with paid billing off.
+The third one-shot test checks both previously failed Codemagic builds and
+four terminal CircleCI pipelines before a single POST. No release changes.

@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   verify:
-    if: github.event.before == 'ff26869b1fa75adbc8c1e86a85fa9e02885d4845' && github.run_attempt == 1
+    if: github.event.before == 'af8c82f517246657a1cc72d65b36543fb71047d0' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     environment: external-macos-ci-test

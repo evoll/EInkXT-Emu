@@ -43,8 +43,8 @@ if ! command -v rustup >/dev/null; then
 fi
 source .github/ci-external-macos/rust_setup.sh
 setup_rust_toolchain 1.101.0
-npm install --global pnpm@12.5.1
-[[ "$(pnpm --version)" == 12.5.1 ]] || die 'Unexpected pnpm version'
+source .github/ci-external-macos/pnpm_setup.sh
+setup_pnpm 12.5.1 "$PWD/eink-qemu/desktop" "$RUNNER_TEMP/pnpm"
 
 start_stage qemu
 bash scripts/ci/macos-universal/build-qemu.sh both

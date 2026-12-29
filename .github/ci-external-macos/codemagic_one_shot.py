@@ -15,8 +15,8 @@ from codemagic_fetch import get_build, fetch, download, APP_ID
 
 REF = "ci/runner-modernization"
 TEAM = "6b321f97a9641dbe085cb6e0"
-VERIFIED_AT = "2026-12-29T12:12:34+00:00"
-PREVIOUS_CODEMAGIC = "6b335b6cddf4d4e19cd337b1"
+VERIFIED_AT = "2026-12-29T13:04:19+00:00"
+PREVIOUS_CODEMAGIC = {"6b335b6cddf4d4e19cd337b1", "6b33a3ef41d073c39bbac153"}
 CIRCLE_IDS = {
     "c90ff692-32ec-4b73-9518-418a2d869b7a",
     "f2bc41a0-5528-427b-94c6-c03dcbd858cb",
@@ -60,12 +60,13 @@ def preflight():
         if any(data.get(key) for key in pagination):
             raise ValueError("Codemagic list not exhaustive")
         data = data.get("builds", data.get("items"))
-    if not isinstance(data, list) or len(data) != 1 or data[0].get("id") != PREVIOUS_CODEMAGIC:
+    if not isinstance(data, list) or len(data) != len(PREVIOUS_CODEMAGIC) or {row.get("id") for row in data} != PREVIOUS_CODEMAGIC:
         raise ValueError("Unexpected Codemagic history; no dispatch")
-    previous = get_build(os.environ["CODEMAGIC_API_TOKEN"], PREVIOUS_CODEMAGIC)
-    if previous.get("id") != PREVIOUS_CODEMAGIC or previous.get("status") != "failed":
-        raise ValueError("Previous Codemagic failure not terminal")
-    print("Exactly one prior Codemagic build; verified terminal failure", flush=True)
+    for run_id in sorted(PREVIOUS_CODEMAGIC):
+        previous = get_build(os.environ["CODEMAGIC_API_TOKEN"], run_id)
+        if previous.get("id") != run_id or previous.get("status") != "failed":
+            raise ValueError("Previous Codemagic failure not terminal")
+    print("Exactly two prior Codemagic builds; verified terminal failures", flush=True)
 
 
 def start():
@@ -78,7 +79,7 @@ def start():
         result = submit(ledger, {
             "verified_at": VERIFIED_AT,
             "budgets": {"codemagic": {"verified": True, "paid_overage_disabled": True,
-                                       "remaining_minutes": 246}},
+                                       "remaining_minutes": 242}},
             "config": {"codemagic_app_id": APP_ID},
         }, 120, REF, os.environ["GITHUB_SHA"], http, os.environ)
         if result.get("state") != "submitted" or result.get("provider") != "codemagic":
