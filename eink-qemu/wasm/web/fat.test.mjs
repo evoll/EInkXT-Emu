@@ -155,6 +155,20 @@ test('mtools-created Korean VFAT, nested folders, and bytes read and edited by l
   f.fs = open(f.image);
   assert.deepEqual(f.fs.list('/').map(e => e.name), ['한글 폴더']);
   assert.deepEqual(f.fs.readFile('/한글 폴더/외부에서 만든 책.epub'), data);
+  // mtools 4.0.17's mmd leaves the NT case byte of the two synthetic
+  // dot entries uninitialized (directory.c: mk_entry_from_base). This
+  // can fail fsck before the library ever writes the imported image.
+  // Normalize only those two fixture bytes, before exercising writes.
+  const dot = f.fs.offset(f.fs.find(f.fs.root, '한글 폴더').cluster);
+  for (const [pos, name] of [[dot, '.          '], [dot + 32, '..         ']]) {
+    assert.equal(String.fromCharCode(...f.image.subarray(pos, pos + 11)), name);
+    assert.equal(f.image[pos + 11], 0x10);
+  }
+  if (f.image[dot + 12] || f.image[dot + 44]) {
+    assert.match(command('mtools', ['--version']), /GNU mtools\) 4\.0\.17\b/,
+      'unexpected external fixture dot-entry flags');
+    f.image[dot + 12] = f.image[dot + 44] = 0;
+  }
   f.fs.writeFile('/한글 폴더/외부에서 만든 책.epub', pattern(15, 99));
   assert.deepEqual(f.extract('/한글 폴더/외부에서 만든 책.epub'), pattern(15, 99));
   f.verify();
