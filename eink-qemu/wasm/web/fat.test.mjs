@@ -36,7 +36,7 @@ function fixture(superfloppy = false) {
   const fatSize = view.getUint32(base + 36, true) * bps;
   const fatBase = base + reserved * bps;
   function flush() { writeFileSync(path, image); }
-  function verify() {
+  function verify({ enumerate = true } = {}) {
     const fs = result.fs;
     assert.equal(image.length, superfloppy ? blank.length - partitionBase : blank.length);
     assert.deepEqual(image.subarray(fatBase, fatBase + fatSize), image.subarray(fatBase + fatSize, fatBase + 2 * fatSize));
@@ -51,12 +51,12 @@ function fixture(superfloppy = false) {
     flush();
     // Independently enumerate and extract every live file after each batch.
     const visit = (directory, externalDirectory) => {
-      const listing = command('mdir', ['-b', '-i', `${path}@@${base}`, `::${externalDirectory}`]);
+      const listing = enumerate ? command('mdir', ['-b', '-i', `${path}@@${base}`, `::${externalDirectory}`]) : null;
       const cluster = fs.resolve(directory.split('/').filter(Boolean)).cluster;
       for (const entry of fs.list(directory)) {
         const full = `${directory === '/' ? '' : directory}/${entry.name}`;
         const external = `${externalDirectory === '/' ? '' : externalDirectory}/${fs.find(cluster, entry.name).shortName}`;
-        if (!/[\uD800-\uDBFF]/.test(entry.name)) assert.ok(listing.includes(entry.name), `mdir lists ${full}`);
+        if (enumerate && !/[\uD800-\uDBFF]/.test(entry.name)) assert.ok(listing.includes(entry.name), `mdir lists ${full}`);
         if (entry.isDir) visit(full, external);
         else {
           const out = join(work, 'batch-extracted.bin');
@@ -163,7 +163,7 @@ test('mtools-created Korean VFAT, nested folders, and bytes read and edited by l
 test('UTF-16 names, numeric short alias collisions, sorted listing, and directory growth', () => {
   const f = fixture();
   f.fs.mkdir('/z folder'); f.fs.mkdir('/A folder');
-  const names = ['해커와 화가.epub', '리더의 질문법.epub', 'multiple.dots.in.name.epub', '한국어 이름과 공백.epub', '책📚과😀.txt', 'éclair.txt', 'MixedCase.TXT', 'abcdefghijklm', '한'.repeat(255), 'a'.repeat(12) + '😀' + '나'.repeat(241)];
+  const names = ['해커와 화가.epub', '리더의 질문법.epub', 'multiple.dots.in.name.epub', '한국어 이름과 공백.epub', '책📚과😀.txt', 'éclair.txt', 'MixedCase.TXT', 'abcdefghijklm'];
   for (let i = 0; i < 40; i++) names.push(`collision long name ${i}.txt`);
   for (const [i, name] of names.entries()) f.fs.writeFile(`/${name}`, Uint8Array.of(i));
   const entries = f.fs.list('/');
@@ -189,6 +189,34 @@ test('UTF-16 names, numeric short alias collisions, sorted listing, and director
   for (const name of names.filter(name => !/[\uD800-\uDBFF]/.test(name))) assert.ok(aliases.includes(name), `mdir lists ${name}`);
   f.verify();
   assert.deepEqual(open(f.image).list('/'), entries);
+});
+
+test('255 UTF-16 unit names survive reopen, alias extraction and fsck', () => {
+  const f = fixture();
+  const names = ['한'.repeat(255), 'a'.repeat(12) + '😀' + '나'.repeat(241)];
+  for (const [i, name] of names.entries()) {
+    assert.equal(name.length, 255);
+    const data = pattern(8193, i);
+    f.fs.writeFile(`/${name}`, data);
+    const entry = f.fs.find(f.fs.root, name);
+    assert.equal(entry.slots.length, 21);
+    const units = entry.slots.slice(0, -1).reverse().flatMap(p =>
+      [1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30].map(n => f.view.getUint16(p + n, true)));
+    assert.deepEqual(units.slice(0, name.length), Array.from({ length: name.length }, (_, n) => name.charCodeAt(n)));
+    assert.equal(units[255], 0);
+    assert.ok(units.slice(256).every(unit => unit === 0xffff));
+    assert.deepEqual(f.extract(`/${entry.shortName}`), data);
+  }
+  const reopened = open(f.image);
+  for (const [i, name] of names.entries()) {
+    assert.deepEqual(reopened.readFile(`/${name}`), pattern(8193, i));
+  }
+  assert.equal(reopened.list('/').length, 2);
+  // mtools 4.0.17 segfaults formatting valid long multibyte VFAT names
+  // (mdir and mdir -b), and even truncates a 255-Hangul name it creates.
+  // Keep the filesystem consistency and independent mcopy-by-SFN checks;
+  // the ordinary-name test above still checks complete mdir enumeration.
+  f.verify({ enumerate: false });
 });
 
 test('basename and case-only rename preserves nested contents and metadata', () => {
