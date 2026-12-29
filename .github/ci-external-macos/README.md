@@ -259,3 +259,9 @@ verifies seven artifacts and stores them as a short-lived GitHub Actions
 artifact, never as GitHub Releases assets. The isolated test does not run
 through the new persistent coordinator; that live integration still needs
 validation on a trusted host.
+
+Fourth CircleCI run: `6505fe86-c302-4a30-85d3-5cfc4deba0e6`, exact revision
+`b449b7f455f8d1de9ea109261efee156b244158f`,
+[dispatch/monitor 52418603475](https://github.com/evoll/EInkXT-Emu/actions/runs/52418603475).
+Dispatch succeeded after validating previous three failed jobs (867.7 seconds
+combined observed runtime). No release change and no Codemagic dispatch.

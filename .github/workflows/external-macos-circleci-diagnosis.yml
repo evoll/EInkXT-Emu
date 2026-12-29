@@ -22,7 +22,7 @@ jobs:
           token = os.environ.get("CIRCLECI_TOKEN")
           if not token:
               sys.exit("Token missing")
-          run_id = "2f39e529-5835-4f3c-b921-85f4760aef19"
+          run_id = "6505fe86-c302-4a30-85d3-5cfc4deba0e6"
           project = "gh/evoll/EInkXT-Emu"
           uuid = re.compile(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
           class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -40,7 +40,8 @@ jobs:
           def report(label, value):
               print(label + ": " + json.dumps(value, ensure_ascii=True).replace(token, "[redacted]")[:5000])
           pipeline = get("/api/v2/pipeline/" + run_id)
-          if pipeline.get("id") != run_id or pipeline.get("project_slug") != project:
+          if (pipeline.get("id") != run_id or pipeline.get("project_slug") != project or
+                  pipeline.get("vcs", {}).get("revision") != "b449b7f455f8d1de9ea109261efee156b244158f"):
               sys.exit("Unexpected pipeline identity")
           report("Pipeline", {k: pipeline.get(k) for k in ("id", "number", "state", "errors")})
           report("Pipeline VCS", {k: pipeline.get("vcs", {}).get(k) for k in ("revision", "branch", "tag")})
