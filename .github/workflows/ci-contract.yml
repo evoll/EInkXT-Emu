@@ -1,0 +1,35 @@
+name: CI contract tests
+on:
+  push:
+    paths:
+      - '.github/workflows/**'
+      - '.github/ci-external-macos/**'
+      - '.circleci/config.yml'
+      - 'codemagic.yaml'
+      - 'scripts/ci/macos-universal/**'
+      - 'eink-qemu/desktop/src-tauri/tauri.linux.bundle.conf.json'
+  pull_request:
+    paths:
+      - '.github/workflows/**'
+      - '.github/ci-external-macos/**'
+      - '.circleci/config.yml'
+      - 'codemagic.yaml'
+      - 'scripts/ci/macos-universal/**'
+      - 'eink-qemu/desktop/src-tauri/tauri.linux.bundle.conf.json'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s .github/ci-external-macos -v
+      - run: |
+          python3 -m venv "$RUNNER_TEMP/contract-venv"
+          "$RUNNER_TEMP/contract-venv/bin/python" -m pip install --disable-pip-version-check PyYAML==6.0.3
+          "$RUNNER_TEMP/contract-venv/bin/python" .github/workflows/scripts/test-ci-contract.py -v
+          python3 .github/workflows/scripts/test-macos-retry-plan.py -v

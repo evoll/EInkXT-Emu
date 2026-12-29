@@ -319,3 +319,23 @@ and actual download still require live verification; the 250 free minutes and
 disabled pay-as-you-go were visible in the account, but repository configuration
 was stuck loading branches. No Codemagic build was started by this checkpoint.
 Tests: 79 external CI + 7 workflow contract + 7 runner triage.
+
+## Integration checkpoint — real CircleCI package bytes
+
+The full [read-only integration test](https://github.com/evoll/EInkXT-Emu/actions/runs/52467773054)
+succeeded (79 external CI tests, 7 workflow contract tests, 7 runner triage
+tests). The seven original CircleCI artifacts were retrieved from GitHub
+Actions and reverified, then used in a filesystem-only simulated release.
+Six missing packages were appended, one existing package preserved, an empty
+starter repaired, the checksum regenerated, repeat apply performed no
+writes, and tampering was rejected. The synthetic version names and manifest
+were strictly temporary test fixtures, not release packages. No live release,
+tag, external build, or paid usage was initiated.
+
+Temporary CircleCI probe, one-shot dispatch, diagnosis, verification and
+fixed-run integration workflows have been removed from the candidate branch.
+The historical source and logs remain available at their commits/runs. The
+runner probe is manual-only. The durable verification and simulated release
+scripts remain. For routine regression checks use `ci-contract.yml`.
+Codemagic's real API operation and durable coordinator deployment remain
+unverified.

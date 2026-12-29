@@ -1,9 +1,5 @@
 name: macOS runner diagnostics
 on:
-  push:
-    branches: [ci/runner-modernization]
-    paths:
-      - '.github/workflows/macos-runner-probe.yml'
   workflow_dispatch:
 permissions:
   contents: read
