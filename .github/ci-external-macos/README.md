@@ -479,3 +479,17 @@ No automatic charged builds: if free balances or paid-overage protection are
 unverified, the dispatcher refuses to submit. No budget scraping or automatic
 assumption about renewal dates. The selected provider must have at least 120
 minutes remaining. An unresolved POST needs manual reconciliation, not retries.
+
+### Live state-branch test — successful
+
+[GitHub CAS probe 52573633466](https://github.com/evoll/EInkXT-Emu/actions/runs/52573633466)
+used the actual `ci-state/macos` branch with two simultaneous synthetic
+reservation attempts. Exactly one succeeded; fresh independent reads
+confirmed the reservation and its terminal `not-started` outcome. The state
+branch is idle, with two fast-forward state commits after initialization.
+The probe did not possess provider credentials, call either provider, create
+a tag, or publish a release. [CI contract 52573633431](https://github.com/evoll/EInkXT-Emu/actions/runs/52573633431)
+passed 94 external CI, 8 workflow contract and 7 allocation tests (109 total).
+The single-use probe workflow is now removed. Keep the dedicated service
+branch; it is not part of the source-branch merge. Only the implementation
+on `ci/runner-modernization` is a candidate for later transfer on owner command.
