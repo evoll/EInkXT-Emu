@@ -2,7 +2,8 @@
 """Plan or attach verified external macOS packages to an existing version release.
 
 No release creation, tag changes, or overwrite of uploaded packages. The write
-path is deliberately not wired to an active workflow until real builds pass.
+path is restricted to explicit dispatch on a version tag; the isolated test
+branch must never publish an actual release.
 """
 import argparse
 import json

@@ -305,3 +305,17 @@ automation. The gate is offline-tested; hosted coordinator deployment and
 live Codemagic are not yet verified.
 
 Tests: 75 external CI, 7 workflow contract, 7 allocation-triage tests.
+
+## Codemagic retrieval preparation
+
+Current official Jenkins integration uses `https://codemagic.io/api/v3/apps/{app_id}/builds`
+for API v3 submission; the request plan now uses that exact host. The
+read-only downloader takes a successful build ID, requires the configured app
+and workflow identity, downloads its one short-lived ZIP without forwarding
+the API token, and verifies the exact ref/SHA and seven-package manifest.
+Unknown metadata or storage destinations are rejected. The manual late-release
+workflow accepts either provider's completed run ID. The Codemagic metadata
+and actual download still require live verification; the 250 free minutes and
+disabled pay-as-you-go were visible in the account, but repository configuration
+was stuck loading branches. No Codemagic build was started by this checkpoint.
+Tests: 79 external CI + 7 workflow contract + 7 runner triage.

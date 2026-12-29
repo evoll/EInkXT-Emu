@@ -123,7 +123,7 @@ def http(provider, method, url, token, body):
                    method == 'GET' and re.fullmatch(r'https://circleci\.com/api/v2/pipeline/[a-f0-9-]+(?:/workflow)?', url))
         header, expected = 'Circle-Token', 201
     elif provider == 'codemagic':
-        allowed = (method == 'POST' and re.fullmatch(r'https://api\.codemagic\.io/api/v3/apps/[a-zA-Z0-9_-]+/builds', url) or
+        allowed = (method == 'POST' and re.fullmatch(r'https://codemagic\.io/api/v3/apps/[a-zA-Z0-9_-]+/builds', url) or
                    method == 'GET' and re.fullmatch(r'https://codemagic\.io/api/v3/builds/[a-zA-Z0-9_-]+', url))
         header, expected = 'x-auth-token', 202
     else:

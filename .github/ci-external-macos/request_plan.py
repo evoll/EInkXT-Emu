@@ -26,7 +26,7 @@ def plan(budgets, required_minutes, ref, sha, config):
     if provider == "codemagic":
         app = identifier(config.get("codemagic_app_id"))
         return {"provider": provider, "method": "POST",
-                "url": f"https://api.codemagic.io/api/v3/apps/{app}/builds",
+                "url": f"https://codemagic.io/api/v3/apps/{app}/builds",
                 "body": {"workflow_id": "eink-macos", key: ref,
                          "environment": {"variables": {"EXPECTED_SHA": sha, "BUILD_REF": ref}}}}
     # This project uses GitHub OAuth, for which the V2 project pipeline

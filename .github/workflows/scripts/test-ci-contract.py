@@ -50,7 +50,11 @@ class WorkflowTests(unittest.TestCase):
         self.assertNotIn("CIRCLECI_TOKEN", str(jobs["append"]))
         self.assertIn("--apply", jobs["append"]["steps"][-1]["run"])
         self.assertNotIn("--apply", str(jobs["verify"]))
-        self.assertNotIn("release upload", str(workflow))
+        self.assertNotIn("CODEMAGIC_API_TOKEN", str(jobs["append"]))
+        self.assertEqual(workflow["on"]["workflow_dispatch"]["inputs"]["provider"]["options"], ["circleci", "codemagic"])
+        steps = jobs["verify"]["steps"]
+        self.assertEqual({s["if"] for s in steps if s.get("name", "").startswith("Retrieve exact release")},
+                         {"inputs.provider == 'circleci'", "inputs.provider == 'codemagic'"})
         for job in jobs.values():
             for step in job["steps"]:
                 if "uses" in step:

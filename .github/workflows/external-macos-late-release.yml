@@ -2,8 +2,14 @@ name: External macOS - late release
 on:
   workflow_dispatch:
     inputs:
-      circleci_run_id:
-        description: Completed CircleCI pipeline ID for this exact release tag
+      provider:
+        description: Provider of the already completed macOS build
+        required: true
+        type: choice
+        options: [circleci, codemagic]
+        default: circleci
+      provider_run_id:
+        description: Completed provider build ID for this exact release tag
         required: true
         type: string
       apply:
@@ -32,13 +38,23 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Retrieve exact release packages from completed build
+      - name: Retrieve exact release packages from CircleCI
+        if: inputs.provider == 'circleci'
         env:
-          CIRCLECI_RUN_ID: ${{ inputs.circleci_run_id }}
+          CIRCLECI_RUN_ID: ${{ inputs.provider_run_id }}
           CIRCLECI_TOKEN: ${{ secrets.CIRCLECI_TOKEN }}
         run: |
           python3 .github/ci-external-macos/circleci_artifacts.py \
             --run-id "$CIRCLECI_RUN_ID" --sha "$GITHUB_SHA" --ref "$GITHUB_REF_NAME" \
+            --output "$RUNNER_TEMP/verified-macos"
+      - name: Retrieve exact release packages from Codemagic
+        if: inputs.provider == 'codemagic'
+        env:
+          CODEMAGIC_RUN_ID: ${{ inputs.provider_run_id }}
+          CODEMAGIC_API_TOKEN: ${{ secrets.CODEMAGIC_API_TOKEN }}
+        run: |
+          python3 .github/ci-external-macos/codemagic_fetch.py \
+            --run-id "$CODEMAGIC_RUN_ID" --sha "$GITHUB_SHA" --ref "$GITHUB_REF_NAME" \
             --output "$RUNNER_TEMP/verified-macos"
       - name: Check existing release and report proposed changes
         env:
