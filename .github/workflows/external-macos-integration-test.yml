@@ -1,0 +1,52 @@
+name: External macOS - both providers package and release simulation
+on:
+  push:
+    branches:
+      - ci/runner-modernization
+    paths:
+      - .github/workflows/external-macos-integration-test.yml
+
+permissions:
+  contents: read
+  actions: read
+jobs:
+  integration:
+    if: github.repository == 'evoll/EInkXT-Emu' && github.ref == 'refs/heads/ci/runner-modernization' && github.event.before == '4cbd6790c40450af84991c663899699b7cff2d31' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run external CI regression tests
+        run: python3 -m unittest discover -s .github/ci-external-macos -v
+      - name: Run workflow and allocation tests
+        run: |
+          python3 -m venv "$RUNNER_TEMP/contract-venv"
+          "$RUNNER_TEMP/contract-venv/bin/python" -m pip install --disable-pip-version-check PyYAML==6.0.3
+          "$RUNNER_TEMP/contract-venv/bin/python" .github/workflows/scripts/test-ci-contract.py -v
+          python3 .github/workflows/scripts/test-macos-retry-plan.py -v
+      - name: Retrieve retained verified CircleCI packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: verified-circleci-macos-test
+          path: ${{ runner.temp }}/verified-circleci-macos
+          github-token: ${{ github.token }}
+          run-id: 52422518907
+      - name: Simulate late publication with actual package bytes
+        run: |
+          python3 .github/ci-external-macos/simulate_late_release.py \
+            --directory "$RUNNER_TEMP/verified-circleci-macos" \
+            --sha b449b7f455f8d1de9ea109261efee156b244158f
+      - name: Retrieve retained verified Codemagic packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: codemagic-macos-verified
+          path: ${{ runner.temp }}/verified-codemagic-macos
+          github-token: ${{ github.token }}
+          run-id: 52570820737
+      - name: Simulate late publication with actual Codemagic package bytes
+        run: |
+          python3 .github/ci-external-macos/simulate_late_release.py \
+            --directory "$RUNNER_TEMP/verified-codemagic-macos" \
+            --sha 7092cd239d5dbdffa544e435072f4dd9aac38f12

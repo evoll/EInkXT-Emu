@@ -411,3 +411,20 @@ The ordinary [build 52530137418](https://github.com/evoll/EInkXT-Emu/actions/run
 and [contract 52530137398](https://github.com/evoll/EInkXT-Emu/actions/runs/52530137398)
 passed after the frozen lockfile correction. Actual Codemagic package
 transfer remains to be verified; no published release or tag changed.
+
+## Codemagic complete build and verified transfer
+
+The existing successful run redirected its short-lived ZIP to
+`storage.googleapis.com`. The collector now accepts only a signed object
+URL on that exact HTTPS host following a trusted provider URL, requiring
+Google V2 or V4 signature parameters, never forwarding the API token and
+rejecting further redirects from storage. [Read-only verification 52570820737](https://github.com/evoll/EInkXT-Emu/actions/runs/52570820737)
+verified all seven actual packages and retained
+[artifact 18164699864](https://github.com/evoll/EInkXT-Emu/actions/runs/52570820737/artifacts/18164699864)
+(94,176,841 bytes; SHA-256 `bf35a739ed788586a9f37d022701d277f5b9e9bb1015fd9a58c3d45ccf960c3a`).
+The known historical one-shot dispatch and readback definitions have been
+removed from the candidate; no further external build was started.
+The two retained verified provider package sets now feed the same isolated
+late-release simulation, with no release API writes. Production coordinator
+still requires deployment on a private persistent host and a fresh verified
+free-only budget snapshot. No paid spending or tag/release changes authorized.
