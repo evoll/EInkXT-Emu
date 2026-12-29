@@ -66,7 +66,11 @@ class Ledger:
                               (ref, sha)).fetchone()
         return dict(row) if row else None
 
-    def reserve(self, budgets, minutes, ref, sha, config):
+    def active(self):
+        row = self.db.execute("SELECT ref,sha,provider,minutes,state,remote_id,outcome,updated_at FROM reservations WHERE state != 'terminal'").fetchone()
+        return dict(row) if row else None
+
+    def reserve(self, budgets, minutes, ref, sha, config, *, verified_at=None):
         """Return a new reservation or reject any duplicate/active job.
         Balances must be freshly verified against the provider account; the
         ledger does not guess monthly renewal dates or actual billed minutes.
@@ -86,6 +90,13 @@ class Ledger:
             request = plan(budgets, minutes, ref, sha, config)
             if request["provider"] == "none":
                 return request
+            if verified_at is not None:
+                verified = datetime.fromisoformat(verified_at)
+                last = self.db.execute(
+                    "SELECT MAX(updated_at) FROM reservations WHERE provider=? AND state='terminal'",
+                    (request["provider"],)).fetchone()[0]
+                if verified.tzinfo is None or (last and verified <= datetime.fromisoformat(last)):
+                    raise ValueError("Provider budget must be reverified after previous terminal run")
             self.db.execute(
                 "INSERT INTO reservations VALUES(?,?,?,?,?,'reserved',NULL,NULL,?)",
                 (ref, sha, request["provider"], minutes, json.dumps(request), now()))
@@ -138,3 +149,4 @@ class Ledger:
                 raise ValueError("Remote terminal identity not verified")
             self.db.execute("UPDATE reservations SET state='terminal',outcome=?,updated_at=? WHERE ref=? AND sha=?",
                             (outcome, now(), ref, sha))
+

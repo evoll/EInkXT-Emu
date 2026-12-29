@@ -1,0 +1,53 @@
+name: External macOS - Git state CAS isolated probe
+on:
+  push:
+    branches: [ci/runner-modernization]
+    paths: ['.github/workflows/external-macos-ledger-probe.yml']
+permissions: {}
+jobs:
+  probe:
+    if: github.repository == 'evoll/EInkXT-Emu' && github.event.before == '94e9c4b2e99fd40332250f5d71e0fca9a88c1651' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify the actual durable branch using synthetic reservation only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHONPATH: .github/ci-external-macos
+        run: |
+          python3 - <<'PY'
+          import os
+          from concurrent.futures import ThreadPoolExecutor
+          from datetime import datetime, timezone
+          from urllib.error import HTTPError
+          from github_ledger import GitHubLedger, GitHubStore
+          from codemagic_fetch import APP_ID
+          from circleci_artifacts import PROJECT
+          ref, sha = "ci/runner-modernization", os.environ["GITHUB_SHA"]
+          def open_ledger():
+              return GitHubLedger(GitHubStore(os.environ["GH_TOKEN"]))
+          assert open_ledger().active() is None
+          budget = {"codemagic": {"verified": True, "paid_overage_disabled": True, "remaining_minutes": 120}}
+          config = {"codemagic_app_id": APP_ID, "circleci_project_slug": PROJECT}
+          verified = datetime.now(timezone.utc).isoformat()
+          def attempt(i):
+              try:
+                  open_ledger().reserve(budget, 120, ref, sha, config, verified_at=verified)
+                  return True
+              except (ValueError, HTTPError):
+                  return False
+          with ThreadPoolExecutor(max_workers=2) as pool:
+              assert sum(pool.map(attempt, (1, 2))) == 1
+          row = open_ledger().active()
+          assert row["ref"] == ref and row["sha"] == sha and row["state"] == "reserved"
+          # No provider API call is made anywhere in this probe.
+          open_ledger().finish(ref, sha, "not-started", confirmed_not_started=True)
+          assert open_ledger().active() is None
+          assert open_ledger().get(ref, sha)["outcome"] == "not-started"
+          print("Persistent Git state: one winner, cross-process readback, terminal cleanup. No external build.")
+          PY

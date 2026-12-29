@@ -1,0 +1,106 @@
+name: External macOS - coordinate reserve
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Inspect, reserve and submit, or reconcile existing job
+        type: choice
+        options: [status, submit, reconcile]
+        default: status
+      github_run_id:
+        description: Completed GitHub release build run ID (submit only)
+        type: number
+        default: 0
+      verified_at:
+        description: UTC ISO-8601 timestamp of confirmed free balances (submit only)
+        type: string
+        default: ''
+      codemagic_minutes:
+        description: Verified remaining free Codemagic minutes
+        type: number
+        default: 0
+      codemagic_free_only:
+        description: Codemagic balance verified and paid overage disabled
+        type: boolean
+        default: false
+      circleci_minutes:
+        description: Verified remaining free CircleCI minutes (credits converted at actual rate)
+        type: number
+        default: 0
+      circleci_free_only:
+        description: CircleCI balance verified and paid overage disabled
+        type: boolean
+        default: false
+
+permissions: {}
+concurrency:
+  group: external-macos-global-coordinator
+  cancel-in-progress: false
+
+jobs:
+  status:
+    if: github.repository == 'evoll/EInkXT-Emu' && inputs.operation == 'status'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/ci-external-macos/coordinator.py --github-ledger status
+
+  coordinate:
+    if: github.repository == 'evoll/EInkXT-Emu' && github.ref_type == 'tag' && (inputs.operation == 'submit' || inputs.operation == 'reconcile')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    environment: external-macos-ci-test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Submit only on confirmed release runner allocation failure
+        if: inputs.operation == 'submit'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CODEMAGIC_API_TOKEN: ${{ secrets.CODEMAGIC_API_TOKEN }}
+          CIRCLECI_TOKEN: ${{ secrets.CIRCLECI_TOKEN }}
+          GITHUB_RUN_ID_INPUT: ${{ inputs.github_run_id }}
+          VERIFIED_AT: ${{ inputs.verified_at }}
+          CODEMAGIC_MINUTES: ${{ inputs.codemagic_minutes }}
+          CODEMAGIC_FREE_ONLY: ${{ inputs.codemagic_free_only }}
+          CIRCLECI_MINUTES: ${{ inputs.circleci_minutes }}
+          CIRCLECI_FREE_ONLY: ${{ inputs.circleci_free_only }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys
+          from pathlib import Path
+          sys.path.insert(0, ".github/ci-external-macos")
+          from codemagic_fetch import APP_ID
+          from circleci_artifacts import PROJECT
+          def budget(prefix):
+              verified = os.environ[prefix + "_FREE_ONLY"] == "true"
+              return {"verified": verified, "paid_overage_disabled": verified,
+                      "remaining_minutes": float(os.environ[prefix + "_MINUTES"])}
+          data = {"verified_at": os.environ["VERIFIED_AT"],
+                  "budgets": {"codemagic": budget("CODEMAGIC"), "circleci": budget("CIRCLECI")},
+                  "config": {"codemagic_app_id": APP_ID, "circleci_project_slug": PROJECT}}
+          (Path(os.environ["RUNNER_TEMP"])/"free-balances.json").write_text(json.dumps(data))
+          PY
+          python3 .github/ci-external-macos/coordinator.py --github-ledger submit \
+            --ref "$GITHUB_REF_NAME" --sha "$GITHUB_SHA" --github-run-id "$GITHUB_RUN_ID_INPUT" \
+            --settings "$RUNNER_TEMP/free-balances.json" --reserve-minutes 120 --confirm-free-only
+      - name: Reconcile exact release reservation (GET provider only)
+        if: inputs.operation == 'reconcile'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CODEMAGIC_API_TOKEN: ${{ secrets.CODEMAGIC_API_TOKEN }}
+          CIRCLECI_TOKEN: ${{ secrets.CIRCLECI_TOKEN }}
+        run: |
+          python3 .github/ci-external-macos/coordinator.py --github-ledger reconcile \
+            --ref "$GITHUB_REF_NAME" --sha "$GITHUB_SHA"

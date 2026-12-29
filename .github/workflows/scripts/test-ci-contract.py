@@ -60,6 +60,27 @@ class WorkflowTests(unittest.TestCase):
                 if "uses" in step:
                     self.assertRegex(step["uses"], r"^[^@]+@[0-9a-f]{40}$")
 
+    def test_external_coordinator_is_manual_tag_only(self):
+        path = ROOT / ".github/workflows/external-macos-coordinate.yml"
+        workflow = yaml.load(path.read_text(), Loader=yaml.BaseLoader)
+        self.assertEqual(set(workflow["on"]), {"workflow_dispatch"})
+        self.assertEqual(workflow["concurrency"]["group"], "external-macos-global-coordinator")
+        self.assertEqual(workflow["concurrency"]["cancel-in-progress"], "false")
+        inputs = workflow["on"]["workflow_dispatch"]["inputs"]
+        self.assertEqual(inputs["operation"]["default"], "status")
+        for provider in ("codemagic", "circleci"):
+            self.assertEqual(inputs[provider + "_free_only"]["default"], "false")
+        status, coordinate = workflow["jobs"]["status"], workflow["jobs"]["coordinate"]
+        self.assertEqual(status["permissions"]["contents"], "read")
+        self.assertNotIn("CODEMAGIC_API_TOKEN", str(status))
+        self.assertNotIn("CIRCLECI_TOKEN", str(status))
+        self.assertIn("github.ref_type == 'tag'", coordinate["if"])
+        self.assertIn("--github-ledger submit", str(coordinate))
+        self.assertIn("--github-run-id", str(coordinate))
+        self.assertIn("--confirm-free-only", str(coordinate))
+        self.assertNotIn("--apply", str(coordinate))
+        self.assertEqual(coordinate["permissions"]["contents"], "write")
+
     def test_linux_build_baseline(self):
         self.assertNotIn("ubuntu-22.04", self.raw)
         self.assertNotIn("ubuntu:22.04", self.raw)
@@ -141,3 +162,4 @@ class WorkflowTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+

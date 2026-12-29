@@ -448,3 +448,34 @@ unlocking the shared reservation. A mismatch keeps the reservation locked;
 the submit path rejects the wrong app before POST. Local targeted tests:
 11 coordinator and 6 Codemagic collector tests passed. No provider dispatch,
 release modification, or paid use was performed in this checkpoint.
+
+## GitHub-backed shared reservation state
+
+The owner selected a dedicated data-only branch `ci-state/macos` instead of
+running a VPS. The initial SQLite ledger is stored in this branch, with no
+credentials and no workflow definitions. `github_ledger.py` opens a temporary
+copy of the exact state commit, then persists each transition using a new Git
+commit with the observed parent and a **non-force** ref update. A concurrent
+writer cannot advance the same state twice. A failed/uncertain ref update is
+never retried: the provider POST cannot happen until the durable transition
+has been acknowledged. A crash or uncertain provider POST keeps both providers
+locked. Do not delete, reset, merge, or force-push the state branch. The database
+contains only reservation metadata (ref, SHA, provider, IDs and outcome), not
+API credentials. The latest free balance must be confirmed again after a
+previous terminal run of the selected provider.
+
+`external-macos-coordinate.yml` is manual dispatch only and defaults to a
+read-only status check. Submit/reconcile require an exact release tag; submit
+additionally requires the completed GitHub release run ID, fresh verified
+free-only provider balances, and the existing allocation-failure gate. The
+provider is selected automatically (Codemagic first, CircleCI second) but no
+provider is started on ordinary branch pushes. The reserve workflow does not
+publish releases. After successful terminal reconciliation, use the separate
+late-release workflow for verified packages. No VPS is needed. The workflow
+becomes available for routine manual dispatch after approved transfer to the
+default branch; real tag dispatch and live release writes remain untested.
+
+No automatic charged builds: if free balances or paid-overage protection are
+unverified, the dispatcher refuses to submit. No budget scraping or automatic
+assumption about renewal dates. The selected provider must have at least 120
+minutes remaining. An unresolved POST needs manual reconciliation, not retries.

@@ -18,6 +18,7 @@ from artifacts import version_for
 from circleci_artifacts import UUID, NoRedirect, PROJECT, items
 from codemagic_fetch import APP_ID, verify_identity
 from ledger import Ledger
+from github_ledger import GitHubLedger, GitHubStore
 from request_plan import plan
 from fallback_gate import require as require_fallback
 
@@ -57,7 +58,7 @@ def submit(ledger, settings, minutes, ref, sha, transport, env, now=None, *, rel
     token = env.get(TOKENS[provider])
     if not token:
         raise ValueError('Selected provider token absent; no job submitted')
-    request = ledger.reserve(budgets, minutes, ref, sha, config)
+    request = ledger.reserve(budgets, minutes, ref, sha, config, verified_at=settings["verified_at"])
     if request['provider'] != provider:
         raise RuntimeError('Reservation provider changed; reconcile ledger')
     request = ledger.begin_submission(ref, sha)
@@ -121,6 +122,16 @@ def reconcile(ledger, ref, sha, transport, env):
             'packages_verified':False}
 
 
+def reconcile_active(ledger, transport, env):
+    active = ledger.active()
+    if not active:
+        return {"state": "idle"}
+    if active["state"] != "submitted":
+        # A crash/uncertain POST is never retried or automatically unlocked.
+        return dict(active, requires_manual_reconciliation=True)
+    return reconcile(ledger, active["ref"], active["sha"], transport, env)
+
+
 def http(provider, method, url, token, body):
     # Match the exact endpoint families we use. No redirects, retries, or
     # credentials in URL/query. Only the API host receives an auth header.
@@ -146,9 +157,13 @@ def http(provider, method, url, token, body):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--ledger', type=Path, required=True)
+    location = p.add_mutually_exclusive_group(required=True)
+    location.add_argument('--ledger', type=Path)
+    location.add_argument('--github-ledger', action='store_true')
     sub = p.add_subparsers(dest='command', required=True)
     sub.add_parser('init')
+    sub.add_parser('status')
+    sub.add_parser('reconcile-active')
     for cmd in ('submit','reconcile'):
         c = sub.add_parser(cmd)
         c.add_argument('--ref', required=True); c.add_argument('--sha', required=True)
@@ -160,16 +175,22 @@ def main():
     args = p.parse_args()
     os.umask(0o077)
     if args.command == 'init':
+        if args.github_ledger:
+            p.error('Initialize the dedicated Git state branch explicitly; never reset remote state')
         if args.ledger.exists() or args.ledger.is_symlink():
             p.error('Ledger already exists; refusing to initialize over it')
         ledger = Ledger(args.ledger, initialize=True)
         ledger.close(); print('Persistent ledger initialized; no job submitted.'); return
-    ledger = Ledger(args.ledger)
+    ledger = GitHubLedger(GitHubStore(os.environ.get('GH_TOKEN'))) if args.github_ledger else Ledger(args.ledger)
     try:
         if args.command == 'submit':
             result = submit(ledger, json.loads(args.settings.read_text()), args.reserve_minutes,
                             args.ref, args.sha, http, os.environ,
                             release_gate=lambda ref, sha: require_fallback(ref, sha, args.github_run_id))
+        elif args.command == 'status':
+            result = ledger.active() or {'state':'idle'}
+        elif args.command == 'reconcile-active':
+            result = reconcile_active(ledger,http,os.environ)
         else:
             result = reconcile(ledger,args.ref,args.sha,http,os.environ)
         print(json.dumps(result, indent=2))
@@ -182,3 +203,4 @@ def main():
 
 
 if __name__ == '__main__': main()
+
