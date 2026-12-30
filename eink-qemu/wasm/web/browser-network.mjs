@@ -55,6 +55,15 @@ export function browserRequestHeaders(request, target, isMirror = false) {
             }
         }
     }
+    // A range guarded by If-Range may only be forwarded with its validator.
+    // On the original HTTPS upgrade keep both, but when switching to a
+    // different origin/mirror request a complete representation instead.
+    if (request.headers.has('if-range')) {
+        const original = !isMirror &&
+            target.origin === browserFetchTarget(request.url, target.protocol === 'https:').origin;
+        if (original && headers.has('range')) headers.set('if-range', request.headers.get('if-range'));
+        else { headers.delete('range'); headers.delete('if-range'); }
+    }
     // The secure-page transport may upgrade HTTP to HTTPS on the original
     // host. Preserve the representation metadata of an upload without
     // forwarding authorization, cookies, or arbitrary guest headers across
@@ -185,6 +194,48 @@ export function localDownloadResponse(body, request, headers = new Headers()) {
     h.set('content-range', `bytes ${start}-${end}/${total}`);
     h.set('content-length', String(end - start + 1));
     return new Response(body.slice(start, end + 1), {status: 206, headers: h});
+}
+
+// A partial response must describe the bytes that are actually delivered.
+// Fetch may hide Content-Range through CORS or transparently decode a body.
+// Never report a successful resumed OTA with inconsistent offsets or size.
+function partialResponseLength(response, request) {
+    if (response.status !== 206) return null;
+    const requested = request.headers.get('range');
+    if (request.method !== 'GET' || !requested) throw new Error('Unsolicited partial response');
+    if (/^multipart\/byteranges(?:\s*;|$)/i.test(response.headers.get('content-type') ?? '')) {
+        // Multipart responses have per-part Content-Range fields.
+        if (!requested.includes(',')) throw new Error('Unexpected multipart range');
+        return null;
+    }
+    const match = /^bytes (\d+)-(\d+)\/(\d+|\*)$/i.exec(response.headers.get('content-range') ?? '');
+    if (!match || response.headers.has('content-encoding') &&
+        response.headers.get('content-encoding').toLowerCase() !== 'identity') {
+        throw new Error('Missing or unsupported Content-Range');
+    }
+    const first = Number(match[1]), last = Number(match[2]);
+    const total = match[3] === '*' ? null : Number(match[3]);
+    const length = last - first + 1;
+    if (![first, last, length].every(Number.isSafeInteger) || length <= 0 ||
+        total !== null && (!Number.isSafeInteger(total) || last >= total)) {
+        throw new Error('Invalid Content-Range');
+    }
+    const range = /^bytes=(\d*)-(\d*)$/i.exec(requested);
+    if (range && (range[1] || range[2])) {
+        if (range[1]) {
+            if (first !== Number(range[1]) || (range[2] && last > Number(range[2]))) {
+                throw new Error('Content-Range does not match request');
+            }
+        } else if (total === null || last !== total - 1 ||
+            first !== Math.max(0, total - Number(range[2]))) {
+            throw new Error('Content-Range does not match suffix request');
+        }
+    }
+    const declared = response.headers.get('content-length');
+    if (declared !== null && (!/^\d+$/.test(declared) || Number(declared) !== length)) {
+        throw new Error('Content-Length does not match Content-Range');
+    }
+    return length;
 }
 
 function showStockDownload(url, name, onFile) {
@@ -380,19 +431,33 @@ export function clientHelloServerName(bytes) {
     return null;
 }
 
+// A configured relay must never silently downgrade to a local certificate.
+// Never include the endpoint or token in validation errors.
+export function validateRelay(config, allowLoopback = false) {
+    if (config == null) return null;
+    if (typeof config.url !== 'string' || typeof config.token !== 'string' ||
+        (config.token.length < 32 || config.token.length > 256 || /[^!-~]/.test(config.token)) || config.token.startsWith('REPLACE_')) {
+        throw new Error('TLS relay requires an endpoint and a 32–256 character printable ASCII token');
+    }
+    let url;
+    try { url = new URL(config.url); }
+    catch { throw new Error('Invalid TLS relay endpoint'); }
+    const local = allowLoopback && url.protocol === 'ws:' &&
+        ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+    if ((!local && url.protocol !== 'wss:') || url.username || url.password || url.search || url.hash) {
+        throw new Error('TLS relay endpoint must use wss:// without credentials, query or fragment');
+    }
+    return {url: url.href, token: config.token};
+}
+
 function configuredRelay() {
     let hash;
     try { hash = globalThis.parent?.location.hash || globalThis.location?.hash; }
     catch { hash = globalThis.location?.hash; }
     if (!hash) return null;
     const params = new URLSearchParams(hash.slice(1));
-    const endpoint = params.get('tlsRelay'), token = params.get('relayToken');
-    if (!endpoint || !token) return null;
-    try {
-        const url = new URL(endpoint);
-        if (url.protocol !== 'wss:' || url.username || url.password || url.search || url.hash) return null;
-        return {url: url.href, token};
-    } catch { return null; }
+    if (!params.has('tlsRelay') && !params.has('relayToken')) return null;
+    return {url: params.get('tlsRelay'), token: params.get('relayToken')};
 }
 
 // The optional catalog must never block the guest's boot indefinitely.
@@ -422,6 +487,7 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
     securePage = globalThis.location?.protocol === 'https:', onStockDownload = showStockDownload,
     stockBridge = globalThis.location?.origin === 'https://evoll.github.io' ? 'https://crs-proxy.awg-home.ru' : null,
     tlsRelay = configuredRelay(), relayReadyTimeoutMs = 30000} = {}) {
+    tlsRelay = validateRelay(tlsRelay, !securePage);
     const sessions = new Map(), frames = [];
     let bytes = 0, closed = false, stack, timer, stockFile = null, bridgeFile = null, lastClockReply = null;
     const assetBase = new URL(assets);
@@ -719,6 +785,17 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
                     ...(hasBody && session.body.length ? {body: session.body} : {}),
                     signal: session.abort.signal, credentials: 'omit',
                     redirect: sensitive || hasBody ? 'error' : 'follow'}, request.url, !stockBridgeUrl);
+                // Some CDNs expose a partial body to Fetch but omit the
+                // Content-Range header from CORS. Recover through the same
+                // restricted, complete-image path instead of passing unsafe
+                // partial bytes to the guest.
+                if (request.method === 'GET' && response.status === 206 && (stockName || fallback)) {
+                    try { partialResponseLength(response, request); }
+                    catch (error) {
+                        await response.body?.cancel().catch(() => {});
+                        throw new TypeError(error.message);
+                    }
+                }
                 // A visible CDN gateway failure deserves the same restricted
                 // recovery path as a CORS/network failure. Do not retry through
                 // the bridge for an explicit authorization denial or a 404.
@@ -762,6 +839,12 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
                 response = await readFallback(fallback, {signal: session.abort.signal}, request);
                 fallbackUsed = true;
             }
+            let partialLength;
+            try { partialLength = partialResponseLength(response, request); }
+            catch (error) {
+                await response.body?.cancel().catch(() => {});
+                throw error;
+            }
             log(`Browser Wi-Fi: ${request.method} ${request.url.hostname}${request.url.pathname} → ${response.status}${route ? ' (static asset)' : manualUsed ? ' (user-selected XOTA)' : bridgeUsed ? ' (project bridge)' : fallbackUsed ? ' (verified CORS fallback)' : ''}`);
             const statusText = response.statusText.replace(/[\r\n]/g, '');
             let head = `HTTP/1.1 ${response.status} ${statusText}\r\nConnection: close\r\n`;
@@ -779,8 +862,8 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
             // For an explicitly binary download, also measure an unknown
             // size up to the same limit. Other unknown responses (e.g. live
             // streams) continue streaming without waiting for EOF.
-            let length = (request.method === 'HEAD' || route || fallbackUsed || manualUsed || bridgeUsed) && !response.headers.has('content-encoding') ?
-                declaredLength : null;
+            let length = partialLength ?? ((request.method === 'HEAD' || route || fallbackUsed || manualUsed || bridgeUsed) && !response.headers.has('content-encoding') ?
+                declaredLength : null);
             let reader = !noBody ? response.body?.getReader() : null;
             let prefix = [];
             const binaryDownload = /^(application\/(octet-stream|zip|x-[\w.+-]+)|binary\/octet-stream)(?:\s*;|$)/i

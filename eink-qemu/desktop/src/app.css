@@ -232,7 +232,11 @@ button.quiet { border-color: transparent; background: transparent; }
 .setup-panel summary::-webkit-details-marker { display: none; }
 .setup-panel summary .chevron { transform: rotate(-90deg); transition: transform .12s; }
 .setup-panel[open] summary .chevron { transform: none; }
-#setup-panel-value { margin-left: auto; }
+#setup-panel-value, #setup-relay-status { margin-left: auto; }
+.setup-relay-fields { margin-top: 10px; }
+.setup-relay-fields label { font-size: 12px; }
+.setup-relay-fields input { min-width: 0; font: inherit; color: var(--text); background: var(--bg); padding: 7px 10px; border: 1px solid var(--border-strong); border-radius: 8px; user-select: text; -webkit-user-select: text; }
+.setup-relay-fields input:focus { outline: 1px solid var(--meter); }
 .setup-panel .segmented { margin-top: 10px; }
 .setup-recent { gap: 2px; padding-top: 12px; border-top: 1px solid var(--border); }
 .setup-recent h3 { margin-bottom: 4px; }

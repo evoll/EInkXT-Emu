@@ -57,7 +57,15 @@ English language, and dismiss the app-binding screen; HMP keyboard input alone
 does not advance the region selector. Add `--reader-test` for the X4 Classic
 SD listing and TXT viewer check. Firmware and SD images are local test inputs
 and are never packaged or committed. Picco is not an XTEINK model; use its
-matching CrossPoint build for the all-profile baseline check above.
+matching CrossPoint build for the all-profile baseline check above. The smoke
+runner recognizes both the earlier paginated and newer Licorice language
+selectors, refuses to confirm a recognized factory-mode overlay, and removes
+prior success evidence before starting. OCR classification regressions can
+be run without a firmware image:
+
+```sh
+python3 -m unittest discover -s eink-qemu/wasm -p test_stock_profile_smoke.py -v
+```
 `package-web.sh` packages existing binaries without rebuilding, copies the
 C3/S3 bootloaders and licenses, and generates the partition tables and
 CrossPoint's NVS entry with the Python helpers in `eink-qemu/`.

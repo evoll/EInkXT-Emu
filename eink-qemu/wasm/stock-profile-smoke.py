@@ -95,17 +95,21 @@ class StockSmoke:
 
     def screenshot_text(self, name):
         shot = self.evidence / f"{name}.ppm"
+        # Never pass a screen check with an earlier screenshot if QEMU fails
+        # to write the current frame.
+        shot.unlink(missing_ok=True)
         self.monitor(f"screendump /host{shot} -f ppm panel")
         if not shot.is_file() or shot.stat().st_size < 1000:
             raise RuntimeError(f"QEMU did not create panel screenshot {shot}")
         result = subprocess.run(["tesseract", str(shot), "stdout", "--psm", "6"],
-                                check=True, capture_output=True, text=True)
+                                check=True, capture_output=True, text=True, timeout=30)
         text = " ".join(result.stdout.casefold().split())
         (self.evidence / f"{name}.ocr.txt").write_text(text + "\n", encoding="utf-8")
         return text
 
     def wait_for(self, name, predicate):
         deadline = time.monotonic() + self.timeout
+        text = ""
         while time.monotonic() < deadline:
             self.drain(self.interval)
             text = self.screenshot_text(name)
@@ -134,26 +138,51 @@ class StockSmoke:
     def is_first_setup(text):
         return "first use" in text or "scan to open" in text
 
+    @staticmethod
+    def is_language(text, touch=False):
+        # Older stock firmware uses a paginated selector; Licorice shows a
+        # continuous list. Require the central rows to be visible before
+        # Confirm, because a factory-mode dialog can overlay the same screen.
+        if "选择模式" in text or "factory test" in text or "factory reset" in text:
+            return False
+        if touch and "select language" in text and "english" in text:
+            return True
+        if not touch and "1/3" in text and "back select" in text:
+            return True
+        central = sum(any(word in text for word in group) for group in (
+            ("türkçe", "turkce", "turkish"), ("deutsch",),
+            ("français", "francais"), ("español", "espanol"), ("italiano",),
+        ))
+        return "language" in text and "english" in text and central >= 3
+
     def first_boot_to_ready_screen(self):
-        if self.machine == "x4pro":
-            initial = self.wait_for(
-                "region-or-home",
-                lambda s: self.is_home(s) or ("select region" in s and "global" in s),
-            )
-            if self.is_home(initial):
-                return initial
+        touch = self.machine == "x4pro"
+        def is_language(text):
+            return self.is_language(text, touch)
+        def ready_or_setup(text):
+            return self.is_home(text) or self.is_first_setup(text)
+        def is_region(text):
+            return touch and "select region" in text and "global" in text
+
+        initial = self.wait_for("initial-setup-or-home",
+                                lambda s: ready_or_setup(s) or is_language(s) or is_region(s))
+        if self.is_home(initial):
+            return initial
+        if is_region(initial):
             self.tap(240, 340)  # Overseas / Global
             self.tap(240, 766)  # Confirm region
             self.wait_for("region-notice", lambda s: "region set successfully" in s)
             self.tap(320, 510)  # Restart in the confirmation dialog
             self.tap(240, 766)  # Confirm restart
-            self.wait_for("language", lambda s: "select language" in s and "english" in s)
-            self.tap(240, 766)  # English is selected by default
-            landing = self.wait_for("post-language", lambda s: self.is_first_setup(s) or self.is_home(s))
+            initial = self.wait_for("language-or-home", lambda s: ready_or_setup(s) or is_language(s))
+        if is_language(initial):
+            if touch:
+                self.tap(240, 766)  # English is selected by default
+            else:
+                self.key("ret", 6)
+            landing = self.wait_for("post-language", ready_or_setup)
         else:
-            self.wait_for("language", lambda s: "1/3" in s and "back select" in s)
-            self.key("ret", 6)
-            landing = self.wait_for("post-language", lambda s: self.is_first_setup(s) or self.is_home(s))
+            landing = initial
         if self.is_first_setup(landing):
             if self.machine == "x4pro":
                 self.tap(240, 766, 8)  # Cancel the app-binding setup screen
@@ -161,21 +190,15 @@ class StockSmoke:
                 self.key("esc", 8)
             landing = self.wait_for("home", self.is_home)
         if not self.is_home(landing):
-            self.key("ret", 8)
-            landing = self.wait_for("post-confirm", lambda s: self.is_first_setup(s) or self.is_home(s))
-        if self.is_first_setup(landing):
-            if self.machine == "x4pro":
-                self.tap(240, 766, 8)
-            else:
-                self.key("esc", 8)
-            landing = self.wait_for("home", self.is_home)
+            raise RuntimeError("Unexpected screen after initial setup; refusing to send extra input")
         return landing
 
     def run(self, marker, reader_test):
+        (self.evidence / "result.txt").unlink(missing_ok=True)
         if shutil.which("tesseract") is None:
             raise RuntimeError("tesseract is required for OCR verification")
-        self.start()
         try:
+            self.start()
             first_screen = self.first_boot_to_ready_screen()
             folder = reader = None
             if reader_test:

@@ -47,6 +47,60 @@ class RelayTests(unittest.IsolatedAsyncioTestCase):
                         await ws.wait_closed()
                         self.assertEqual(ws.close_code, 1008)
 
+    async def test_idle_connection_releases_origin_and_websocket(self):
+        disconnected = asyncio.Event()
+        async def origin(reader, writer):
+            try:
+                await reader.read()
+            finally:
+                writer.close()
+                await writer.wait_closed()
+                disconnected.set()
+
+        async with await asyncio.start_server(origin, "127.0.0.1", 0) as tcp:
+            port = tcp.sockets[0].getsockname()[1]
+            async def local(host):
+                return await asyncio.open_connection("127.0.0.1", port)
+            async def handler(ws):
+                await relay.relay(ws, "secret", {"example.org"})
+            with patch.object(relay, "connect_public", local), patch.object(relay, "IDLE_TIMEOUT", 0.1, create=True):
+                async with serve(handler, "127.0.0.1", 0) as server:
+                    url = "ws://127.0.0.1:" + str(server.sockets[0].getsockname()[1])
+                    async with connect(url) as ws:
+                        await ws.send('{"host":"example.org","token":"secret","flow":1}')
+                        self.assertEqual(await ws.recv(), '{"ready":true,"flow":1}')
+                        await asyncio.wait_for(ws.wait_closed(), 2)
+                        self.assertEqual(ws.close_code, 1008)
+                        await asyncio.wait_for(disconnected.wait(), 2)
+
+    async def test_active_connection_is_not_limited_to_idle_period(self):
+        async def origin(reader, writer):
+            try:
+                while data := await reader.read(1024):
+                    writer.write(data)
+                    await writer.drain()
+            finally:
+                writer.close()
+                await writer.wait_closed()
+        async with await asyncio.start_server(origin, "127.0.0.1", 0) as tcp:
+            port = tcp.sockets[0].getsockname()[1]
+            async def local(host):
+                return await asyncio.open_connection("127.0.0.1", port)
+            async def handler(ws):
+                await relay.relay(ws, "secret", {"example.org"})
+            with patch.object(relay, "connect_public", local), patch.object(relay, "IDLE_TIMEOUT", 0.3):
+                async with serve(handler, "127.0.0.1", 0) as server:
+                    url = "ws://127.0.0.1:" + str(server.sockets[0].getsockname()[1])
+                    async with connect(url) as ws:
+                        await ws.send('{"host":"example.org","token":"secret","flow":1}')
+                        self.assertEqual(await ws.recv(), '{"ready":true,"flow":1}')
+                        for _ in range(6):
+                            await asyncio.sleep(0.08)
+                            await ws.send(b"active")
+                            self.assertEqual(await ws.recv(), b"active")
+                            await ws.send('{"ack":1}')
+                        self.assertIsNone(ws.close_code)
+
     async def test_flow_control_large_download(self):
         # A slow browser guest cannot consume a multi-megabyte OTA at the
         # speed of the relay's origin connection. Stop after the window,
