@@ -17,6 +17,7 @@ import artifacts
 
 
 REPO = "evoll/EInkXT-Emu"
+BUILD_WORKFLOW_PATH = ".github/workflows/build.yml"
 TAG = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+[A-Za-z0-9._+-]*")
 SHA = re.compile(r"[a-f0-9]{40}")
 release_assets = artifacts.release
@@ -54,7 +55,10 @@ def internal_is_idle(tag, sha):
     runs = data.get("workflow_runs")
     if not isinstance(runs, list) or type(data.get("total_count")) is not int or data["total_count"] != len(runs):
         raise ValueError("Cannot establish complete GitHub run history")
-    builds = [r for r in runs if r.get("name") == "build" and r.get("head_branch") == tag and r.get("head_sha") == sha]
+    matching = [r for r in runs if r.get("head_branch") == tag and r.get("head_sha") == sha]
+    if any(not isinstance(r.get("path"), str) or not r["path"] for r in matching):
+        raise ValueError("Cannot establish workflow identity from GitHub run history")
+    builds = [r for r in matching if r["path"] == BUILD_WORKFLOW_PATH]
     return bool(builds) and all(r.get("status") == "completed" for r in builds)
 
 

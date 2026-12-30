@@ -1,6 +1,6 @@
 # CI and release workflow map
 
-- **build — Build & Release** (`build.yml`, stable workflow and run identity `build`):
+- **Build & Release** (`build.yml`, stable workflow path):
   normal pushes to main/release branches and PRs build QEMU, CLI and
   Desktop for Windows/Linux and the WASM emulator. Main pushes deploy Pages.
   Version tags also build the macOS packages and publish the base release,
@@ -24,7 +24,7 @@ compatibility tests still run on all WASM builds. The extra X4 Pro paced
 versus unpaced boot timing benchmark runs on release tags or when selected
 in a manual dispatch (compare_boot_timing).
 
-The workflow identity `build`, YAML job IDs, macOS job names, tag lock
+The workflow path `.github/workflows/build.yml`, YAML job IDs, macOS job names, tag lock
 group, provider workflow IDs and artifact naming contracts remain stable.
 See [macOS CI packaging](../../scripts/ci/macos-universal/README.md) and
 [external fallback instructions](../ci-external-macos/README.md).

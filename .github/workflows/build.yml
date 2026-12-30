@@ -1,4 +1,4 @@
-name: 'build' # Stable identity used by the macOS fallback and release lock.
+name: Build & Release
 
 # Build pull requests and stable project branches; publish only plain version tags.
 # The tree also carries QEMU's own v* tags, which must not.
@@ -36,7 +36,7 @@ on:
 
 # Cancel superseded branch/PR builds, never cancel a release-tag run.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && 'manual' || 'auto' }}
+  group: build-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && 'manual' || 'auto' }}
   cancel-in-progress: ${{ github.ref_type != 'tag' && github.event_name != 'workflow_dispatch' }}
 
 env:

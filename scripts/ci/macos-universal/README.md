@@ -1,6 +1,6 @@
 # macOS build and desktop Universal 2
 
-The single `build` workflow uses the same build order as the other platforms.
+The single **Build & Release** workflow (`build.yml`) uses the same build order as the other platforms.
 Native QEMU and CLI builds run independently after `Vars`. The desktop build
 consumes the already packaged binaries and the shared `desktop-resources`
 artifact. The default is Apple Silicon (`xcode-27`), with Intel execution checks under Rosetta.

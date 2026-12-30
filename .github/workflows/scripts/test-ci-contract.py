@@ -39,7 +39,8 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(workflow["on"]["workflow_dispatch"]["inputs"]["apply"]["default"], "false")
         self.assertEqual(workflow["concurrency"]["group"], "build-${{ github.ref }}-auto")
         self.assertEqual(workflow["concurrency"]["cancel-in-progress"], "false")
-        self.assertIn("github.workflow", self.workflow["concurrency"]["group"])
+        self.assertEqual(self.workflow["concurrency"]["group"],
+                         "build-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && 'manual' || 'auto' }}")
         jobs = workflow["jobs"]
         self.assertIn("github.ref_type == 'tag'", jobs["verify"]["if"])
         self.assertIn("inputs.apply == true", jobs["append"]["if"])
@@ -188,8 +189,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("ci-config", self.jobs["wasm"]["needs"])
         self.assertIn("wasm", self.jobs["Upload"]["needs"])
         self.assertIn("wasm", str(self.jobs["deploy-wasm"]["needs"]))
-        self.assertEqual(self.workflow["name"], "build")
-        self.assertNotIn("run-name", self.workflow, "The release fallback uses the actual run name")
+        self.assertEqual(self.workflow["name"], "Build & Release")
         commands = "\n".join(step.get("run", "") for step in contract["jobs"]["checks"]["steps"])
         wasm_commands = "\n".join(step.get("run", "") for step in self.jobs["wasm"]["steps"])
         for script in ("test_stage.py", "test_gcrypt_port.py", "test_package.py", "test-release-assets.py",
