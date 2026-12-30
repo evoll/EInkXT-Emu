@@ -110,8 +110,23 @@ class LateReleaseTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             m.release_version('ci/runner-modernization', SHA)
 
+    def test_run_identity_uses_path_not_display_name(self):
+        import json
+        run = {'name': 'build', 'path': '.github/workflows/build.yml',
+               'head_branch': TAG, 'head_sha': SHA, 'status': 'completed'}
+        unrelated = dict(run, name='Build & Release', path='.github/workflows/other.yml',
+                         status='in_progress')
+        with patch.object(m.release_assets, 'gh', return_value=json.dumps(
+                {'total_count': 2, 'workflow_runs': [run, unrelated]})):
+            self.assertTrue(m.internal_is_idle(TAG, SHA))
+        del run['path']
+        with patch.object(m.release_assets, 'gh', return_value=json.dumps(
+                {'total_count': 1, 'workflow_runs': [run]})):
+            with self.assertRaises(ValueError):
+                m.internal_is_idle(TAG, SHA)
+
     def test_incomplete_history_and_active_run(self):
-        run = {'name': 'build', 'head_branch': TAG, 'head_sha': SHA, 'status': 'in_progress'}
+        run = {'name': 'Build & Release', 'path': '.github/workflows/build.yml', 'head_branch': TAG, 'head_sha': SHA, 'status': 'in_progress'}
         import json
         with patch.object(m.release_assets, 'gh', return_value=json.dumps({'total_count': 1, 'workflow_runs': [run]})):
             self.assertFalse(m.internal_is_idle(TAG, SHA))

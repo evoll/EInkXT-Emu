@@ -20,7 +20,7 @@ def require(ref, sha, run_id, *, api=retry.api, analyze=retry.analyze,
         raise ValueError("An exact GitHub release build run ID is required")
     run_path = f"repos/{late_release.REPO}/actions/runs/{run_id}"
     run = api(run_path)
-    if (run.get("id") != run_id or run.get("name") != "build" or
+    if (run.get("id") != run_id or run.get("path") != late_release.BUILD_WORKFLOW_PATH or
             run.get("event") != "push" or run.get("head_branch") != ref or
             run.get("head_sha") != sha or run.get("status") != "completed"):
         raise ValueError("GitHub run is not the completed exact release build")
@@ -42,6 +42,8 @@ def require(ref, sha, run_id, *, api=retry.api, analyze=retry.analyze,
     if not missing:
         raise ValueError("All macOS release packages already exist")
     current = api(run_path)
-    if current.get("status") != "completed" or current.get("run_attempt") != run.get("run_attempt") or resolve(ref) != sha or not idle(ref, sha):
+    if (current.get("path") != late_release.BUILD_WORKFLOW_PATH or current.get("id") != run_id or
+            current.get("status") != "completed" or current.get("run_attempt") != run.get("run_attempt") or
+            resolve(ref) != sha or not idle(ref, sha)):
         raise ValueError("GitHub run or tag changed during fallback check")
     return sorted(missing)

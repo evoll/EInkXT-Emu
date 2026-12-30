@@ -10,7 +10,8 @@ for one reservation.
 ## Prerequisites and operation
 
 1. Wait for the original version-tag build to finish. Check the exact release
-   run ID and confirm that a macOS job failed to acquire a hosted runner,
+   run ID from **Build & Release** (`.github/workflows/build.yml`) and confirm
+   that a macOS job failed to acquire a hosted runner,
    not that compilation or tests failed. The base release must exist and
    lack at least one macOS package. Ordinary branches cannot be submitted.
 2. Check the actual remaining free balances and that paid usage is disabled
