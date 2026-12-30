@@ -1,6 +1,6 @@
 # CI and release workflow map
 
-- **Build & Release** (`build.yml`, stable workflow name `build`):
+- **build — Build & Release** (`build.yml`, stable workflow and run identity `build`):
   normal pushes to main/release branches and PRs build QEMU, CLI and
   Desktop for Windows/Linux and the WASM emulator. Main pushes deploy Pages.
   Version tags also build the macOS packages and publish the base release,

@@ -189,6 +189,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("wasm", self.jobs["Upload"]["needs"])
         self.assertIn("wasm", str(self.jobs["deploy-wasm"]["needs"]))
         self.assertEqual(self.workflow["name"], "build")
+        self.assertNotIn("run-name", self.workflow, "The release fallback uses the actual run name")
         commands = "\n".join(step.get("run", "") for step in contract["jobs"]["checks"]["steps"])
         wasm_commands = "\n".join(step.get("run", "") for step in self.jobs["wasm"]["steps"])
         for script in ("test_stage.py", "test_gcrypt_port.py", "test_package.py", "test-release-assets.py",

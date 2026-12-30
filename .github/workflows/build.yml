@@ -1,5 +1,4 @@
 name: 'build' # Stable identity used by the macOS fallback and release lock.
-run-name: Build & Release · ${{ github.ref_name }}
 
 # Build pull requests and stable project branches; publish only plain version tags.
 # The tree also carries QEMU's own v* tags, which must not.
