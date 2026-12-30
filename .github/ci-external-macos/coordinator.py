@@ -49,10 +49,9 @@ def submit(ledger, settings, minutes, ref, sha, transport, env, now=None, *, rel
     provider = request['provider']
     if provider == 'none':
         return request
-    if ref != 'ci/runner-modernization':
-        if release_gate is None:
-            raise ValueError('Production fallback requires a verified GitHub release failure')
-        release_gate(ref, sha)
+    if release_gate is None:
+        raise ValueError('Production fallback requires a verified GitHub release failure')
+    release_gate(ref, sha)
     if provider == 'codemagic' and config.get('codemagic_app_id') != APP_ID:
         raise ValueError('Unexpected Codemagic app; no job submitted')
     token = env.get(TOKENS[provider])

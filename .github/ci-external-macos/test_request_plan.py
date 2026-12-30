@@ -20,13 +20,13 @@ class RequestPlanTests(unittest.TestCase):
         self.assertEqual(plan["body"]["environment"]["variables"]["EXPECTED_SHA"], SHA)
         self.assertNotIn("branch", plan["body"])
 
-    def test_fallback_test_branch(self):
-        plan = m.plan({"codemagic": budget(20), "circleci": budget(150)}, 120, "ci/runner-modernization", SHA, CONFIG)
+    def test_fallback_release_tag(self):
+        plan = m.plan({"codemagic": budget(20), "circleci": budget(150)}, 120, "0.9.9", SHA, CONFIG)
         body = plan["body"]
         self.assertEqual(plan["provider"], "circleci")
         self.assertEqual(plan["url"], "https://circleci.com/api/v2/project/gh/evoll/EInkXT-Emu/pipeline")
-        self.assertEqual(body["branch"], "ci/runner-modernization")
-        self.assertNotIn("tag", body)
+        self.assertEqual(body["tag"], "0.9.9")
+        self.assertNotIn("branch", body)
         self.assertEqual(body["parameters"]["expected_sha"], SHA)
         self.assertTrue(body["parameters"]["external_macos"])
 
@@ -49,8 +49,9 @@ class RequestPlanTests(unittest.TestCase):
         self.assertEqual(m.plan({}, 120, "0.9.9", SHA, CONFIG)["provider"], "none")
 
     def test_no_regular_branch_or_bad_id(self):
-        with self.assertRaises(ValueError):
-            m.plan({"codemagic": budget(120)}, 120, "main", SHA, CONFIG)
+        for ref in ("main", "ci/runner-modernization"):
+            with self.assertRaises(ValueError):
+                m.plan({"codemagic": budget(120)}, 120, ref, SHA, CONFIG)
         with self.assertRaises(ValueError):
             m.plan({"codemagic": budget(120)}, 120, "0.9.9", SHA, {"codemagic_app_id": "../bad"})
 

@@ -7,7 +7,7 @@ from ledger import Ledger
 
 SHA = "a" * 40
 OTHER = "b" * 40
-TEST = "ci/runner-modernization"
+TEST = "0.9.9"
 CONFIG = {"codemagic_app_id": "test-app", "circleci_project_slug": "gh/evoll/EInkXT-Emu"}
 def budget(minutes):
     return {"remaining_minutes": minutes, "verified": True, "paid_overage_disabled": True}
@@ -56,7 +56,7 @@ class LedgerTests(unittest.TestCase):
         self.ledger.finish(TEST, SHA, "failed", confirmed_remote_id="remote-build")
         with self.assertRaises(ValueError):
             self.reserve()
-        self.assertEqual(self.reserve(sha=OTHER, primary=0)["provider"], "circleci")
+        self.assertEqual(self.reserve(ref="0.9.10", sha=OTHER, primary=0)["provider"], "circleci")
     def test_crash_after_begin_prevents_retry(self):
         self.reserve()
         self.ledger.begin_submission(TEST, SHA)

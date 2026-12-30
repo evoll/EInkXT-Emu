@@ -82,7 +82,7 @@ class Ledger:
             if self.get(ref, sha):
                 raise ValueError("Ref and SHA already reserved; reconcile first")
             # A moved release tag is also not silently re-built.
-            if ref != "ci/runner-modernization" and self.db.execute(
+            if self.db.execute(
                     "SELECT 1 FROM reservations WHERE ref=?", (ref,)).fetchone():
                 raise ValueError("Release tag was already reserved with another SHA")
             if self.db.execute("SELECT 1 FROM reservations WHERE state != 'terminal'").fetchone():

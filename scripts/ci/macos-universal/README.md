@@ -3,15 +3,15 @@
 The single `build` workflow uses the same build order as the other platforms.
 Native QEMU and CLI builds run independently after `Vars`. The desktop build
 consumes the already packaged binaries and the shared `desktop-resources`
-artifact. The default candidate is Apple Silicon (`macos-latest`), with Intel execution checks under Rosetta.
+artifact. The default is Apple Silicon (`xcode-27`), with Intel execution checks under Rosetta.
 Manual runs can select `macos-15`, `macos-26`, `macos-latest` or `xcode-27`
 for the ARM cross-build, or `macos_mode: native` to build each QEMU and CLI
 slice on its native runner (the selected ARM label and `macos-15-intel` or
 `macos-26-intel`). These matrix rows run sequentially per component. The final
 Desktop job merges both architectures on Apple Silicon. The manual-only
 `build_scope` input can restrict execution to `macos-only` (including shared
-resources) or `non-macos`. Ordinary pushes and release tags still build all
-platforms. Only a version-tag push publishes the release; manual scope runs
+resources) or `non-macos`. Ordinary pushes and pull requests build Windows, Linux and WASM.
+macOS runs on release tags or explicit manual dispatch. Only a version-tag push publishes the release; manual scope runs
 produce test artifacts only, not release assets.
 
 ## Hosted runner allocation incidents (December 2026)

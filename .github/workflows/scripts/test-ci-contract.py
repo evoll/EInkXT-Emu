@@ -167,6 +167,18 @@ class WorkflowTests(unittest.TestCase):
         for job in ("Build", "cli", "desktop"):
             self.assertEqual({row["runs_on"] for row in self.jobs[job]["strategy"]["matrix"]["include"] if row["runs_on"].startswith("windows-")}, {"windows-2025"})
 
+    def test_no_development_only_workflows(self):
+        self.assertNotIn("ci/runner-modernization", self.workflow["on"]["push"]["branches"])
+        self.assertFalse((ROOT / ".github/workflows/macos-runner-probe.yml").exists())
+        self.assertFalse((ROOT / ".github/ci-external-macos/simulate_late_release.py").exists())
+        codemagic = yaml.load((ROOT / "codemagic.yaml").read_text(), Loader=yaml.BaseLoader)
+        self.assertEqual(set(codemagic["workflows"]), {"eink-macos"})
+        circle = yaml.load((ROOT / ".circleci/config.yml").read_text(), Loader=yaml.BaseLoader)
+        self.assertEqual(circle["parameters"]["external_macos"]["default"], "false")
+        filters = circle["workflows"]["external-macos"]["jobs"][0]["macos-release"]["filters"]
+        self.assertEqual(filters["branches"], {"ignore": "/.*/"})
+        self.assertIn("only", filters["tags"])
+
     def test_macos_python_is_explicit_and_pinned(self):
         for name in ("macos-qemu", "macos-cli", "macos-desktop"):
             steps = self.jobs[name]["steps"]

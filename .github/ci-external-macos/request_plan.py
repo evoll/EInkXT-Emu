@@ -17,17 +17,18 @@ def identifier(value):
 
 def plan(budgets, required_minutes, ref, sha, config):
     version_for(ref, sha)
+    if ref == "ci/runner-modernization":
+        raise ValueError("External submission requires a version tag")
     if type(required_minutes) is not int or required_minutes < 120:
         raise ValueError("Reserve at least 120 minutes for the full build")
     provider = choose(budgets, required_minutes)
     if provider == "none":
         return {"provider": "none", "reason": "No verified free capacity"}
-    key = "branch" if ref == "ci/runner-modernization" else "tag"
     if provider == "codemagic":
         app = identifier(config.get("codemagic_app_id"))
         return {"provider": provider, "method": "POST",
                 "url": f"https://codemagic.io/api/v3/apps/{app}/builds",
-                "body": {"workflow_id": "eink-macos", key: ref,
+                "body": {"workflow_id": "eink-macos", "tag": ref,
                          "environment": {"variables": {"EXPECTED_SHA": sha, "BUILD_REF": ref}}}}
     # This project uses GitHub OAuth, for which the V2 project pipeline
     # endpoint is the one confirmed by the isolated macOS tests. The V3 run
@@ -37,7 +38,7 @@ def plan(budgets, required_minutes, ref, sha, config):
         raise ValueError("Unverified CircleCI OAuth project slug")
     return {"provider": provider, "method": "POST",
             "url": f"https://circleci.com/api/v2/project/{slug}/pipeline",
-            "body": {key: ref, "parameters": {"external_macos": True,
+            "body": {"tag": ref, "parameters": {"external_macos": True,
                                               "expected_sha": sha, "build_ref": ref}}}
 
 

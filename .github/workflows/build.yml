@@ -4,7 +4,7 @@ name: 'build'
 # The tree also carries QEMU's own v* tags, which must not.
 on:
   push:
-    branches: [ main, 'release/**', 'ci/runner-modernization' ]
+    branches: [ main, 'release/**' ]
     tags: [ '[0-9]+.[0-9]+.[0-9]+*' ]
   pull_request:
   workflow_dispatch:

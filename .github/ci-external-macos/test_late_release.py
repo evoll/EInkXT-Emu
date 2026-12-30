@@ -70,6 +70,18 @@ class LateReleaseTests(unittest.TestCase):
         self.apply()
         self.assertEqual(self.release.uploads, [])
 
+    def test_empty_starter_repaired_without_overwriting_uploaded_assets(self):
+        starter = sorted(self.names - {self.preserved})[0]
+        self.release.current[starter] = {"name": starter, "state": "starter", "size": 0}
+        original = self.release.current[self.preserved]
+        self.apply()
+        self.assertIn((starter, True), self.release.uploads)
+        self.assertEqual(self.release.current[self.preserved], original)
+        self.assertEqual(self.release.data[starter], (self.directory / starter).read_bytes())
+        self.release.uploads.clear()
+        self.apply()
+        self.assertEqual(self.release.uploads, [])
+
     def test_branch_or_wrong_sha_denied(self):
         for env in [dict(ENV, GITHUB_REF='refs/heads/ci/runner-modernization'), dict(ENV, GITHUB_SHA='b'*40), dict(ENV, GITHUB_EVENT_NAME='push')]:
             with self.assertRaises(ValueError):

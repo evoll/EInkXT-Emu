@@ -37,6 +37,13 @@ class CoordinatorTests(unittest.TestCase):
         post.assert_not_called()
         self.assertIsNone(self.ledger.get(TAG,SHA))
 
+    def test_development_branch_cannot_submit(self):
+        post=Mock()
+        with self.assertRaises(ValueError):
+            self.submit(settings(),post,ref="ci/runner-modernization")
+        post.assert_not_called()
+        self.assertIsNone(self.ledger.active())
+
     def test_primary_one_post(self):
         post=Mock(return_value={'data':{'id':'cm-id'}})
         r=self.submit(settings(),post); self.assertEqual(r['provider'],'codemagic'); post.assert_called_once()

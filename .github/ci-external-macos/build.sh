@@ -7,17 +7,13 @@ die() { echo "macOS build: $*" >&2; exit 1; }
 start_stage() { stage=$1; printf '\n=== macOS build: %s ===\n' "$stage"; }
 cd "$(git rev-parse --show-toplevel)"
 : "${EXPECTED_SHA:?Expected exact commit SHA}"
-: "${BUILD_REF:?Version tag or ci/runner-modernization}"
+: "${BUILD_REF:?Version tag}"
 [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]] || die 'Invalid expected SHA'
 [[ "$(git rev-parse HEAD)" == "$EXPECTED_SHA" ]] || die 'Checked-out commit differs from expected SHA'
-if [[ "$BUILD_REF" == ci/runner-modernization ]]; then
-    export VERSION="g${EXPECTED_SHA:0:8}"
-else
-    [[ "$BUILD_REF" =~ ^[0-9]+\.[0-9]+\.[0-9]+[A-Za-z0-9._+-]*$ ]] || die 'Invalid build ref'
-    git fetch --no-tags origin "refs/tags/$BUILD_REF"
-    [[ "$(git rev-parse 'FETCH_HEAD^{commit}')" == "$EXPECTED_SHA" ]] || die 'Tag no longer identifies expected commit'
-    export VERSION="${BUILD_REF//-/_}"
-fi
+[[ "$BUILD_REF" =~ ^[0-9]+\.[0-9]+\.[0-9]+[A-Za-z0-9._+-]*$ ]] || die 'Invalid release tag'
+git fetch --no-tags origin "refs/tags/$BUILD_REF"
+[[ "$(git rev-parse 'FETCH_HEAD^{commit}')" == "$EXPECTED_SHA" ]] || die 'Tag no longer identifies expected commit'
+export VERSION="${BUILD_REF//-/_}"
 export GITHUB_REPOSITORY=evoll/EInkXT-Emu
 export MACOSX_DEPLOYMENT_TARGET=12.3
 export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_UPGRADE=1

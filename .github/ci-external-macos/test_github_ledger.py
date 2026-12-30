@@ -10,7 +10,7 @@ from github_ledger import GitHubLedger, GitHubStore, BRANCH
 from ledger import Ledger
 import coordinator as m
 
-REF = "ci/runner-modernization"
+REF = "0.9.9"
 SHA = "a"*40
 OTHER = "b"*40
 CONFIG = {"codemagic_app_id": m.APP_ID, "circleci_project_slug": m.PROJECT}
@@ -75,7 +75,7 @@ class GitHubLedgerTests(unittest.TestCase):
         self.store.write=fail_second
         post=Mock()
         with self.assertRaises(TimeoutError):
-            m.submit(self.ledger,settings,120,REF,SHA,post,{"CODEMAGIC_API_TOKEN":"fake"},now)
+            m.submit(self.ledger,settings,120,REF,SHA,post,{"CODEMAGIC_API_TOKEN":"fake"},now,release_gate=lambda ref,sha: True)
         post.assert_not_called()
         self.assertEqual(self.ledger.active()["state"],"submitting")
         self.assertTrue(m.reconcile_active(self.ledger,post,{})["requires_manual_reconciliation"])
@@ -86,9 +86,9 @@ class GitHubLedgerTests(unittest.TestCase):
         self.ledger.reserve(BUDGETS,120,REF,SHA,CONFIG,verified_at=now.isoformat())
         self.ledger.finish(REF,SHA,"not-started",confirmed_not_started=True)
         with self.assertRaises(ValueError):
-            self.ledger.reserve(BUDGETS,120,REF,OTHER,CONFIG,verified_at=now.isoformat())
+            self.ledger.reserve(BUDGETS,120,"0.9.10",OTHER,CONFIG,verified_at=now.isoformat())
         fresh=(datetime.now(timezone.utc)+timedelta(seconds=1)).isoformat()
-        self.ledger.reserve(BUDGETS,120,REF,OTHER,CONFIG,verified_at=fresh)
+        self.ledger.reserve(BUDGETS,120,"0.9.10",OTHER,CONFIG,verified_at=fresh)
         self.assertEqual(self.ledger.active()["sha"],OTHER)
 
     def test_write_never_forces_or_retries(self):
