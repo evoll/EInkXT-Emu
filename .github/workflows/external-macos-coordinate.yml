@@ -1,106 +1,69 @@
 name: macOS — Backup Build
 on:
+  push:
+    branches: [ci/external-macos-token-check]
   workflow_dispatch:
-    inputs:
-      operation:
-        description: Inspect, reserve and submit, or reconcile existing job
-        type: choice
-        options: [status, submit, reconcile]
-        default: status
-      github_run_id:
-        description: Completed GitHub release build run ID (submit only)
-        type: number
-        default: 0
-      verified_at:
-        description: UTC ISO-8601 timestamp of confirmed free balances (submit only)
-        type: string
-        default: ''
-      codemagic_minutes:
-        description: Verified remaining free Codemagic minutes
-        type: number
-        default: 0
-      codemagic_free_only:
-        description: Codemagic balance verified and paid overage disabled
-        type: boolean
-        default: false
-      circleci_minutes:
-        description: Verified remaining free CircleCI minutes (credits converted at actual rate)
-        type: number
-        default: 0
-      circleci_free_only:
-        description: CircleCI balance verified and paid overage disabled
-        type: boolean
-        default: false
-
 permissions: {}
 concurrency:
-  group: external-macos-global-coordinator
+  group: external-macos-token-check
   cancel-in-progress: false
-
 jobs:
-  status:
-    if: github.repository == 'evoll/EInkXT-Emu' && inputs.operation == 'status'
+  verify-tokens:
+    if: github.repository == 'evoll/EInkXT-Emu' && github.ref == 'refs/heads/ci/external-macos-token-check'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
+    timeout-minutes: 3
+    environment:
+      name: external-macos-ci
+      deployment: false
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 .github/ci-external-macos/coordinator.py --github-ledger status
-
-  coordinate:
-    if: github.repository == 'evoll/EInkXT-Emu' && github.ref_type == 'tag' && (inputs.operation == 'submit' || inputs.operation == 'reconcile')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: write
-      actions: read
-    environment: external-macos-ci-test
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - name: Submit only on confirmed release runner allocation failure
-        if: inputs.operation == 'submit'
+      - name: Verify provider credentials using read-only API calls
         env:
-          GH_TOKEN: ${{ github.token }}
           CODEMAGIC_API_TOKEN: ${{ secrets.CODEMAGIC_API_TOKEN }}
           CIRCLECI_TOKEN: ${{ secrets.CIRCLECI_TOKEN }}
-          GITHUB_RUN_ID_INPUT: ${{ inputs.github_run_id }}
-          VERIFIED_AT: ${{ inputs.verified_at }}
-          CODEMAGIC_MINUTES: ${{ inputs.codemagic_minutes }}
-          CODEMAGIC_FREE_ONLY: ${{ inputs.codemagic_free_only }}
-          CIRCLECI_MINUTES: ${{ inputs.circleci_minutes }}
-          CIRCLECI_FREE_ONLY: ${{ inputs.circleci_free_only }}
         run: |
           python3 - <<'PY'
           import json, os, sys
-          from pathlib import Path
-          sys.path.insert(0, ".github/ci-external-macos")
-          from codemagic_fetch import APP_ID
-          from circleci_artifacts import PROJECT
-          def budget(prefix):
-              verified = os.environ[prefix + "_FREE_ONLY"] == "true"
-              return {"verified": verified, "paid_overage_disabled": verified,
-                      "remaining_minutes": float(os.environ[prefix + "_MINUTES"])}
-          data = {"verified_at": os.environ["VERIFIED_AT"],
-                  "budgets": {"codemagic": budget("CODEMAGIC"), "circleci": budget("CIRCLECI")},
-                  "config": {"codemagic_app_id": APP_ID, "circleci_project_slug": PROJECT}}
-          (Path(os.environ["RUNNER_TEMP"])/"free-balances.json").write_text(json.dumps(data))
+          from urllib.request import Request, build_opener, HTTPRedirectHandler
+          from urllib.error import HTTPError
+
+          class NoRedirect(HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  return None
+
+          opener = build_opener(NoRedirect())
+          failed = False
+
+          def check(label, secret, header, url, predicate):
+              token = os.environ.get(secret, '')
+              if not token:
+                  print(label + ': SECRET_MISSING', flush=True)
+                  return False
+              try:
+                  request = Request(url, method='GET', headers={header: token, 'Accept': 'application/json'})
+                  with opener.open(request, timeout=25) as response:
+                      data = json.load(response)
+                      code = response.status
+                  result = code == 200 and predicate(data)
+                  print(label + ': HTTP ' + str(code) + (' — verified' if result else ' — unexpected response'), flush=True)
+                  return result
+              except HTTPError as exc:
+                  print(label + ': HTTP ' + str(exc.code), flush=True)
+                  return False
+              except Exception:
+                  print(label + ': request/response error (details withheld)', flush=True)
+                  return False
+
+          app = '6b321ff6e6bf091fcb09dd4b'
+          results = [
+              check('Codemagic app', 'CODEMAGIC_API_TOKEN', 'x-auth-token',
+                    'https://api.codemagic.io/apps/' + app,
+                    lambda d: d.get('application', {}).get('_id') == app),
+              check('CircleCI identity', 'CIRCLECI_TOKEN', 'Circle-Token',
+                    'https://circleci.com/api/v2/me',
+                    lambda d: bool(d.get('id'))),
+              check('CircleCI project', 'CIRCLECI_TOKEN', 'Circle-Token',
+                    'https://circleci.com/api/v2/project/gh/evoll/EInkXT-Emu/pipeline',
+                    lambda d: isinstance(d.get('items'), list)),
+          ]
+          sys.exit(0 if all(results) else 1)
           PY
-          python3 .github/ci-external-macos/coordinator.py --github-ledger submit \
-            --ref "$GITHUB_REF_NAME" --sha "$GITHUB_SHA" --github-run-id "$GITHUB_RUN_ID_INPUT" \
-            --settings "$RUNNER_TEMP/free-balances.json" --reserve-minutes 120 --confirm-free-only
-      - name: Reconcile exact release reservation (GET provider only)
-        if: inputs.operation == 'reconcile'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          CODEMAGIC_API_TOKEN: ${{ secrets.CODEMAGIC_API_TOKEN }}
-          CIRCLECI_TOKEN: ${{ secrets.CIRCLECI_TOKEN }}
-        run: |
-          python3 .github/ci-external-macos/coordinator.py --github-ledger reconcile \
-            --ref "$GITHUB_REF_NAME" --sha "$GITHUB_SHA"
