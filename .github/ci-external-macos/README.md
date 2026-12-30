@@ -520,3 +520,18 @@ now share the exact architecture check using lipo -archs; missing, additional
 or duplicate architectures fail closed. The native preflight creates a small
 Universal 2 Mach-O and rejects a thin slice before external QEMU compilation.
 The real DMG and final artifact verification still require a macOS run.
+
+## 2026-12-30 verified macOS build (Codemagic 6)
+
+[One-shot verification 52705713219](https://github.com/evoll/EInkXT-Emu/actions/runs/52705713219)
+completed successfully for da6ba4864b279f73a0abc1016f243d6f942fae41,
+provider run 6b34b6ce6164454f230aab9f. Seven packages passed verification
+and were uploaded with their manifest as artifact 18224391118 (94,112,898
+bytes, SHA-256 ba6f1a8afbef033e077da74dbadb9adf743b0fafb11113816469a5964df42e08).
+The single-use test workflow and dispatch helper are removed; the production
+manual coordinator and provider configs remain. No release was published.
+The parallel native build passed except Linux ARM64 Desktop, where Ubuntu
+ports IPv6 connectivity failed during apt update (exit 100). A shared,
+bounded APT retry helper now handles transient update/install failure; ARM64
+retries prefer IPv4, with no repository or signature-policy changes. A fresh
+native CI run is required. No extra external provider run is requested.

@@ -197,6 +197,18 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn('verify_universal(destination)', stage)
         self.assertIn('--verify-universal', preflight)
 
+    def test_apt_refresh_is_bounded_and_shared(self):
+        for job, step in (("desktop", "Install build libraries (Linux)"),
+                          ("wasm", "Install host build tools")):
+            run = next(s["run"] for s in self.jobs[job]["steps"] if s.get("name") == step)
+            self.assertIn(".github/workflows/scripts/apt-install.sh", run)
+        helper = (ROOT / ".github/workflows/scripts/apt-install.sh").read_text()
+        self.assertIn("--error-on=any update", helper)
+        self.assertIn("Acquire::Retries=3", helper)
+        self.assertIn("Acquire::ForceIPv4=true", helper)
+        self.assertNotIn("AllowUnauthenticated", helper)
+        self.assertNotIn("trusted=yes", helper)
+
     def test_action_and_toolchain_versions_pinned(self):
         for job in self.jobs.values():
             for step in job.get("steps", []):
