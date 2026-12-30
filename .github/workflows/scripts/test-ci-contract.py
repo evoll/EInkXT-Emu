@@ -183,6 +183,20 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn('--python="$python"', qemu)
         self.assertLess(qemu.index("import ssl"), qemu.index("vcpkg_revision="))
 
+    def test_macos_universal_verification_shared_and_early(self):
+        external = (ROOT / ".github/ci-external-macos/build.sh").read_text()
+        stage = (ROOT / "scripts/ci/macos-universal/stage.py").read_text()
+        preflight = (ROOT / "scripts/ci/macos-universal/test_lipo.sh").read_text()
+        command = 'python3 ../../scripts/ci/macos-universal/stage.py --verify-universal "$binary"'
+        self.assertIn(command, external)
+        self.assertIn(command, self.raw)
+        for script in (external, stage, self.raw):
+            self.assertNotIn("-verify_arch", script)
+        self.assertLess(external.index("test_lipo.sh"), external.index("start_stage qemu"))
+        self.assertIn('output("lipo", "-archs", str(path))', stage)
+        self.assertIn('verify_universal(destination)', stage)
+        self.assertIn('--verify-universal', preflight)
+
     def test_action_and_toolchain_versions_pinned(self):
         for job in self.jobs.values():
             for step in job.get("steps", []):

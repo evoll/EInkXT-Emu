@@ -50,6 +50,9 @@ setup_rust_toolchain 1.101.0
 source .github/ci-external-macos/pnpm_setup.sh
 setup_pnpm 12.31.0 "$PWD/eink-qemu/desktop" "$RUNNER_TEMP/pnpm"
 
+start_stage universal-preflight
+bash scripts/ci/macos-universal/test_lipo.sh
+
 start_stage qemu
 bash scripts/ci/macos-universal/build-qemu.sh both
 python3 scripts/ci/macos-universal/package.py qemu --work "$RUNNER_TEMP/eink-universal" --arch both
@@ -87,7 +90,7 @@ python3 scripts/ci/macos-universal/stage.py "$RUNNER_TEMP/macos-dist" "$RUNNER_T
         "$app/Contents/Resources/qemu/bin/qemu-system-xtensa" \
         "$app/Contents/Resources/qemu/bin/qemu-system-riscv32" \
         "$app/Contents/Resources/qemu/plugins/libheaptrace.dylib"; do
-        lipo "$binary" -verify_arch arm64 x86_64
+        python3 ../../scripts/ci/macos-universal/stage.py --verify-universal "$binary"
     done
     codesign --verify --deep --strict "$app"
     for cpu in arm64 x86_64; do

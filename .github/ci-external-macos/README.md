@@ -508,3 +508,15 @@ venv/pip and verified HTTPS to PyPI before QEMU. The GitHub macOS jobs pin
 Python 3.15.3 via setup-python. QEMU receives the explicit interpreter path
 for both target slices. No TLS bypass is used. A real external retest is still
 needed; Linux unit tests do not establish Darwin toolchain compatibility.
+
+
+## 2026-12-30 Universal 2 packaging correction
+
+Codemagic build 5 (6b3437d2f9d6b701b71a9abf, d48e700) successfully
+installed Python 3.15.3 with OpenSSL 3.5.10, verified HTTPS to PyPI, built
+QEMU and CLI slices, and reached Desktop staging. Apple's lipo rejected the
+multi-architecture verification invocation. All three production call sites
+now share the exact architecture check using lipo -archs; missing, additional
+or duplicate architectures fail closed. The native preflight creates a small
+Universal 2 Mach-O and rejects a thin slice before external QEMU compilation.
+The real DMG and final artifact verification still require a macOS run.

@@ -51,6 +51,8 @@ jobs:
           bash -n eink-qemu/wasm/build-deps.sh
           bash -n .github/ci-external-macos/node_setup.sh
       - run: python3 -m unittest discover -s .github/ci-external-macos -v
+      - run: python3 scripts/ci/macos-universal/test_stage.py -v
+      - run: bash -n scripts/ci/macos-universal/test_lipo.sh
       - run: |
           python3 -m venv "$RUNNER_TEMP/contract-venv"
           "$RUNNER_TEMP/contract-venv/bin/python" -m pip install --disable-pip-version-check PyYAML==6.0.5

@@ -777,6 +777,8 @@ jobs:
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - name: Verify native Universal 2 architecture tooling
+        run: bash scripts/ci/macos-universal/test_lipo.sh
       - name: Unpack and merge QEMU and CLI for Desktop
         run: python3 scripts/ci/macos-universal/stage.py macos-dist "$RUNNER_TEMP/eink-desktop-slices"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -811,7 +813,7 @@ jobs:
             "$app/Contents/Resources/qemu/bin/qemu-system-xtensa" \
             "$app/Contents/Resources/qemu/bin/qemu-system-riscv32" \
             "$app/Contents/Resources/qemu/plugins/libheaptrace.dylib"; do
-            lipo "$binary" -verify_arch arm64 x86_64
+            python3 ../../scripts/ci/macos-universal/stage.py --verify-universal "$binary"
           done
           codesign --verify --deep --strict "$app"
           for cpu in arm64 x86_64; do
