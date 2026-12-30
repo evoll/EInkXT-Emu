@@ -1,4 +1,4 @@
-name: TLS relay tests
+name: Network & TLS Tests
 on:
   workflow_dispatch:
   schedule:

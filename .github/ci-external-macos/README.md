@@ -17,7 +17,7 @@ for one reservation.
    in both providers. Convert CircleCI credits using the actual M4 Pro
    Medium rate. Submit only with at least 120 verified free minutes for
    the chosen provider. Do not retry compilation failures automatically.
-3. In Actions, select **External macOS - coordinate reserve** on the exact
+3. In Actions, select **macOS — Backup Build** on the exact
    version tag. Default operation `status` is read-only. For `submit`,
    supply the completed GitHub run ID, fresh UTC balance timestamp (maximum
    30 minutes old), the remaining minutes, and free-only confirmations.
@@ -26,7 +26,7 @@ for one reservation.
 4. Save the provider run ID returned by the coordinator. Use `reconcile`
    on the same tag to confirm terminal status; unknown POST outcomes must
    be reconciled manually without retry or switching providers.
-5. On successful completion, select **External macOS - late release** on
+5. On successful completion, select **macOS — Publish Missing Packages** on
    the same tag. Supply the selected provider and its completed run ID.
    The default `apply=false` verifies and reports the proposed additions
    without writing to GitHub Releases. After inspecting the report,

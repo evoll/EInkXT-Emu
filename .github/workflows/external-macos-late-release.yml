@@ -1,4 +1,4 @@
-name: External macOS - late release
+name: macOS — Publish Missing Packages
 on:
   workflow_dispatch:
     inputs:

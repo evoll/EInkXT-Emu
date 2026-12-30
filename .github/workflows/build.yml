@@ -1,4 +1,4 @@
-name: 'build'
+name: 'build' # Stable identity used by the macOS fallback and release lock.
 
 # Build pull requests and stable project branches; publish only plain version tags.
 # The tree also carries QEMU's own v* tags, which must not.
@@ -24,6 +24,10 @@ on:
         type: choice
         options: [macos-15-intel, macos-26-intel]
         default: macos-26-intel
+      compare_boot_timing:
+        description: Run the additional X4 Pro boot timing benchmark
+        type: boolean
+        default: false
       macos_mode:
         description: Build both slices on ARM or use separate native ARM and Intel runners
         type: choice
@@ -43,7 +47,14 @@ env:
 
 jobs:
 
+  ci-config:
+    name: Validate build configuration
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci-contract.yml
+
   Vars:
+    name: Build Metadata
     runs-on: ubuntu-24.04
     outputs:
       VERSION: ${{ steps.Vars.outputs.VERSION }}
@@ -78,6 +89,7 @@ jobs:
           echo $REPOSITORY_URL
 
   Build:
+    name: Build QEMU (${{ matrix.platform }}, ${{ matrix.target }})
     if: github.event_name != 'workflow_dispatch' || inputs.build_scope != 'macos-only'
     needs: [ Vars ]
     timeout-minutes: 45
@@ -278,13 +290,6 @@ jobs:
           name: build-ninja-${{ matrix.target }}-${{ matrix.platform }}
           path: build/build.ninja
 
-      - name: Dist filelist (dbg) (${{ matrix.target }} @ ${{ matrix.platform }})
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: dist-filelist-${{ matrix.target }}-${{ matrix.platform }}
-          path: |
-            dist/dist-filelist-*
-
       - name: Dist artifacts (${{ matrix.target }} @ ${{ matrix.platform }})
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -294,6 +299,7 @@ jobs:
 
   # The CLI has no desktop/WebView dependencies, including on Linux.
   cli:
+    name: Build CLI (${{ matrix.platform }})
     if: github.event_name != 'workflow_dispatch' || inputs.build_scope != 'macos-only'
     needs: [ Vars ]
     timeout-minutes: 30
@@ -348,6 +354,7 @@ jobs:
   # eink-qemu: the desktop app's generated inputs (boot assets), made once
   # on Linux for every desktop build.
   desktop-resources:
+    name: Prepare Desktop Resources
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -363,6 +370,7 @@ jobs:
   # eink-qemu: the Tauri desktop app, bundling the QEMU the Build job made for
   # the same platform. Linux packages target the Ubuntu 24.04 baseline.
   desktop:
+    name: Build Desktop (${{ matrix.platform }})
     if: github.event_name != 'workflow_dispatch' || inputs.build_scope != 'macos-only'
     needs: [ Vars, Build, cli, desktop-resources ]
     timeout-minutes: 75
@@ -832,6 +840,7 @@ jobs:
           if-no-files-found: error
 
   Upload:
+    name: Publish Main Release
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
     # Publish the native Windows/Linux packages only after their builds and WASM pass.
     # macOS does not gate release creation. Its packages are attached below.
@@ -882,13 +891,6 @@ jobs:
           rm -rf -- "${RELEASE_SRC_NAME}"
           ls -l
 
-      - name: Source filelist (dbg)
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: src-filelist
-          path: |
-            src-filelist.txt
-
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: dist-qemu-*-linux-gnu
@@ -937,6 +939,7 @@ jobs:
           files: upload/*
 
   Upload-macos-qemu:
+    name: Publish macOS QEMU
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
     needs: [ Vars, Upload, macos-qemu ]
     runs-on: ubuntu-24.04
@@ -957,6 +960,7 @@ jobs:
         run: python3 .github/workflows/scripts/release-assets.py publish --group qemu
 
   Upload-macos-cli:
+    name: Publish macOS CLI
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
     needs: [ Vars, Upload, macos-cli ]
     runs-on: ubuntu-24.04
@@ -977,6 +981,7 @@ jobs:
         run: python3 .github/workflows/scripts/release-assets.py publish --group cli
 
   Upload-macos-desktop:
+    name: Publish macOS Desktop
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
     needs: [ Vars, Upload, macos-desktop ]
     runs-on: ubuntu-24.04
@@ -999,6 +1004,7 @@ jobs:
   # One writer refreshes the normal checksum after all append jobs settle,
   # including when one or more macOS builds/uploads fail.
   Release-checksum:
+    name: Update Release Checksums
     if: ${{ always() && !cancelled() && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') && needs.Upload.result == 'success' }}
     needs: [ Vars, Upload, Upload-macos-qemu, Upload-macos-cli, Upload-macos-desktop ]
     runs-on: ubuntu-24.04
@@ -1022,8 +1028,9 @@ jobs:
           python3 .github/workflows/scripts/release-assets.py checksum "${args[@]}"
 
   wasm:
+    name: Build Web Emulator
     if: github.event_name != 'workflow_dispatch' || inputs.build_scope != 'macos-only'
-    needs: [ Vars ]
+    needs: [ Vars, ci-config ]
     outputs:
       pages_branch: ${{ env.WASM_PAGES_BRANCH }}
     runs-on: ubuntu-24.04
@@ -1051,16 +1058,6 @@ jobs:
       # eink-qemu: the page is the desktop app's front end built for the browser (package-web.sh)
       - name: Install pnpm
         run: npm install --global --allow-scripts=pnpm@${{ env.PNPM_VERSION }} pnpm@${{ env.PNPM_VERSION }}
-      - name: Validate macOS build scripts
-        run: |
-          bash -n scripts/ci/macos-universal/build-qemu.sh
-          python3 scripts/ci/macos-universal/test_stage.py -v
-          python3 scripts/ci/macos-universal/test_gcrypt_port.py -v
-          python3 scripts/ci/macos-universal/test_package.py -v
-          python3 .github/workflows/scripts/test-release-assets.py -v
-          python3 .github/workflows/scripts/test-ci-contract.py -v
-          python3 .github/workflows/scripts/test-macos-retry-plan.py -v
-          python3 -m unittest discover -s .github/ci-external-macos -v
       - name: Test browser modules and shared front end
         run: node --test eink-qemu/wasm/web/*.test.mjs eink-qemu/tests/*.mjs
       - name: Test optional TLS relay
@@ -1104,7 +1101,7 @@ jobs:
         run: node --test eink-qemu/wasm/test-browser-network.mjs
       - name: Smoke test without firmware
         run: eink-qemu/wasm/smoke.sh --rom-only
-      - name: Download pinned CrossPoint 2.1.0 firmware
+      - name: Download pinned CrossPoint firmware (2.0.0 and 2.1.0)
         run: |
           mkdir -p build-wasm/profile-firmware
           curl -fL https://github.com/crosspoint-reader/crosspoint-reader/releases/download/2.0.0/crosspoint-2.0.0-x4pro.bin -o build-wasm/profile-firmware/x4pro-2.0.0.bin
@@ -1138,12 +1135,13 @@ jobs:
             --timeout 240 --interval 6 --turbo --no-initial-deep-sleep \
             --evidence-dir build-wasm/evidence/profile-x4pro-crosspoint-2.0.0
       - name: Compare X4 Pro boot clock pacing
+        if: (github.event_name == 'push' && github.ref_type == 'tag') || (github.event_name == 'workflow_dispatch' && inputs.compare_boot_timing)
         run: |
           WASM_BUILD_DIR=build-wasm-32limit python3 eink-qemu/wasm/perf/x4-boot-compare.py \
             build-wasm/profile-firmware/x4pro-2.0.0.flash.bin build-wasm/profile-firmware/sd.img \
             --output build-wasm/evidence/boot-clock/x4pro.json
       - name: Upload X4 Pro boot timing comparison
-        if: always()
+        if: ${{ always() && ((github.event_name == 'push' && github.ref_type == 'tag') || (github.event_name == 'workflow_dispatch' && inputs.compare_boot_timing)) }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: wasm-boot-clock-${{ needs.Vars.outputs.VERSION }}
@@ -1180,6 +1178,7 @@ jobs:
           path: build-wasm-32limit/web-dist/
 
   deploy-wasm:
+    name: Deploy GitHub Pages
     needs: wasm
     if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', needs.wasm.outputs.pages_branch)
     runs-on: ubuntu-24.04

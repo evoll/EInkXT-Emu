@@ -1,4 +1,4 @@
-name: External macOS - coordinate reserve
+name: macOS — Backup Build
 on:
   workflow_dispatch:
     inputs:

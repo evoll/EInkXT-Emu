@@ -179,6 +179,34 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(filters["branches"], {"ignore": "/.*/"})
         self.assertIn("only", filters["tags"])
 
+    def test_shared_contract_is_required_before_wasm_and_release(self):
+        contract = yaml.load((ROOT / ".github/workflows/ci-contract.yml").read_text(), Loader=yaml.BaseLoader)
+        self.assertIn("workflow_call", contract["on"])
+        self.assertEqual(contract["on"]["push"]["branches-ignore"], ["main", "release/**"])
+        self.assertNotIn("pull_request", contract["on"])
+        self.assertEqual(self.jobs["ci-config"]["uses"], "./.github/workflows/ci-contract.yml")
+        self.assertIn("ci-config", self.jobs["wasm"]["needs"])
+        self.assertIn("wasm", self.jobs["Upload"]["needs"])
+        self.assertIn("wasm", str(self.jobs["deploy-wasm"]["needs"]))
+        self.assertEqual(self.workflow["name"], "build")
+        self.assertNotIn("run-name", self.workflow, "The release fallback uses the actual run name")
+        commands = "\n".join(step.get("run", "") for step in contract["jobs"]["checks"]["steps"])
+        wasm_commands = "\n".join(step.get("run", "") for step in self.jobs["wasm"]["steps"])
+        for script in ("test_stage.py", "test_gcrypt_port.py", "test_package.py", "test-release-assets.py",
+                       "test-ci-contract.py", "test-macos-retry-plan.py", "unittest discover -s .github/ci-external-macos"):
+            self.assertIn(script, commands)
+            self.assertNotIn(script, wasm_commands)
+
+    def test_performance_benchmark_runs_on_release_or_explicit_request(self):
+        self.assertEqual(self.workflow["on"]["workflow_dispatch"]["inputs"]["compare_boot_timing"]["default"], "false")
+        steps = self.jobs["wasm"]["steps"]
+        compare = next(s for s in steps if s.get("name") == "Compare X4 Pro boot clock pacing")
+        upload = next(s for s in steps if s.get("name") == "Upload X4 Pro boot timing comparison")
+        for step in (compare, upload):
+            self.assertIn("github.ref_type == 'tag'", step["if"])
+            self.assertIn("inputs.compare_boot_timing", step["if"])
+        self.assertTrue(any(s.get("name") == "Test CrossPoint firmware on all emulator profiles" and "if" not in s for s in steps))
+
     def test_macos_python_is_explicit_and_pinned(self):
         for name in ("macos-qemu", "macos-cli", "macos-desktop"):
             steps = self.jobs[name]["steps"]
