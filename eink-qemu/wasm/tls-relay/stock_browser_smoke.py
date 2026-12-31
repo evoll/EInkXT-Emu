@@ -348,14 +348,25 @@ class StockBrowser:
         return cls.xtos_settings_row(image, text, "upgrade to new system", 428)
 
     @classmethod
-    def xtos_wifi_selected(cls, image, text):
-        # V7.2.5 displays Scan Results, not the Licorice WLAN dialog.
-        if not all(word in text for word in ("scan results", "espressif", "masseywifi")):
-            return False
-        if not (ImageStat.Stat(image.crop((58, 265, 66, 325))).mean[0] < 120
-                and ImageStat.Stat(image.crop((894, 265, 902, 325))).mean[0] < 120):
-            return False
-        return cls.read_label(image, (150, 250, 810, 330)) == "picsimlabwifi"
+    def xtos_wifi_action(cls, image, text):
+        # Scan order varies. Only confirm the exact selected SSID, never a
+        # position or a fuzzy match. Move one row and verify the next frame.
+        if "scan results" not in text:
+            return None
+        rows = (265, 370, 475)
+        selected = [i for i, y in enumerate(rows)
+                    if ImageStat.Stat(image.crop((58, y, 66, y + 60))).mean[0] < 120
+                    and ImageStat.Stat(image.crop((894, y, 902, y + 60))).mean[0] < 120]
+        if len(selected) != 1:
+            return None
+        i = selected[0]
+        y = rows[i]
+        label = cls.read_label(image, (150, y - 15, 810, y + 65))
+        if label == "picsimlabwifi":
+            return "Confirm"
+        if label in ("espressif", "masseywifi") and i < 2:
+            return "Down"
+        return None
 
     @classmethod
     def xtos_empty_wifi_keyboard(cls, image, text):
@@ -462,9 +473,11 @@ class StockBrowser:
         deadline = time.monotonic() + 60
         while time.monotonic() < deadline:
             image, _, text = self.snapshot("xtos-scan-results")
-            if self.xtos_wifi_selected(image, text):
-                self.key("Confirm")
-                break
+            action = self.xtos_wifi_action(image, text)
+            if action:
+                self.key(action)
+                if action == "Confirm":
+                    break
             self.page.wait_for_timeout(2000)
         else:
             raise RuntimeError("XTOS open access point not selected")
