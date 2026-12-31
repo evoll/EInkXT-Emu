@@ -570,7 +570,7 @@ class StockBrowser:
             raise RuntimeError("XTOS upgrade row not selected")
         deadline = time.monotonic() + 360
         negative = re.compile(r"update failed|check failed|connection failed|check the network")
-        joined = confirmed = conversion_started = False
+        joined = confirmed = conversion_started = start_pressed = False
         while time.monotonic() < deadline:
             image, labels, text = self.snapshot("xtos-upgrade")
             if negative.search(text):
@@ -582,6 +582,18 @@ class StockBrowser:
                 self.key("Confirm")
                 offered_version = re.search(r"\b20\d{6}\b", text).group()
                 conversion_started = True
+            elif (conversion_started and not start_pressed and image.size == (960, 1600)
+                  and "will convert" in text and "original data is not modified" in text
+                  and "saved wifi networks" in text):
+                buf = io.BytesIO()
+                image.crop((175,1266,820,1361)).save(buf, format="PNG")
+                words = subprocess.run(["tesseract", "stdin", "stdout", "--psm", "7"],
+                    input=buf.getvalue(), check=True, capture_output=True, timeout=15).stdout.lower()
+                if (re.findall(rb"[a-z]+", words) == [b"start", b"back"] and
+                    all(min(ImageStat.Stat(image.crop((x,1290,x+3,1340))).mean[0]
+                            for x in span) < 115 for span in (range(214,236), range(399,421)))):
+                    self.key("Confirm")
+                    start_pressed = True
             elif (not confirmed and "note" in text and "restart" in text and
                   "update" in text and "back" in text and "updating" not in text and
                   "successful" not in text):
