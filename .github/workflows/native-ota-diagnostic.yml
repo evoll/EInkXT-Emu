@@ -13,34 +13,42 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        pace: [500, 1500]
-    runs-on: ubuntu-24.04
+        pace: [500]
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: bash
     timeout-minutes: 18
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - name: Fetch previously built main 54702d58 native QEMU
+      - name: Fetch previously built PR 34 native QEMU
         uses: actions/download-artifact@v8
         with:
-          name: dist-qemu-xtensa-softmmu-x86_64-linux-gnu
-          run-id: 52834708366
+          name: dist-qemu-xtensa-softmmu-x86_64-w64-mingw32
+          run-id: 52872601586
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/native-package
-      - name: Prepare read-only firmware baseline and native executable
+      - uses: actions/download-artifact@v8
+        with:
+          name: EInkXT-Emu-g749a3a10-wasm
+          run-id: 52872601586
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/web
+      - name: Prepare firmware, blank SD and packaged Windows QEMU
         run: |
-          sudo apt-get update
-          sudo apt-get install -y tesseract-ocr dosfstools libslirp0 libpixman-1-0 libgcrypt20 libsdl2-2.0-0 libusb-1.0-0 libfdt1
+          choco install tesseract -y --no-progress
+          export RUNNER_TEMP="$(cygpath -u "$RUNNER_TEMP")"
+          cp "$RUNNER_TEMP/web/blank-sd.img" "$RUNNER_TEMP/blank-sd.img"
           mkdir -p "$RUNNER_TEMP/native"
           tar -xJf "$(find "$RUNNER_TEMP/native-package" -name '*.tar.xz' -print -quit)" -C "$RUNNER_TEMP/native"
           curl --fail --location --silent --show-error --retry 2 --connect-timeout 20 --max-time 180 --max-filesize 16777216 \
             https://github.com/crosspoint-reader/crosspoint-reader/releases/download/2.0.0/crosspoint-2.0.0-x4pro.bin \
             -o "$RUNNER_TEMP/crosspoint.bin"
           echo "eec8b22b96202da31c91ec73f4af3fa9e3149658c3cf38dab7aa2b810ff34b44  $RUNNER_TEMP/crosspoint.bin" | sha256sum --check
-          python eink-qemu/mksd.py "$RUNNER_TEMP/blank-sd.img" 64 --cluster-size 512
-          ldd "$RUNNER_TEMP/native/qemu/bin/qemu-system-xtensa"
-          "$RUNNER_TEMP/native/qemu/bin/qemu-system-xtensa" --version
+          "$RUNNER_TEMP/native/qemu/bin/qemu-system-xtensa.exe" --version
       - name: Check public redirect header lengths without storing signed URLs
         run: |
           python - <<'PY'
@@ -53,8 +61,10 @@ jobs:
           PY
       - name: Guest OTA over actual native NAT
         run: |
+          export PATH="$PATH:/c/Program Files/Tesseract-OCR"
+          tesseract --version
           python eink-qemu/tests/native_crosspoint_ota_probe.py \
-            --qemu "$RUNNER_TEMP/native/qemu/bin/qemu-system-xtensa" \
+            --qemu "$RUNNER_TEMP/native/qemu/bin/qemu-system-xtensa.exe" \
             --rom-dir "$RUNNER_TEMP/native/qemu/share/qemu" \
             --firmware "$RUNNER_TEMP/crosspoint.bin" \
             --sd "$RUNNER_TEMP/blank-sd.img" \
