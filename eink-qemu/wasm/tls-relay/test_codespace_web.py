@@ -77,3 +77,28 @@ class CodespaceWebTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(codespace_web.download_image(path), data)
             https.assert_called_with("fw.cdn-xteink.com", timeout=15)
             conn.request.assert_called_with("GET", path)
+
+    async def test_stock_resource_paths(self):
+        from urllib.error import HTTPError
+        from urllib.request import Request
+        font = "/fonts/system_default_ttf/2026/09/10/MiSans-Demibold.ttf"
+        host = "public.cdn-xteink.com"
+        token = "c" * 64
+        with tempfile.TemporaryDirectory() as tmp, patch.object(codespace_web, "fetch_file", return_value=bytes(42)) as get:
+            root = Path(tmp)
+            (root / "index.html").write_bytes(b"web")
+            async with await codespace_web.start(root, "https://example.test", token, 0) as listener:
+                prefix = "http://127.0.0.1:" + str(listener.sockets[0].getsockname()[1]) + "/resource/"
+                def check():
+                    def fetch(path):
+                        req = Request(prefix + path, headers={"X-EInkXT-Relay": token, "X-EInkXT-Query": "key=opaque"})
+                        with urlopen(req, timeout=3) as response:
+                            return response.read()
+                    for path in ["private.cdn-xteink.com" + font, host + "/other.ttf",
+                                 host + font + "/../test.ttf", host + ".example.org" + font]:
+                        with self.assertRaises(HTTPError) as error:
+                            fetch(path)
+                        self.assertEqual(error.exception.code, 403)
+                    self.assertEqual(fetch(host + font), bytes(42))
+                    get.assert_called_once_with(host, font + "?key=opaque")
+                await asyncio.to_thread(check)

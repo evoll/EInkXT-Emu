@@ -107,6 +107,12 @@ and forwards no browser cookies or guest headers. This feature requires both
 a matching web package and the private launcher. It is unavailable on Pages
 alone and on the standalone WebSocket server.
 
+The private launcher also handles browser transport failures for stock
+application downloads under private.cdn-xteink.com/appstore/persist/listings/
+and system fonts under public.cdn-xteink.com/fonts/. Only the observed file
+formats and path patterns are accepted. A signed resource query is passed to
+the launcher in a request header and sent only to its matching CDN over HTTPS.
+
 ### Separate relay for a Pages tab
 
 1. Open a Codespace for this repository. Codespaces compute and storage may

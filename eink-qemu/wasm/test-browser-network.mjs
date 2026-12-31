@@ -1087,3 +1087,15 @@ test('private CDN recovery binds credentials to the launcher origin', () => {
     image.hostname += '.example.com';
     assert.equal(privateImageTarget(image, relay, page), null);
 });
+
+test('private launcher resource recovery never embeds a signed query in the route', () => {
+    const page = new URL('https://sample-8765.app.github.dev/');
+    const relay = {url: 'wss://' + page.host + '/relay'};
+    const font = new URL('https://public.cdn-xteink.com/fonts/system_default_ttf/2026/09/10/MiSans-Demibold.ttf?signature=hidden');
+    const target = privateImageTarget(font, relay, page);
+    assert.equal(target.href, page.origin + '/resource/' + font.host + font.pathname);
+    font.hostname = 'private.cdn-xteink.com';
+    assert.equal(privateImageTarget(font, relay, page), null);
+    font.hostname = 'public.cdn-xteink.com.example.org';
+    assert.equal(privateImageTarget(font, relay, page), null);
+});
