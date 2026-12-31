@@ -9,5 +9,5 @@
       "onAutoForward": "notify"
     }
   },
-  "postCreateCommand": "python3 -m venv \"$HOME/.venvs/einkxt-relay\" && \"$HOME/.venvs/einkxt-relay/bin/pip\" install -r eink-qemu/wasm/tls-relay/requirements.txt"
+  "postCreateCommand": "python3 -m venv \"$HOME/.venvs/einkxt-emu-relay\" && \"$HOME/.venvs/einkxt-emu-relay/bin/pip\" install -r eink-qemu/wasm/tls-relay/requirements.txt"
 }

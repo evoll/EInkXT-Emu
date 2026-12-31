@@ -23,7 +23,7 @@ class CodespacesTests(unittest.TestCase):
             self.assertEqual(parsed.path, "/emu/")
             params = parse_qs(parsed.fragment)
             self.assertEqual(params["tlsRelay"], ["wss://test-space-8765.app.github.dev/"])
-            token = Path(home) / ".config/einkxt-relay/token"
+            token = Path(home) / ".config/einkxt-emu-relay/token"
             self.assertEqual(token.stat().st_mode & 0o777, 0o600)
             self.assertEqual(params["relayToken"], [token.read_text()])
             self.assertGreaterEqual(len(token.read_text()), 32)

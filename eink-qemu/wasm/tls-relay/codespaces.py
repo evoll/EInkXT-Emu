@@ -14,7 +14,7 @@ def main():
     name = os.environ.get("CODESPACE_NAME")
     if not name:
         raise SystemExit("Run this command inside a GitHub Codespace.")
-    directory = Path.home() / ".config" / "einkxt-relay"
+    directory = Path.home() / ".config" / "einkxt-emu-relay"
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     token_file = directory / "token"
     try:
