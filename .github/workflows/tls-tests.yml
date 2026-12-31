@@ -44,7 +44,7 @@ jobs:
           path: tls-origins.json
           if-no-files-found: warn
   # Temporary diagnostic on the audit branch only. Reuses the exact WASM
-  # package already built by main 54702d58; overlays the static runtime candidate
+  # package already built by PR 34; overlays the static runtime candidate
   # for a controlled comparison. Does not compile or publish a release.
   stock-browser-diagnostic:
     if: github.event_name == 'push' && github.ref == 'refs/heads/audit/stock-smoke-20261227'
@@ -58,11 +58,11 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - name: Fetch verified main 54702d58 WASM package
+      - name: Fetch verified PR 34 WASM package
         uses: actions/download-artifact@v8
         with:
-          name: EInkXT-Emu-g54702d58-wasm
-          run-id: 52834708366
+          name: EInkXT-Emu-g749a3a10-wasm
+          run-id: 52872601586
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/stock-web
       - name: Apply paced Classic runtime for diagnostic comparison
@@ -90,12 +90,14 @@ jobs:
           export RELAY_TOKEN="$(openssl rand -hex 32)"
           echo "::add-mask::$RELAY_TOKEN"
           export RELAY_ORIGINS=http://127.0.0.1:8000
-          export RELAY_HOSTS=api-prod.xteink.cc,fw.cdn-xteink.com,overseas-cdn-file.xteink.com,overseas-static-file.xteink.com,overseas-static-file.oss-ap-southeast-1.aliyuncs.com
-          python eink-qemu/wasm/tls-relay/server.py > "$RUNNER_TEMP/stock-browser-evidence/relay.log" 2>&1 &
-          relay_pid=$!
-          python eink-qemu/wasm/serve.py "$RUNNER_TEMP/stock-web" > "$RUNNER_TEMP/stock-browser-evidence/http.log" 2>&1 &
+          PYTHONPATH=eink-qemu/wasm/tls-relay python -c '
+          import asyncio, codespace_web, os, pathlib
+          async def run():
+              async with await codespace_web.start(pathlib.Path(os.environ["RUNNER_TEMP"])/"stock-web", os.environ["RELAY_ORIGINS"], os.environ["RELAY_TOKEN"], 8000):
+                  await asyncio.Future()
+          asyncio.run(run())' &
           http_pid=$!
-          trap 'kill "$relay_pid" "$http_pid" 2>/dev/null || true' EXIT
+          trap 'kill "$http_pid" 2>/dev/null || true' EXIT
           for i in {1..20}; do
             if curl -fsS http://127.0.0.1:8000/ >/dev/null; then break; fi
             sleep 1
@@ -125,12 +127,14 @@ jobs:
           export RELAY_TOKEN="$(openssl rand -hex 32)"
           echo "::add-mask::$RELAY_TOKEN"
           export RELAY_ORIGINS=http://127.0.0.1:8000
-          export RELAY_HOSTS=api-prod.xteink.cc,fw.cdn-xteink.com,overseas-cdn-file.xteink.com,overseas-static-file.xteink.com,overseas-static-file.oss-ap-southeast-1.aliyuncs.com
-          python eink-qemu/wasm/tls-relay/server.py > "$evidence/relay.log" 2>&1 &
-          relay_pid=$!
-          python eink-qemu/wasm/serve.py "$RUNNER_TEMP/stock-web" > "$evidence/http.log" 2>&1 &
+          PYTHONPATH=eink-qemu/wasm/tls-relay python -c '
+          import asyncio, codespace_web, os, pathlib
+          async def run():
+              async with await codespace_web.start(pathlib.Path(os.environ["RUNNER_TEMP"])/"stock-web", os.environ["RELAY_ORIGINS"], os.environ["RELAY_TOKEN"], 8000):
+                  await asyncio.Future()
+          asyncio.run(run())' &
           http_pid=$!
-          trap 'kill "$relay_pid" "$http_pid" 2>/dev/null || true' EXIT
+          trap 'kill "$http_pid" 2>/dev/null || true' EXIT
           for i in {1..20}; do
             if curl -fsS http://127.0.0.1:8000/ >/dev/null; then break; fi
             sleep 1

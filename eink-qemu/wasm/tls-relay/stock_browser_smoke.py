@@ -693,15 +693,14 @@ def main():
         page = context.new_page()
         smoke = StockBrowser(page, args.evidence, token)
         try:
-            page.goto(args.url, wait_until="domcontentloaded")
+            page.goto(args.url + "#tlsRelay=ws%3A%2F%2F127.0.0.1%3A8000%2Frelay&relayToken=" + token, wait_until="domcontentloaded")
             page.wait_for_function('window.einkQemu && document.querySelector("#setup-relay-url")', timeout=60000)
             page.wait_for_function('window.einkQemu.image()?.byteLength > 0', timeout=60000)
             page.locator("#flash").click()
-            page.locator("#setup-relay summary").click()
-            if page.locator("#setup-relay-enabled").count():
-                page.locator("#setup-relay-enabled").check()
-            page.locator("#setup-relay-url").fill(args.relay)
-            page.locator("#setup-relay-token").fill(token)
+            if not page.locator("#setup-relay-enabled").is_checked() or token in page.url:
+                raise RuntimeError("The launch link did not import the private relay")
+            if page.locator("#setup-relay-url").input_value() != "ws://127.0.0.1:8000/relay":
+                raise RuntimeError("Unexpected same-origin relay endpoint")
             with page.expect_file_chooser() as picker:
                 page.locator("#setup-choose").click()
             picker.value.set_files(str(args.firmware.resolve()))
