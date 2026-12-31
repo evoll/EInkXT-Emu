@@ -124,6 +124,7 @@ class TLSStreamTests(unittest.IsolatedAsyncioTestCase):
         # certificate, then read the first HTTP response line for a HEAD /.
         # This uses actual public DNS and the relay's unmodified dialer.
         hosts = {"api-prod.xteink.cc", "fw.cdn-xteink.com", "overseas-cdn-file.xteink.com",
+                 "private.cdn-xteink.com", "public.cdn-xteink.com",
                  "github.com", "release-assets.githubusercontent.com"}
 
         async def handler(ws):

@@ -10,6 +10,7 @@ import time
 ORIGINS = (
     "api-prod.xteink.cc",
     "fw.cdn-xteink.com",
+    "private.cdn-xteink.com", "public.cdn-xteink.com",
     "overseas-cdn-file.xteink.com",
     "github.com",
     "release-assets.githubusercontent.com",
