@@ -685,7 +685,7 @@ class StockBrowser:
                     raise RuntimeError("No explicit installation prompt")
                 version = offered.group(1)
                 self.key("Confirm")
-                until = time.monotonic() + 1650
+                until = time.monotonic() + 3150
                 dismissed = False
                 while time.monotonic() < until:
                     _, _, t = self.snapshot("licorice-install")

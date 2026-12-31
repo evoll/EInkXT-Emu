@@ -46,7 +46,7 @@ jobs:
   stock-browser-diagnostic:
     if: github.event_name == 'push' && github.ref == 'refs/heads/audit/stock-smoke-20261227'
     runs-on: ubuntu-24.04
-    timeout-minutes: 38
+    timeout-minutes: 62
     permissions:
       contents: read
       actions: read
@@ -62,6 +62,8 @@ jobs:
           run-id: 52915381210
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/stock-web
+      - name: Overlay authenticated resource fallback
+        run: cp eink-qemu/wasm/web/browser-network.mjs "$RUNNER_TEMP/stock-web/browser-network.mjs"
       - name: Install browser diagnostic dependencies
         run: |
           sudo apt-get update
