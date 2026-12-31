@@ -76,7 +76,11 @@ fn validate(snapshot:&Snapshot,rows:&[NativeRoute],dhcp:&Dhcp)->Result<(),Bridge
         // Require independent lease gateway evidence and no configured gateway.
         if row.origin==0 && row.protocol==3 && row.destination=="0.0.0.0/0" && configured.enabled==1
             && row.metric==0 && dhcp.enabled && dhcp.manual_gateways.is_empty() && dhcp.gateways.contains(&row.next_hop){continue;}
-        return Err(unsupported());
+        let mut error=unsupported();
+        let version=if v4 {4} else {6};
+        let prefix=row.destination.rsplit_once('/').and_then(|(_,p)|p.parse::<u8>().ok()).ok_or_else(invalid)?;
+        error.detail=Some(format!("IPv{version} /{prefix}, origin {}, protocol {}, metric {}. Choose another Ethernet adapter or use NAT.",row.origin,row.protocol,row.metric));
+        return Err(error);
     }
     Ok(())
 }
@@ -120,7 +124,9 @@ mod tests{
         let row=Route{destination_prefix:"198.51.100.0/24".into(),next_hop:dhcp.gateways[0].clone(),route_metric:42,protocol:3,publish:0,valid_lifetime_ticks:None,preferred_lifetime_ticks:None};
         rows.push(NativeRoute{destination:row.destination_prefix.clone(),next_hop:row.next_hop.clone(),metric:row.route_metric,protocol:3,origin:0});
         assert!(validate(&source,&rows,&dhcp).is_err());source.active_routes.push(row.clone());
-        assert!(validate(&source,&rows,&dhcp).is_err());source.routes.push(row);validate(&source,&rows,&dhcp).unwrap();
+        let detail=validate(&source,&rows,&dhcp).unwrap_err().detail.unwrap();
+        assert!(detail.contains("IPv4 /24") && !detail.contains("198.51.100") && !detail.contains(&row.next_hop));
+        source.routes.push(row);validate(&source,&rows,&dhcp).unwrap();
         rows.last_mut().unwrap().metric+=1;assert!(validate(&source,&rows,&dhcp).is_err());
     }
     #[test]

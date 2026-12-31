@@ -222,9 +222,9 @@ impl PlatformOps for WindowsPlatform {
             PlanRequest::Configure{adapter_id}=>{
                 let adapter=crate::inspect()?.adapters.into_iter().find(|a|a.id==*adapter_id && a.eligible && a.link_up).ok_or_else(missing)?;
                 let physical=topology.device(adapter_id.as_str())?.clone();topology.require_unbridged(&physical)?;
-                let original=Profile::read(&physical)?;let original_saved=Saved::read(&physical)?;windows_static::validate_source(&original)?;windows_routes::validate_source(&physical,&original)?;
                 let bindings=topology.bindings(&physical.guid)?.clone();
                 if bindings.get("ms_tcpip")!=Some(&true) || bindings.get("ms_tcpip6")!=Some(&true){return Err(BridgeError::new("EUNSUPPORTED","Automatic setup requires both IPv4 and IPv6 bindings on Ethernet."));}
+                let original=Profile::read(&physical)?;let original_saved=Saved::read(&physical)?;windows_static::validate_source(&original)?;windows_routes::validate_source(&physical,&original)?;
                 let mut bytes=[0u8;16];getrandom::fill(&mut bytes).map_err(|_|conflict())?;
                 let bootstrap_resource=ResourceId::new(bytes.iter().map(|b|format!("{b:02x}")).collect::<String>())?;
                 (Snapshot{resource:ResourceId::new(id.as_str())?,bootstrap_resource,physical,fingerprint:adapter.fingerprint,
