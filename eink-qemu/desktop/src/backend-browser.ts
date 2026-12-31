@@ -88,7 +88,19 @@ function relaySettings(wifi: boolean) {
 function initRelayFields() {
   const {url, token, enabled} = relayFields();
   const imported = importRelayLink(location.href);
-  enabled.checked = !!imported;
+  // The optional loopback launcher injects an ephemeral, same-machine
+  // endpoint into this document. Never discover services or contact ports
+  // from Pages. A URL fragment cannot redirect the launcher's credential.
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="einkxt-loopback-relay"]');
+  const bundled = location.hostname === '127.0.0.1' && meta &&
+    /^[1-9][0-9]{0,4}$/.test(meta.content) && Number(meta.content) <= 65535 &&
+    /^[a-f0-9]{64}$/.test(meta.dataset.token ?? '');
+  enabled.checked = !!imported || !!bundled;
+  if (meta && bundled && !imported) {
+    url.value = 'ws://127.0.0.1:' + meta.content + '/';
+    token.value = meta.dataset.token!;
+  }
+  meta?.remove();
   if (imported) {
     url.value = imported.url;
     token.value = imported.token;
