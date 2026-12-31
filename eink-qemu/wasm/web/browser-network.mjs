@@ -487,7 +487,15 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
     securePage = globalThis.location?.protocol === 'https:', onStockDownload = showStockDownload,
     stockBridge = globalThis.location?.origin === 'https://evoll.github.io' ? 'https://crs-proxy.awg-home.ru' : null,
     tlsRelay = configuredRelay(), relayReadyTimeoutMs = 30000} = {}) {
-    tlsRelay = validateRelay(tlsRelay, !securePage);
+    // Keep DNS, NTP and HTTP usable on a configuration error. An explicitly
+    // requested relay must never expose guest TLS to local termination.
+    let relayError = null;
+    try { tlsRelay = validateRelay(tlsRelay, !securePage); }
+    catch (error) {
+        relayError = error.message;
+        tlsRelay = null;
+        log('Browser Wi-Fi: ' + relayError + '. HTTPS blocked. Stop and fix or disable TLS relay in the firmware menu.');
+    }
     const sessions = new Map(), frames = [];
     let bytes = 0, closed = false, stack, timer, stockFile = null, bridgeFile = null, lastClockReply = null;
     const assetBase = new URL(assets);
@@ -571,7 +579,7 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
         }
     });
     const scratch = stack._malloc(4096);
-    if (!scratch || stack._net_init(tlsRelay ? 1 : 0) !== 0) throw new Error('Could not initialize browser Wi-Fi');
+    if (!scratch || stack._net_init(tlsRelay || relayError ? 1 : 0) !== 0) throw new Error('Could not initialize browser Wi-Fi');
     if (tlsRelay) log('Browser Wi-Fi: end-to-end TLS relay configured (connects on demand)');
     function pump() {
         if (closed) return;
@@ -612,6 +620,7 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
     }
     function relayData(id, session, data) {
         if (session.relayFailed) return;
+        if (relayError) return failRelay(id, session, 'HTTPS blocked by invalid relay settings');
         if (!session.relayReady && session.relayTimer === undefined) {
             session.relayTimer = setTimeout(() => failRelay(id, session, 'relay handshake timed out'), relayReadyTimeoutMs);
         }

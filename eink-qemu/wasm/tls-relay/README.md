@@ -34,11 +34,13 @@ reverse proxy for public deployments.
 
 ## Browser
 
-In the emulator firmware card, open **TLS relay**, enter the `wss://` endpoint
+In the emulator firmware card, open **TLS relay**, enable **Use an end-to-end TLS relay**, enter the `wss://` endpoint
 and a 32–256 character printable ASCII access token (no spaces), then Start.
-The settings are kept only in the open page; clear both fields to return to
-browser Fetch. Invalid or incomplete configuration blocks Wi-Fi startup
-instead of silently using the local certificate.
+The settings are kept only in the open page; turn the checkbox off to return to
+browser Fetch. Autofilled fields do not enable the relay. If an explicitly
+enabled relay is invalid, Wi-Fi still starts with DNS, time and HTTP available.
+HTTPS connections fail closed until the relay is corrected or disabled and
+the emulation restarted.
 
 Legacy URL fragment links are also accepted, such as
 `#tlsRelay=wss%3A%2F%2Frelay.example.org%2Feinkxt-ws%2F&relayToken=YOUR_TOKEN`.

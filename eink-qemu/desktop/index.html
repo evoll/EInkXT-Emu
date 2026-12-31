@@ -123,11 +123,17 @@
             <details id="setup-relay" class="setup-panel" data-only="browser">
               <summary><svg class="icon chevron" aria-hidden="true"><use href="#i-chevron"/></svg><span>TLS relay</span><span id="setup-relay-status" class="setup-note">Browser Fetch</span></summary>
               <div class="setup-section setup-relay-fields">
+                <label><input id="setup-relay-enabled" type="checkbox" autocomplete="off"> Use an end-to-end TLS relay</label>
+                <p class="setup-note">Leave off for normal browser Wi-Fi. Licorice update checks need a running relay that forwards the original server certificate.</p>
+                <div id="setup-relay-credentials" hidden>
+                <div class="setup-section">
                 <label for="setup-relay-url">WebSocket endpoint</label>
                 <input id="setup-relay-url" type="url" placeholder="wss://relay.example.org/einkxt-ws/" autocomplete="off" spellcheck="false">
                 <label for="setup-relay-token">Access token</label>
-                <input id="setup-relay-token" type="password" autocomplete="off" spellcheck="false">
-                <p class="setup-note">Optional. Required for firmware that validates the original HTTPS certificate. Changes apply at Start; clear both fields to use browser Fetch. Not saved across page reloads.</p>
+                <input id="setup-relay-token" type="password" autocomplete="new-password" spellcheck="false">
+                <p class="setup-note">Changes apply at Start. Credentials stay in this tab. Turn off the relay to use browser Fetch.</p>
+                </div>
+                </div>
               </div>
             </details>
             <details id="setup-panel" class="setup-panel">

@@ -1,3 +1,9 @@
+/** Browser autofill can populate password inputs even in a closed panel.
+ * Only explicit opt-in (or an imported relay link) selects TLS forwarding. */
+export function relayForBoot(wifi: boolean, enabled: boolean, url: string, token: string) {
+  return wifi && enabled ? {url: url.trim(), token} : null;
+}
+
 /** Legacy links may contain relay credentials in a fragment. Keep a copy only
  * in the live page and remove just these parameters from the displayed URL. */
 export function importRelayLink(href: string) {
