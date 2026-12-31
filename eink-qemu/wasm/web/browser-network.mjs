@@ -88,6 +88,7 @@ export function browserRequestHeaders(request, target, isMirror = false) {
 // Some stock CDN responses omit CORS headers. A user can download the
 // encrypted file directly and explicitly select it for the next guest retry.
 const stockCdnHosts = new Set([
+    'fw.cdn-xteink.com',
     'overseas-cdn-file.xteink.com',
     'overseas-static-file.xteink.com',
     'overseas-static-file.oss-ap-southeast-1.aliyuncs.com'

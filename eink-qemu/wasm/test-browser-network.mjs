@@ -694,6 +694,9 @@ test('device headers stay on the original update API and never go to mirrors', (
 test('stock CDN fallback accepts only matching local XOTA images', async () => {
     const url = 'https://overseas-cdn-file.xteink.com/firmware/encrypted/model/update.xota';
     assert.equal(stockXotaName(url), 'update.xota');
+    const current = url.replace('overseas-cdn-file.xteink.com', 'fw.cdn-xteink.com');
+    assert.equal(stockXotaName(current), 'update.xota');
+    assert.equal(stockXotaName(current.replace('cdn-xteink.com', 'cdn-xteink.com.example.org')), null);
     assert.equal(stockXotaName(url.replace('https:', 'http:')), null);
     assert.equal(stockXotaName(url.replace('xteink.com', 'xteink.com.example.org')), null);
     assert.equal(stockXotaName(url.replace('/encrypted/', '/other/')), null);
