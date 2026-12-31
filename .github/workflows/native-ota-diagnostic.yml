@@ -17,11 +17,11 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - name: Fetch previously built PR 29 native QEMU
+      - name: Fetch previously built main 54702d58 native QEMU
         uses: actions/download-artifact@v8
         with:
           name: dist-qemu-xtensa-softmmu-x86_64-linux-gnu
-          run-id: 52258905222
+          run-id: 52834708366
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/native-package
       - name: Prepare read-only firmware baseline and native executable
