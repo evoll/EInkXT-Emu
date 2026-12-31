@@ -13,7 +13,7 @@ import {once} from 'node:events';
 import {fileURLToPath} from 'node:url';
 import {existsSync} from 'node:fs';
 import {join} from 'node:path';
-const {createBrowserNetwork, replyDatagram, parseRequest, resolveCorsRedirect, browserFetchTarget, browserRequestHeaders, stockXotaName, readStockXota, stockBridgeTarget, clientHelloServerName, localDownloadResponse, readStockBridgeImage} = await import(
+const {createBrowserNetwork, replyDatagram, parseRequest, resolveCorsRedirect, browserFetchTarget, browserRequestHeaders, stockXotaName, privateImageTarget, readStockXota, stockBridgeTarget, clientHelloServerName, localDownloadResponse, readStockBridgeImage} = await import(
     new URL('../../build-wasm-deps/browser-net/build/browser-network.mjs', import.meta.url));
 const {loadBrowserAssetIndex, validateRelay} = await import(
     new URL('../../build-wasm-deps/browser-net/build/browser-network.mjs', import.meta.url));
@@ -1073,4 +1073,17 @@ test('relay configuration fails closed without leaking credentials', async () =>
         assert.match(logs.join(' '), /HTTPS blocked/);
         assert.ok(!logs.join(' ').includes(token));
     } finally { network.close(); }
+});
+
+test('private CDN recovery binds credentials to the launcher origin', () => {
+    const page = new URL('https://sample-8765.app.github.dev/');
+    const relay = {url: 'wss://' + page.host + '/relay'};
+    const image = new URL('https://fw.cdn-xteink.com/firmware/encrypted/model/update.xota');
+    assert.equal(privateImageTarget(image, relay, page).href, page.origin + '/xota' + image.pathname);
+    assert.equal(privateImageTarget(image, {url: 'wss://another.example/relay'}, page), null);
+    assert.equal(privateImageTarget(image, {url: 'ws://' + page.host + '/relay'}, page), null);
+    assert.equal(privateImageTarget(image, null, page), null);
+    assert.equal(privateImageTarget(new URL(image.href + '?signature=x'), relay, page), null);
+    image.hostname += '.example.com';
+    assert.equal(privateImageTarget(image, relay, page), null);
 });

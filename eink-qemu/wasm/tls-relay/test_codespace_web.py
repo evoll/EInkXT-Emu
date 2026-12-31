@@ -36,3 +36,44 @@ class CodespaceWebTests(unittest.IsolatedAsyncioTestCase):
                     with self.assertRaises(ConnectionClosed) as closed:
                         await ws.recv()
                     self.assertEqual(closed.exception.rcvd.code, 1008)
+
+    async def test_private_image_requires_auth_and_exact_path(self):
+        from urllib.error import HTTPError
+        from urllib.request import Request
+        path = "/firmware/encrypted/ESP32S3_X4_CLA_Licorice/368e7fa6-49aa-4778-9cdc-e0dcafaca7f8/ota_type_1/image.xota"
+        token = "b" * 64
+        with tempfile.TemporaryDirectory() as tmp, patch.object(codespace_web, "download_image", return_value=b"XOTA" + bytes(20)) as get:
+            root = Path(tmp)
+            (root / "index.html").write_bytes(b"web")
+            async with await codespace_web.start(root, "https://example.test", token, 0) as listener:
+                prefix = "http://127.0.0.1:" + str(listener.sockets[0].getsockname()[1]) + "/xota"
+                def check():
+                    def fetch(target, key):
+                        req = Request(prefix + target, headers={"X-EInkXT-Relay": key})
+                        with urlopen(req, timeout=3) as response:
+                            return response.read()
+                    for target, key in [(path, "wrong"), (path + "?secret=1", token),
+                                        (path.replace("image", "../image"), token)]:
+                        with self.assertRaises(HTTPError) as error:
+                            fetch(target, key)
+                        self.assertEqual(error.exception.code, 403)
+                    self.assertEqual(fetch(path, token), b"XOTA" + bytes(20))
+                    get.assert_called_once_with(path)
+                await asyncio.to_thread(check)
+
+    def test_cdn_response_validation(self):
+        path = "/firmware/encrypted/ESP32S3_X4_TL_SSD1677/368e7fa6-49aa-4778-9cdc-e0dcafaca7f8/ota_type_0/image.xota"
+        with patch("codespace_web.http.client.HTTPSConnection") as https:
+            conn = https.return_value
+            response = conn.getresponse.return_value.__enter__.return_value
+            data = b"XOTA" + bytes(20)
+            for status, length, body in [(302, 24, data), (200, 25, data),
+                                         (200, 24, bytes(24)), (200, 33554433, data)]:
+                response.status, response.length = status, length
+                response.read.return_value = body
+                with self.assertRaises(ValueError):
+                    codespace_web.download_image(path)
+            response.status, response.length = 200, 24
+            self.assertEqual(codespace_web.download_image(path), data)
+            https.assert_called_with("fw.cdn-xteink.com", timeout=15)
+            conn.request.assert_called_with("GET", path)

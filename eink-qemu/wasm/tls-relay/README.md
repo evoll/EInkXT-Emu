@@ -96,6 +96,17 @@ outbound TCP connection, while the firmware validates the remote certificate.
 Storage is separate from Pages. Ctrl-C ends the session. Stop the Codespace
 to avoid further compute usage. GitHub billing and idle limits apply.
 
+### Stock firmware downloads in the private session
+
+Guest TLS uses the WebSocket on /relay. Some stock clients also issue a plain
+HTTP request for the encrypted image. If the browser cannot read that response,
+the same-origin private launcher can retrieve the image over HTTPS directly
+from fw.cdn-xteink.com. This path accepts only X4 Classic and Pro encrypted
+XOTA files up to 32 MiB. It requires the session token, rejects redirects,
+and forwards no browser cookies or guest headers. This feature requires both
+a matching web package and the private launcher. It is unavailable on Pages
+alone and on the standalone WebSocket server.
+
 ### Separate relay for a Pages tab
 
 1. Open a Codespace for this repository. Codespaces compute and storage may
