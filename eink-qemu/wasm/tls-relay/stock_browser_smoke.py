@@ -268,7 +268,7 @@ class StockBrowser:
                 "first-boot", lambda t: home(t) or
                 ("language" in t and "english" in t) or
                 "first use" in t or "scan to open" in t or
-                "scan to set up" in t or "quick start" in t,
+                "scan to set up" in t or "quick start" in t or "hold back to skip" in t or ("wi-fi" in t and "scan" in t and "history" in t),
                 timeout=150,
             )
             if home(text):
@@ -299,7 +299,9 @@ class StockBrowser:
                     # OCR may omit accents or a row during a screen refresh.
                     # Never confirm a menu when the overlay status is uncertain.
                     self.page.wait_for_timeout(2000)
-            elif "quick start" in text and "hold back" in text and "skip" in text:
+            elif "wi-fi" in text and "scan" in text and "history" in text and "back" in text:
+                self.key("Back")
+            elif ("quick start" in text or "hold back to skip" in text) and "hold back" in text and "skip" in text:
                 self.key("Back", hold_ms=2500)
             elif "scan to set up" in text and "skip" in text:
                 self.key("Confirm")

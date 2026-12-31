@@ -41,6 +41,7 @@ def main():
     env.setdefault("RELAY_ORIGINS", "https://evoll.github.io")
     env.setdefault("RELAY_HOSTS", ",".join([
         "api-prod.xteink.cc", "fw.cdn-xteink.com", "overseas-cdn-file.xteink.com",
+        "private.cdn-xteink.com", "public.cdn-xteink.com",
         "overseas-static-file.xteink.com", "overseas-static-file.oss-ap-southeast-1.aliyuncs.com",
         "github.com", "api.github.com", "raw.githubusercontent.com", "release-assets.githubusercontent.com",
         "objects.githubusercontent.com",
