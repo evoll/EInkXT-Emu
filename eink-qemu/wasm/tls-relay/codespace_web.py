@@ -62,7 +62,7 @@ async def start(directory, public_origin, token, port=8765):
                            "Cross-Origin-Opener-Policy": "same-origin",
                            "Cross-Origin-Embedder-Policy": "require-corp",
                            "Cross-Origin-Resource-Policy": "same-origin",
-                           "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer"})
+                           "X-Frame-Options": "SAMEORIGIN", "Referrer-Policy": "no-referrer"})
         return Response(200, "OK", headers, body)
 
     async def forward(ws):
