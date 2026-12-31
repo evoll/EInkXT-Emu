@@ -77,7 +77,26 @@ It also checks the public origin certificates from the runner daily and
 uploads a JSON report. It can be started manually from the Actions tab.
 These probes do not serve TLS connections from Actions to browser guests.
 
-## GitHub Codespaces experiment
+## GitHub Codespaces
+
+[Open a Codespace](https://codespaces.new/evoll/EInkXT-Emu) on main. Keep port
+8765 **Private**. After container setup, run this in the Codespace terminal.
+
+```sh
+"$HOME/.venvs/einkxt-relay/bin/python" eink-qemu/wasm/tls-relay/codespace_web.py
+```
+
+The launcher uses the signed-in GitHub CLI to download the newest successful
+main web build from Actions. It needs permission to read Actions artifacts.
+Open the **complete private link** printed in the terminal in a browser signed
+in to GitHub. The page and the relay use the same forwarded port. A random
+session token in the URL fragment is imported automatically, then removed.
+Do not share this link. Turn on Wi-Fi. Test connection checks the relay and
+outbound TCP connection, while the firmware validates the remote certificate.
+Storage is separate from Pages. Ctrl-C ends the session. Stop the Codespace
+to avoid further compute usage. GitHub billing and idle limits apply.
+
+### Separate relay for a Pages tab
 
 1. Open a Codespace for this repository. Codespaces compute and storage may
    incur charges. The dev container installs the relay dependencies.

@@ -11,7 +11,7 @@ import type { AttachHandlers, Backend, DropHandlers, FileRef, Screen } from './b
 import { firmwareStore, type KeptFirmware } from './firmware-store';
 import { deviceOf } from './devices';
 import { forwardKeyboard } from './keyboard';
-import { importRelayLink, relayForBoot } from './relay-config';
+import { importRelayLink, relayForBoot, testRelay } from './relay-config';
 import { BrowserHeapReader } from './heap-browser';
 import {
   AppError, type CardInfo, type FirmwareInfo, type HeapPast, type HeapSnapshot, type MadeCard, type SdListing, type SessionInfo,
@@ -107,11 +107,31 @@ function initRelayFields() {
     history.replaceState(history.state, '', imported.cleanHref);
     document.querySelector<HTMLDetailsElement>('#setup-relay')!.open = true;
   }
+  const test = document.querySelector<HTMLButtonElement>('#setup-relay-test')!;
+  const result = document.getElementById('setup-relay-result')!;
+  let probe: AbortController | undefined;
   const paint = () => {
+    probe?.abort();
+    probe = undefined;
+    result.textContent = '';
+    test.disabled = !(enabled.checked && url.value.trim() && token.value);
     document.getElementById('setup-relay-credentials')!.hidden = !enabled.checked;
     document.getElementById('setup-relay-status')!.textContent =
-      !enabled.checked ? 'Browser Fetch' : url.value.trim() && token.value ? 'Enabled' : 'Incomplete';
+      !enabled.checked ? 'Browser Fetch' : url.value.trim() && token.value ? 'Configured' : 'Incomplete';
   };
+  test.addEventListener('click', async () => {
+    const current = probe = new AbortController();
+    test.disabled = true;
+    result.textContent = 'Connecting…';
+    try {
+      await testRelay(url.value.trim(), token.value, current.signal);
+      if (probe === current) result.textContent = 'Relay connected to api-prod.xteink.cc:443. Firmware checks TLS at boot or on demand.';
+    } catch {
+      if (probe === current) result.textContent = 'Cannot reach Xteink through this relay. Check the endpoint, token and allowed hosts.';
+    } finally {
+      if (probe === current) test.disabled = false;
+    }
+  });
   enabled.addEventListener('change', paint);
   url.addEventListener('input', paint);
   token.addEventListener('input', paint);

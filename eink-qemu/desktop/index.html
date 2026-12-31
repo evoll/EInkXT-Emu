@@ -127,10 +127,13 @@
                 <p class="setup-note">Leave off for normal browser Wi-Fi. Licorice update checks need a running relay that forwards the original server certificate.</p>
                 <div id="setup-relay-credentials" hidden>
                 <div class="setup-section">
+                <p class="setup-note"><a href="https://github.com/evoll/EInkXT-Emu/blob/main/eink-qemu/wasm/tls-relay/README.md#github-codespaces" target="_blank" rel="noopener noreferrer">Launch with GitHub Codespaces</a> to open a private emulator with a configured relay. For a separate relay, enter its details below.</p>
                 <label for="setup-relay-url">WebSocket endpoint</label>
-                <input id="setup-relay-url" type="url" placeholder="wss://relay.example.org/einkxt-ws/" autocomplete="off" spellcheck="false">
+                <input id="setup-relay-url" type="url" autocomplete="off" spellcheck="false">
                 <label for="setup-relay-token">Access token</label>
                 <input id="setup-relay-token" type="password" autocomplete="new-password" spellcheck="false">
+                <button type="button" id="setup-relay-test">Test connection to Xteink</button>
+                <p id="setup-relay-result" class="setup-note" role="status"></p>
                 <p class="setup-note">Changes apply at Start. Credentials stay in this tab. Turn off the relay to use browser Fetch.</p>
                 </div>
                 </div>
