@@ -10,6 +10,7 @@ p.add_argument('--sd',type=Path,required=True)
 p.add_argument('--evidence',type=Path,required=True)
 p.add_argument('--rom-dir',type=Path)
 p.add_argument('--offline',action='store_true')
+p.add_argument('--pace',type=int,default=500)
 a=p.parse_args()
 out=a.evidence.resolve();out.mkdir(parents=True,exist_ok=True)
 root=Path.cwd()
@@ -18,9 +19,9 @@ shutil.copyfile(a.sd,out/'sd.img')
 with socket.socket() as reserve:
     reserve.bind(('127.0.0.1',0))
     port=reserve.getsockname()[1]
-args=[str(a.qemu.resolve()),'-machine','x4pro,panel=uc8279-68','-icount','shift=0,sleep=on','-display','none','-qmp',f'tcp:127.0.0.1:{port},server=on,wait=off','-nic','user,model=esp32_wifi'+(',restrict=on' if a.offline else ''),'-drive',f'file={out}/flash.bin,if=mtd,format=raw','-drive',f'file={out}/sd.img,if=sd,format=raw,id=sd-card','-chardev','stdio,id=cdc,mux=off','-serial','null','-global','driver=misc.esp32s3.usb_serial_jtag,property=chardev,value=cdc']
+args=[str(a.qemu.resolve()),'-machine','x4pro,panel=uc8279-68','-icount','shift=0,sleep=on','-display','none','-qmp',f'tcp:127.0.0.1:{port},server=on,wait=off','-net','nic,netdev=nat,model=esp32_wifi','-object',f'filter-dump,id=cap,netdev=nat,file={out}/trace.pcap','-netdev','user,id=nat'+(',restrict=on' if a.offline else ''),'-drive',f'file={out}/flash.bin,if=mtd,format=raw','-drive',f'file={out}/sd.img,if=sd,format=raw,id=sd-card','-chardev','stdio,id=cdc,mux=off','-serial','null','-global','driver=misc.esp32s3.usb_serial_jtag,property=chardev,value=cdc']
 if a.rom_dir: args+=['-L',str(a.rom_dir.resolve())]
-for g in ['driver=ssi.esp32s3.gpspi,property=transaction-overhead-us,value=0','driver=ssi.esp32s3.gpspi,property=transaction-overhead-ns,value=0','driver=ssi.esp32s3.gpspi,property=buffer-overhead-ns,value=0','driver=ssi.esp32s3.gpspi,property=zero-wire-time,value=on','dwc_sdmmc.timing=off','esp32_wifi.rx-frame-us=500','uc8179.frame-us=1','uc8179.pon-ms=1','uc8179.pof-ms=1','uc8179.busy-ms=1','uc8179.ghosting=off']:
+for g in ['driver=ssi.esp32s3.gpspi,property=transaction-overhead-us,value=0','driver=ssi.esp32s3.gpspi,property=transaction-overhead-ns,value=0','driver=ssi.esp32s3.gpspi,property=buffer-overhead-ns,value=0','driver=ssi.esp32s3.gpspi,property=zero-wire-time,value=on','dwc_sdmmc.timing=off',f'esp32_wifi.rx-frame-us={a.pace}','uc8179.frame-us=1','uc8179.pon-ms=1','uc8179.pof-ms=1','uc8179.busy-ms=1','uc8179.ghosting=off']:
     args+=['-global',g]
 with (out/'guest.log').open('wb') as log:
     proc=subprocess.Popen(args,stdin=subprocess.DEVNULL,stdout=log,stderr=log)
@@ -132,6 +133,21 @@ with (out/'guest.log').open('wb') as log:
                 print("Verified native OTA:",target,flush=True)
     finally:
         proc.terminate();proc.wait(timeout=10)
+        import struct
+        trace=out/'trace.pcap'
+        if trace.exists():
+            with trace.open('rb') as f, (out/'segments.txt').open('w') as report:
+                f.read(24)
+                while len(header:=f.read(16))==16:
+                    sec,usec,length,_=struct.unpack('<IIII',header)
+                    packet=f.read(length)
+                    if len(packet)<54 or packet[12:14]!=b'\x08\x00' or packet[23]!=6:continue
+                    ip=packet[14:]
+                    tcp=ip[4*(ip[0]&15):]
+                    if len(tcp)<20:continue
+                    src,dst,seq,ack=struct.unpack('!HHII',tcp[:12])
+                    print(sec,usec,src,dst,seq,ack,hex(tcp[13]),len(tcp)-4*(tcp[12]>>4),file=report)
+            trace.unlink()
         # Evidence contains no firmware/SD images.
         (out/'flash.bin').unlink(missing_ok=True)
         (out/'sd.img').unlink(missing_ok=True)
