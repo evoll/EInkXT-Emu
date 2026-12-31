@@ -101,7 +101,9 @@ with (out/'guest.log').open('wb') as log:
                     raise RuntimeError("Guest update check failed")
                 match=re.search(r"new version:?\s*v?(\d+\.\d+\.\d+)",text)
                 if match and "cancel" in text:
-                    candidates=[(x,y,r,b) for label,(x,y,r,b) in labels if label=="update" and y>180]
+                    cancel={b for label,(_,y,_,b) in labels if label=="cancel" and y>180}
+                    candidates=[(x,y,r,b) for label,(x,y,r,b) in labels
+                                if label=="update" and len(cancel)==1 and y>max(cancel)]
                     if len(set(candidates))==1:
                         x,y,r,b=candidates[0]
                         target=match.group(1)
