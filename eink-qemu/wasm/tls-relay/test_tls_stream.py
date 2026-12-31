@@ -123,7 +123,7 @@ class TLSStreamTests(unittest.IsolatedAsyncioTestCase):
         # No firmware payload or update request: verify the intact TLS
         # certificate, then read the first HTTP response line for a HEAD /.
         # This uses actual public DNS and the relay's unmodified dialer.
-        hosts = {"api-prod.xteink.cc", "overseas-cdn-file.xteink.com",
+        hosts = {"api-prod.xteink.cc", "fw.cdn-xteink.com", "overseas-cdn-file.xteink.com",
                  "github.com", "release-assets.githubusercontent.com"}
 
         async def handler(ws):
