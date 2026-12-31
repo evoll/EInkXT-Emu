@@ -141,12 +141,23 @@ with (out/'guest.log').open('wb') as log:
                 while len(header:=f.read(16))==16:
                     sec,usec,length,_=struct.unpack('<IIII',header)
                     packet=f.read(length)
+                    if len(packet)>=54 and packet[12:14]==b'\x08\x00' and packet[23]==17:
+                        udp=packet[34:]
+                        if 53 in struct.unpack('!HH',udp[:4]):
+                            data=udp[8:]
+                            labels=[]; i=12
+                            while i<len(data) and 0<data[i]<=63:
+                                labels.append(data[i+1:i+1+data[i]])
+                                i+=data[i]+1
+                            domain=b'.'.join(labels)
+                            if domain not in (b'github.com', b'api.github.com', b'release-assets.githubusercontent.com'):domain=b'other'
+                            if len(data)>=12:print(sec,usec,'DNS',domain,'response',data[2]>>7,'rcode',data[3]&15,'answers',int.from_bytes(data[6:8],'big'),file=report)
                     if len(packet)<54 or packet[12:14]!=b'\x08\x00' or packet[23]!=6:continue
                     ip=packet[14:]
                     tcp=ip[4*(ip[0]&15):]
                     if len(tcp)<20:continue
                     src,dst,seq,ack=struct.unpack('!HHII',tcp[:12])
-                    print(sec,usec,src,dst,seq,ack,hex(tcp[13]),len(tcp)-4*(tcp[12]>>4),file=report)
+                    print(sec,usec,src,dst,seq,ack,hex(tcp[13]),int.from_bytes(ip[2:4],"big")-4*(ip[0]&15)-4*(tcp[12]>>4),file=report)
             trace.unlink()
         # Evidence contains no firmware/SD images.
         (out/'flash.bin').unlink(missing_ok=True)

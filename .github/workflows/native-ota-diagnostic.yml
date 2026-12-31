@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        pace: [500, 5000]
+        pace: [500, 1500]
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     steps:
@@ -41,6 +41,16 @@ jobs:
           python eink-qemu/mksd.py "$RUNNER_TEMP/blank-sd.img" 64 --cluster-size 512
           ldd "$RUNNER_TEMP/native/qemu/bin/qemu-system-xtensa"
           "$RUNNER_TEMP/native/qemu/bin/qemu-system-xtensa" --version
+      - name: Check public redirect header lengths without storing signed URLs
+        run: |
+          python - <<'PY'
+          from http.client import HTTPSConnection
+          conn=HTTPSConnection('github.com',timeout=15)
+          conn.request('GET','/crosspoint-reader/crosspoint-reader/releases/download/2.1.0/crosspoint-2.1.0-x4pro.bin', headers={'User-Agent':'CrossPoint-ESP32-2.0.0'})
+          res=conn.getresponse()
+          print('Status',res.status,'bytes',len(res.headers.as_bytes()),'largest',sorted([(len(v),k) for k,v in res.getheaders()])[-4:])
+          conn.close()
+          PY
       - name: Guest OTA over actual native NAT
         run: |
           python eink-qemu/tests/native_crosspoint_ota_probe.py \
