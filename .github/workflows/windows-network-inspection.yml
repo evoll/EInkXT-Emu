@@ -1,0 +1,40 @@
+name: Windows network inspection
+on:
+  push:
+    branches: [audit/windows-network-20261231]
+permissions:
+  contents: read
+jobs:
+  snapshot:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Inspect default route using the desktop snapshot code (read only)
+        shell: powershell
+        working-directory: eink-qemu/desktop
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $route = Get-NetRoute -DestinationPrefix '0.0.0.0/0' | Sort-Object RouteMetric | Select-Object -First 1
+          if (!$route) { throw 'No default route' }
+          $adapter = Get-NetAdapter -InterfaceIndex $route.InterfaceIndex
+          $env:PROBE_GUID = $adapter.InterfaceGuid.ToString()
+          . ./bridge/src/platform/windows/ip_snapshot.ps1
+          $snapshot = Read-EinkNetwork $env:PROBE_GUID
+          foreach ($section in $snapshot.Keys) {
+            $items = @($snapshot[$section])
+            Write-Host "$section count=$($items.Count)"
+            if ($section -in @('configuredDhcp','persistentInterfaces','interfaces','dns','dnsClient','legacy','routes','addresses')) {
+              foreach ($item in $items) {
+                $obj = $item | ConvertTo-Json -Depth 8 -Compress | ConvertFrom-Json
+                $types = foreach ($field in $obj.PSObject.Properties) {
+                  $t = if ($null -eq $field.Value) { 'null' } else { $field.Value.GetType().Name }
+                  "$($field.Name)=$t"
+                }
+                Write-Host ($types -join ' ')
+              }
+            }
+          }
+          cargo run --locked -p eink-bridge --example inspect_default
