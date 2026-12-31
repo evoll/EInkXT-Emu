@@ -1,0 +1,64 @@
+name: Build Configuration Tests
+on:
+  # Main, release branches, tags and PRs invoke this through build.yml.
+  push:
+    branches-ignore: [main, 'release/**']
+    paths:
+      - '.github/workflows/**'
+      - '.github/ci-external-macos/**'
+      - '.circleci/config.yml'
+      - 'codemagic.yaml'
+      - 'scripts/ci/macos-universal/**'
+      - 'eink-qemu/desktop/src-tauri/tauri.linux.bundle.conf.json'
+      - 'eink-qemu/desktop/package.json'
+      - 'eink-qemu/desktop/pnpm-lock.yaml'
+      - 'eink-qemu/desktop/pnpm-workspace.yaml'
+  workflow_call:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checks:
+    name: Validate scripts and package contracts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.15.1'
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15.3'
+      - name: Validate frozen desktop package-manager lock
+        working-directory: eink-qemu/desktop
+        run: |
+          npm install --global --allow-scripts=pnpm@12.31.0 pnpm@12.31.0
+          pnpm install --lockfile-only --frozen-lockfile --ignore-scripts
+          git diff --exit-code -- package.json pnpm-lock.yaml pnpm-workspace.yaml
+      - name: Validate executable build scripts
+        run: |
+          test -x eink-qemu/wasm/build-deps.sh
+          bash -n eink-qemu/wasm/build-deps.sh
+          bash -n .github/ci-external-macos/node_setup.sh
+          bash -n scripts/ci/macos-universal/build-qemu.sh
+      - name: Test external macOS provider coordination
+        run: python3 -m unittest discover -s .github/ci-external-macos -v
+      - name: Test macOS packaging and release asset handling
+        run: |
+          python3 scripts/ci/macos-universal/test_stage.py -v
+          python3 scripts/ci/macos-universal/test_gcrypt_port.py -v
+          python3 scripts/ci/macos-universal/test_package.py -v
+          python3 .github/workflows/scripts/test-release-assets.py -v
+      - name: Validate universal binary preflight syntax
+        run: bash -n scripts/ci/macos-universal/test_lipo.sh
+      - name: Test Linux dependency installation retries
+        run: python3 .github/workflows/scripts/test-apt-install.py -v
+      - name: Test workflow rules and macOS runner diagnostics
+        run: |
+          python3 -m venv "$RUNNER_TEMP/contract-venv"
+          "$RUNNER_TEMP/contract-venv/bin/python" -m pip install --disable-pip-version-check PyYAML==6.0.5
+          "$RUNNER_TEMP/contract-venv/bin/python" .github/workflows/scripts/test-ci-contract.py -v
+          python3 .github/workflows/scripts/test-macos-retry-plan.py -v

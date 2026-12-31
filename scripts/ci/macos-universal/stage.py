@@ -38,6 +38,14 @@ def sign_binary(path):
     subprocess.run(["codesign", "--verify", "--strict", str(path)], check=True)
 
 
+def verify_universal(path):
+    if not path.is_file():
+        raise SystemExit(f"Missing universal binary: {path}")
+    actual = output("lipo", "-archs", str(path)).split()
+    if sorted(actual) != sorted(ARCHES):
+        raise SystemExit(f"Expected exactly {' '.join(ARCHES)} in {path}, got {' '.join(actual)}")
+
+
 def verify_slice(path, arch):
     if not path.is_file():
         raise SystemExit(f"Missing slice: {path}")
@@ -53,7 +61,7 @@ def merge(inputs, destination):
             raise SystemExit(f"Missing slice: {path}")
     destination.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(["lipo", "-create", *map(str, inputs), "-output", str(destination)], check=True)
-    subprocess.run(["lipo", str(destination), "-verify_arch", *ARCHES], check=True)
+    verify_universal(destination)
     destination.chmod(0o755)
     verify_dependencies(destination)
     sign_binary(destination)
@@ -126,8 +134,12 @@ def stage(work, desktop):
 
 
 def main():
-    if len(sys.argv) != 3:
-        raise SystemExit("usage: stage.py ARCHIVE_DIR WORK_DIR")
+    if len(sys.argv) >= 3 and sys.argv[1] == "--verify-universal":
+        for path in map(Path, sys.argv[2:]):
+            verify_universal(path)
+        return
+    if len(sys.argv) != 3 or sys.argv[1].startswith("-"):
+        raise SystemExit("usage: stage.py ARCHIVE_DIR WORK_DIR | --verify-universal FILE [FILE ...]")
     archives, work = map(Path, sys.argv[1:])
     project = os.environ["GITHUB_REPOSITORY"].split("/")[-1]
     version = os.environ["VERSION"].replace("-", "_")

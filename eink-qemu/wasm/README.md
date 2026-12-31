@@ -7,7 +7,7 @@ The page itself is the front end shared with the desktop app
 ([../desktop](../desktop/README.md)); `web/` holds the runtime iframe, the FAT
 explorer, the stylesheet and the modules both front ends import.
 
-From the repository root, with Emscripten 6.0.12 activated:
+From the repository root, with Emscripten 7.0.5 activated:
 
 ```sh
 eink-qemu/wasm/build-deps.sh

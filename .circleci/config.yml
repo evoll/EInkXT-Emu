@@ -1,0 +1,38 @@
+version: 2.1
+parameters:
+  external_macos:
+    type: boolean
+    default: false
+  expected_sha:
+    type: string
+    default: ""
+  build_ref:
+    type: string
+    default: ""
+jobs:
+  macos-release:
+    macos:
+      xcode: '27.3'
+    resource_class: m4pro.medium
+    environment:
+      EXPECTED_SHA: << pipeline.parameters.expected_sha >>
+      BUILD_REF: << pipeline.parameters.build_ref >>
+    steps:
+      - checkout
+      - run:
+          name: Build and verify macOS packages
+          command: python3 .github/ci-external-macos/run_limited.py
+          no_output_timeout: 20m
+      - store_artifacts:
+          path: external-macos-dist
+          destination: external-macos-dist
+workflows:
+  external-macos:
+    when: << pipeline.parameters.external_macos >>
+    jobs:
+      - macos-release:
+          filters:
+            branches:
+              ignore: /.*/
+            tags:
+              only: /^[0-9]+\.[0-9]+\.[0-9]+[A-Za-z0-9._+-]*$/

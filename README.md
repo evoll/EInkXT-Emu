@@ -72,7 +72,7 @@ or use `?ghosting=0`, when you need clean pixels.
 The same interface as a Linux, macOS and Windows app (one front end serves all three,
 [eink-qemu/desktop](eink-qemu/desktop/README.md)), running native QEMU, several
 times faster than the browser. Its SD card explorer edits card images of any
-size in place. Download `EInkXT-Emu-desktop-*.deb` (Ubuntu 22.04+, x86-64/ARM64),
+size in place. Download `EInkXT-Emu-desktop-*.deb` (Ubuntu 24.04+, x86-64/ARM64),
 `EInkXT-Emu-desktop-*-universal-apple-darwin.dmg` (macOS 12.3+, Intel and Apple Silicon) or
 `EInkXT-Emu-desktop-*-setup.exe` (Windows 10/11) from
 [Releases](../../releases). The builds are not signed: on macOS run
@@ -99,7 +99,9 @@ one emulator: `xtensa-softmmu` for the X4 Pro and Picco, `riscv32-softmmu` for
 the X3 and X4. macOS QEMU and CLI archives are separate for Intel
 (`x86_64-apple-darwin`) and Apple Silicon (`aarch64-apple-darwin`); only the
 desktop DMG is Universal 2. Linux needs glib, pixman, SDL2, libslirp, libgcrypt
-and libpng installed. The Windows archives bundle these libraries and the
+and libpng installed. Official Linux release archives and DEB packages target
+Ubuntu 24.04 (glibc 2.39) or a compatible newer distribution. The Windows
+archives bundle these libraries and the
 macOS build statically links the third-party dependencies. See the
 [macOS CI packaging notes](scripts/ci/macos-universal/README.md).
 
@@ -282,7 +284,7 @@ Timestamp pinning requires mtools 4.0.20 or newer.
 
 The WebAssembly build compiles hot guest code to WebAssembly with a JIT and
 runs cold code in an interpreter. Download the `EInkXT-Emu-<version>-wasm`
-Actions artifact, or build it with Emscripten 6.0.12:
+Actions artifact, or build it with Emscripten 7.0.5:
 
 ```sh
 eink-qemu/wasm/build-deps.sh

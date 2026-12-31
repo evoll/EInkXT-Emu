@@ -1,0 +1,95 @@
+name: macOS — Publish Missing Packages
+on:
+  workflow_dispatch:
+    inputs:
+      provider:
+        description: Provider of the already completed macOS build
+        required: true
+        type: choice
+        options: [circleci, codemagic]
+        default: circleci
+      provider_run_id:
+        description: Completed provider build ID for this exact release tag
+        required: true
+        type: string
+      apply:
+        description: Append missing macOS packages to existing published release
+        required: true
+        type: boolean
+        default: false
+
+permissions: {}
+# Serialize with the original build workflow's tag-push group. A late
+# publisher must never overlap the original checksum or package writers.
+concurrency:
+  group: build-${{ github.ref }}-auto
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.repository == 'evoll/EInkXT-Emu' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+    environment:
+      name: external-macos-ci
+      deployment: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Retrieve exact release packages from CircleCI
+        if: inputs.provider == 'circleci'
+        env:
+          CIRCLECI_RUN_ID: ${{ inputs.provider_run_id }}
+          CIRCLECI_TOKEN: ${{ secrets.CIRCLECI_TOKEN }}
+        run: |
+          python3 .github/ci-external-macos/circleci_artifacts.py \
+            --run-id "$CIRCLECI_RUN_ID" --sha "$GITHUB_SHA" --ref "$GITHUB_REF_NAME" \
+            --output "$RUNNER_TEMP/verified-macos"
+      - name: Retrieve exact release packages from Codemagic
+        if: inputs.provider == 'codemagic'
+        env:
+          CODEMAGIC_RUN_ID: ${{ inputs.provider_run_id }}
+          CODEMAGIC_API_TOKEN: ${{ secrets.CODEMAGIC_API_TOKEN }}
+        run: |
+          python3 .github/ci-external-macos/codemagic_fetch.py \
+            --run-id "$CODEMAGIC_RUN_ID" --sha "$GITHUB_SHA" --ref "$GITHUB_REF_NAME" \
+            --output "$RUNNER_TEMP/verified-macos"
+      - name: Check existing release and report proposed changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 .github/ci-external-macos/late_release.py --tag "$GITHUB_REF_NAME" \
+            --sha "$GITHUB_SHA" --directory "$RUNNER_TEMP/verified-macos"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verified-macos-for-late-release
+          path: ${{ runner.temp }}/verified-macos
+          if-no-files-found: error
+          retention-days: 7
+
+  append:
+    if: github.repository == 'evoll/EInkXT-Emu' && github.ref_type == 'tag' && inputs.apply == true
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: verified-macos-for-late-release
+          path: ${{ runner.temp }}/verified-macos
+      - name: Reverify and append only missing macOS packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 .github/ci-external-macos/late_release.py --tag "$GITHUB_REF_NAME" \
+            --sha "$GITHUB_SHA" --directory "$RUNNER_TEMP/verified-macos" --apply
