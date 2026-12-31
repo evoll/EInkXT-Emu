@@ -519,7 +519,7 @@ class StockBrowser:
         # The real 7.2.5 migration first displays a release-notes dialog
         # with Convert / Cancel / Update. Full-screen OCR omits this footer.
         # Convert preserves reading data; never skip it or confirm Cancel.
-        if ("version:" not in text or "20261218" not in text or
+        if ("version:" not in text or not re.search(r"\b20\d{6}\b", text) or
                 "reading data must be converted" not in text or
                 image.size != (960, 1600)):
             return False
@@ -580,6 +580,7 @@ class StockBrowser:
                 joined = True
             elif not conversion_started and self.xtos_conversion_selected(image, text):
                 self.key("Confirm")
+                offered_version = re.search(r"\b20\d{6}\b", text).group()
                 conversion_started = True
             elif (not confirmed and "note" in text and "restart" in text and
                   "update" in text and "back" in text and "updating" not in text and
@@ -607,7 +608,7 @@ class StockBrowser:
                 self.wait_screen("post-ota-settings", lambda t: "settings" in t and "bookshelf" not in t)
                 self.select("about")
                 _, _, about = self.wait_screen("post-ota-about", lambda t:
-                    "about" in t and "licorice" in t and "20261218" in t)
+                    "about" in t and "licorice" in t and conversion_started and offered_version in t)
                 console = self.console()
                 hosts = sorted(set(re.findall(r"end-to-end TLS via configured relay for ([A-Za-z0-9.-]+)", console)))
                 cdns = ("fw.cdn-xteink.com", "overseas-cdn-file.xteink.com",
@@ -647,7 +648,8 @@ class StockBrowser:
             if negative.search(text):
                 raise RuntimeError("Stock firmware reports an update-check failure")
             console = self.console()
-            if positive.search(text) and console.count("end-to-end TLS via configured relay for ") > before:
+            offered = re.search(r"system update\s+(20\d{6})\s+20\d\d-\d\d-\d\dt\S+\s+\d+(?:\.\d+)?\s*mb\s+new features", text)
+            if (positive.search(text) or offered) and console.count("end-to-end TLS via configured relay for ") > before:
                 result = {"result": "stock-update-check", "screen": text,
                           "relay_hosts": sorted(set(re.findall(
                               r"end-to-end TLS via configured relay for ([A-Za-z0-9.-]+)", console)))}
@@ -684,6 +686,8 @@ def main():
             page.wait_for_function('window.einkQemu.image()?.byteLength > 0', timeout=60000)
             page.locator("#flash").click()
             page.locator("#setup-relay summary").click()
+            if page.locator("#setup-relay-enabled").count():
+                page.locator("#setup-relay-enabled").check()
             page.locator("#setup-relay-url").fill(args.relay)
             page.locator("#setup-relay-token").fill(token)
             with page.expect_file_chooser() as picker:
