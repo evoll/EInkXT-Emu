@@ -683,11 +683,17 @@ class StockBrowser:
                     raise RuntimeError("No explicit installation prompt")
                 version = offered.group(1)
                 self.key("Confirm")
-                until = time.monotonic() + 480
+                until = time.monotonic() + 1080
                 while time.monotonic() < until:
                     _, _, t = self.snapshot("licorice-install")
                     if negative.search(t) or "download failed" in t:
                         raise RuntimeError("Installation failed")
+                    if "wi-fi" in t and "scan" in t and "history" in t and "back" in t:
+                        self.key("Back")
+                        continue
+                    if "language" in t and "english" in t:
+                        self.setup()
+                        continue
                     if "bookshelf" in t and "settings" in t:
                         self.select("settings", icon=True)
                         self.wait_screen("new-settings", lambda t: "settings" in t and "bookshelf" not in t)

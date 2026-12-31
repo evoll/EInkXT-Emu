@@ -871,7 +871,7 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
                 await response.body?.cancel().catch(() => {});
                 throw error;
             }
-            log(`Browser Wi-Fi: ${request.method} ${request.url.hostname}${request.url.pathname} → ${response.status}${route ? ' (static asset)' : manualUsed ? ' (user-selected XOTA)' : bridgeUsed ? ' (project bridge)' : fallbackUsed ? ' (verified CORS fallback)' : ''}`);
+            log(`Browser Wi-Fi: ${request.method} ${request.url.hostname}${request.url.pathname} → ${response.status}${route ? ' (static asset)' : manualUsed ? ' (user-selected XOTA)' : bridgeUsed ? (privateImage ? ' (private launcher)' : ' (project bridge)') : fallbackUsed ? ' (verified CORS fallback)' : ''}`);
             const statusText = response.statusText.replace(/[\r\n]/g, '');
             let head = `HTTP/1.1 ${response.status} ${statusText}\r\nConnection: close\r\n`;
             for (const name of ['content-type', 'content-range', 'accept-ranges']) {

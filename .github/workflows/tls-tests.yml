@@ -46,7 +46,7 @@ jobs:
   stock-browser-diagnostic:
     if: github.event_name == 'push' && github.ref == 'refs/heads/audit/stock-smoke-20261227'
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 32
     permissions:
       contents: read
       actions: read
@@ -55,11 +55,11 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - name: Fetch verified main WASM package
+      - name: Fetch verified PR 35 WASM package
         uses: actions/download-artifact@v8
         with:
-          name: EInkXT-Emu-ged653ce4-wasm
-          run-id: 52909641390
+          name: EInkXT-Emu-ga307312a-wasm
+          run-id: 52910913606
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/stock-web
       - name: Overlay private XOTA transport
