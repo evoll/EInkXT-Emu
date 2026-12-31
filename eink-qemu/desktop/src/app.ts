@@ -3,7 +3,7 @@
    desktop's Rust commands or the WebAssembly build in a runtime iframe. */
 import type { Backend, DropHandlers, FileRef, Screen } from './backend';
 import { appendLines, clearConsole } from './console';
-import { failedReleaseAsset, visibleConsoleLines } from './console-filter';
+import { recoveryTag, failedReleaseAsset, visibleConsoleLines } from './console-filter';
 import { choose, confirm, dialogOpen, prompt } from './dialog';
 import { prepareFlash } from './firmware';
 import { panelForMachine, selectedDevice } from './devices';
@@ -71,6 +71,29 @@ function watchLog(lines: string[]) {
       link.rel = 'noopener noreferrer';
       note.append('Guest download failed. Download from GitHub in your browser: ', link,
         '. Verify the file, then stop the emulator and choose the downloaded firmware.');
+      const tag = recoveryTag(asset, session.machine);
+      const stage = api.stageRelease;
+      if (tag && stage && card) {
+        const run = session.run;
+        const copy = document.createElement('button');
+        copy.type = 'button';
+        copy.textContent = 'Download and verify on SD';
+        copy.addEventListener('click', () => void sdRun(async () => {
+          if (!await confirm('Download ' + asset.file + '?',
+            'Check the official GitHub SHA-256, copy to the SD root and reset the device. Existing files are kept. Install from Settings → System → SD Card Firmware Update.', 'Download to SD')) return;
+          if (!note.isConnected || session.run !== run) return;
+          copy.disabled = true;
+          sdStatus('Downloading and verifying ' + asset.file + '…');
+          try {
+            const file = await stage(tag, run);
+            await sdRefresh('/');
+            appendLines(['Verified ' + file + ' on SD. Open Settings → System → SD Card Firmware Update and choose ' + file + '.']);
+          } finally {
+            copy.disabled = false;
+          }
+        }));
+        note.replaceChildren('Guest download failed. ', copy, ' or download manually: ', link);
+      }
       $('console').before(note);
     }
   }

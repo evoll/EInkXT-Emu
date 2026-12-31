@@ -16,3 +16,11 @@ export function failedReleaseAsset(line: string) {
   const source = owner + '/' + repo;
   return {source, file, href: 'https://github.com/' + source + '/releases/download/' + tag + '/' + file};
 }
+
+export function recoveryTag(asset: {source: string; file: string; href: string}, machine: Machine | null) {
+  if (!machine || asset.source !== 'crosspoint-reader/crosspoint-reader') return null;
+  const match = /^crosspoint-([0-9]+\.[0-9]+\.[0-9]+)-(x4pro|x4classic|x4|x3)\.bin$/.exec(asset.file);
+  if (!match || match[2] !== machine) return null;
+  const tag = match[1];
+  return asset.href === 'https://github.com/' + asset.source + '/releases/download/' + tag + '/' + asset.file ? tag : null;
+}

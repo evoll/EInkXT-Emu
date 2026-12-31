@@ -7,6 +7,7 @@
 //! accept only those recorded paths.
 
 mod settings;
+mod release_sd;
 mod bridge;
 
 use eink_core::cards::{card_key, identity_key, open_card, reserve, reserve_path, validate_card, Card};
@@ -718,6 +719,29 @@ fn granted_sources(app: &App, sources: &[PathBuf]) -> Result<(), AppError> {
     sources.iter().try_for_each(|source| app.granted(source))
 }
 
+/// Keep the running guest responsive during the download. Only the final
+/// no-overwrite copy pauses the guest, using the normal SD operation lock.
+#[tauri::command]
+async fn stage_release(app: State<'_, App>, tag: String, run: u64) -> Result<String, AppError> {
+    let info = app.session.info();
+    if info.state != "running" || info.run != run { return Err(AppError::busy()); }
+    let machine = info.machine.ok_or_else(AppError::busy)?;
+    let expected = app.session.card_path().ok_or_else(AppError::no_card)?;
+    let (dir, file) = tokio::task::spawn_blocking(move || release_sd::download(&tag, &machine))
+        .await.map_err(|_| AppError::new("EIO", "Firmware download interrupted."))?
+        .map_err(|error| AppError::new("EIO", error))?;
+    let session = app.session.clone();
+    app.session.with_card(true, move |card| {
+        let current = session.info();
+        if card != expected || current.state != "running" || current.run != run {
+            return Err(sd::SdError::new("EBUSY", "The running device or SD card changed. Try again."));
+        }
+        let source = dir.path().join(&file);
+        sd::upload(card, "/", &[source], &[])?;
+        Ok(file)
+    }).await
+}
+
 #[tauri::command]
 async fn sd_plan_upload(app: State<'_, App>, dir: String, sources: Vec<PathBuf>) -> Result<sd::UploadPlan, AppError> {
     granted_sources(&app, &sources)?;
@@ -1158,6 +1182,7 @@ pub fn run() {
             sd_pick_sources,
             sd_plan_upload,
             sd_upload,
+            stage_release,
             sd_pick_export,
             sd_mkdir,
             sd_rename,

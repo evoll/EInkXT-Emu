@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { failedReleaseAsset, visibleConsoleLines } from './console-filter.ts';
+import { recoveryTag, failedReleaseAsset, visibleConsoleLines } from './console-filter.ts';
 
 const lines = [
   '[1304]   Wait complete:  CMD_SOFT_RESET (0 ms)',
@@ -23,3 +23,9 @@ for (const other of [url + '?token=x', url + '#more', url.replace('github.com', 
   assert.equal(failedReleaseAsset(error + other), null);
 }
 assert.equal(failedReleaseAsset(url), null);
+
+const asset = failedReleaseAsset(error + url);
+assert.equal(recoveryTag(asset, 'x4pro'), '2.1.0');
+assert.equal(recoveryTag(asset, 'x4classic'), null);
+assert.equal(recoveryTag({...asset, source: 'other/other'}, 'x4pro'), null);
+assert.equal(recoveryTag({...asset, href: url.replace('/2.1.0/', '/2.2.0/')}, 'x4pro'), null);

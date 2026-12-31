@@ -238,6 +238,7 @@ export const tauri: Backend = coordinateBridgeLaunch({
     });
   },
   // Project links open in the browser, not in the app's WebView.
+  stageRelease: (tag, run) => call<string>('stage_release', { tag, run }),
   openUrl: (url) => openUrl(url),
 });
 
