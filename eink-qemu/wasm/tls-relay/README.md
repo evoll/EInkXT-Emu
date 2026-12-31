@@ -5,6 +5,26 @@ example and an Nginx location. The relay forwards TLS bytes to explicitly
 allowlisted public hosts on port 443. It does not decrypt guest traffic.
 The browser's default Fetch transport remains available without the relay.
 
+## Run the web emulator locally with automatic TLS forwarding
+
+From the repository root, use Python 3.11+ and a trusted, unpacked web build
+containing the relay switch and launcher support. Point the launcher at the
+directory containing the built index.html, not the source directory.
+
+```sh
+python -m pip install -r eink-qemu/wasm/tls-relay/requirements.txt
+python eink-qemu/wasm/tls-relay/local_web.py /path/to/unpacked/web
+```
+
+Open the printed loopback address, enable Wi-Fi and start the firmware.
+The launcher supplies a fresh token and relay port to this page automatically.
+The host list comes from RELAY_HOSTS in relay.env.example. Both listeners
+bind only to 127.0.0.1. Use --port 8001 if port 8000 is occupied. Ctrl-C stops
+both listeners. Reload the page after restarting. Browser storage is separate
+from GitHub Pages and depends on the local port. Pages cannot use this private
+launcher session. Firmware that checks server certificates needs a working
+end-to-end transport even when the ordinary browser Wi-Fi switch is on.
+
 ## Linux VPS
 
 Copy this directory to the server. The following example assumes a Debian-like
@@ -34,11 +54,13 @@ reverse proxy for public deployments.
 
 ## Browser
 
-In the emulator firmware card, open **TLS relay**, enter the `wss://` endpoint
+In the emulator firmware card, open **TLS relay**, enable **Use an end-to-end TLS relay**, enter the `wss://` endpoint
 and a 32–256 character printable ASCII access token (no spaces), then Start.
-The settings are kept only in the open page; clear both fields to return to
-browser Fetch. Invalid or incomplete configuration blocks Wi-Fi startup
-instead of silently using the local certificate.
+The settings are kept only in the open page; turn the checkbox off to return to
+browser Fetch. Autofilled fields do not enable the relay. If an explicitly
+enabled relay is invalid, Wi-Fi still starts with DNS, time and HTTP available.
+HTTPS connections fail closed until the relay is corrected or disabled and
+the emulation restarted.
 
 Legacy URL fragment links are also accepted, such as
 `#tlsRelay=wss%3A%2F%2Frelay.example.org%2Feinkxt-ws%2F&relayToken=YOUR_TOKEN`.

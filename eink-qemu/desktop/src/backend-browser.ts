@@ -11,7 +11,7 @@ import type { AttachHandlers, Backend, DropHandlers, FileRef, Screen } from './b
 import { firmwareStore, type KeptFirmware } from './firmware-store';
 import { deviceOf } from './devices';
 import { forwardKeyboard } from './keyboard';
-import { importRelayLink } from './relay-config';
+import { importRelayLink, relayForBoot } from './relay-config';
 import { BrowserHeapReader } from './heap-browser';
 import {
   AppError, type CardInfo, type FirmwareInfo, type HeapPast, type HeapSnapshot, type MadeCard, type SdListing, type SessionInfo,
@@ -78,15 +78,29 @@ let settings = loadSettings();
 function relayFields() {
   const url = document.querySelector<HTMLInputElement>('#setup-relay-url')!;
   const token = document.querySelector<HTMLInputElement>('#setup-relay-token')!;
-  return {url, token};
+  const enabled = document.querySelector<HTMLInputElement>('#setup-relay-enabled')!;
+  return {url, token, enabled};
 }
-function relaySettings() {
-  const {url, token} = relayFields();
-  return url.value || token.value ? {url: url.value.trim(), token: token.value} : null;
+function relaySettings(wifi: boolean) {
+  const {url, token, enabled} = relayFields();
+  return relayForBoot(wifi, enabled.checked, url.value, token.value);
 }
 function initRelayFields() {
-  const {url, token} = relayFields();
+  const {url, token, enabled} = relayFields();
   const imported = importRelayLink(location.href);
+  // The optional loopback launcher injects an ephemeral, same-machine
+  // endpoint into this document. Never discover services or contact ports
+  // from Pages. A URL fragment cannot redirect the launcher's credential.
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="einkxt-loopback-relay"]');
+  const bundled = location.hostname === '127.0.0.1' && meta &&
+    /^[1-9][0-9]{0,4}$/.test(meta.content) && Number(meta.content) <= 65535 &&
+    /^[a-f0-9]{64}$/.test(meta.dataset.token ?? '');
+  enabled.checked = !!imported || !!bundled;
+  if (meta && bundled && !imported) {
+    url.value = 'ws://127.0.0.1:' + meta.content + '/';
+    token.value = meta.dataset.token!;
+  }
+  meta?.remove();
   if (imported) {
     url.value = imported.url;
     token.value = imported.token;
@@ -94,9 +108,11 @@ function initRelayFields() {
     document.querySelector<HTMLDetailsElement>('#setup-relay')!.open = true;
   }
   const paint = () => {
+    document.getElementById('setup-relay-credentials')!.hidden = !enabled.checked;
     document.getElementById('setup-relay-status')!.textContent =
-      url.value && token.value ? 'Configured' : url.value || token.value ? 'Incomplete' : 'Browser Fetch';
+      !enabled.checked ? 'Browser Fetch' : url.value.trim() && token.value ? 'Enabled' : 'Incomplete';
   };
+  enabled.addEventListener('change', paint);
   url.addEventListener('input', paint);
   token.addEventListener('input', paint);
   paint();
@@ -785,7 +801,7 @@ export const browser: Backend = {
     const sd = image.byteOffset === 0 && image.byteLength === image.buffer.byteLength ? image : image.slice();
     bootData = {
       type: 'boot', machine, panel: options.panel, flash: bytes.buffer, sd: sd.buffer, rom: rom.buffer,
-      wifi: options.wifi, turbo: options.turbo, ghosting: options.ghosting, tlsRelay: relaySettings(),
+      wifi: options.wifi, turbo: options.turbo, ghosting: options.ghosting, tlsRelay: relaySettings(options.wifi),
     };
     // The runtime owns the card from here until the stop snapshot returns it.
     image = null;

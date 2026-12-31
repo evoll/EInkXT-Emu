@@ -1052,6 +1052,22 @@ test('relay configuration fails closed without leaking credentials', async () =>
         'REPLACE_' + 'x'.repeat(32)]) {
         assert.throws(() => validateRelay({url: 'wss://relay.example/', token: bad}), /TLS relay requires/);
     }
-    await assert.rejects(createBrowserNetwork({tlsRelay: {url: '', token},
-        stackFactory: () => assert.fail('invalid relay must not initialize a local TLS stack')}), /Invalid TLS relay endpoint/);
+    let callbacks;
+    const aborted = [], logs = [];
+    const network = await createBrowserNetwork({tlsRelay: {url: '', token},
+        log: message => logs.push(message), fetchResource: async () => new Response('', {status: 404}),
+        stackFactory: async cb => {
+            callbacks = cb;
+            return {_malloc: () => 1, _net_init(mode) { assert.equal(mode, 1); return 0; },
+                _net_tick() {}, _free() {}, _net_abort(id) { aborted.push(id); cb.onClose(id); }};
+        }});
+    try {
+        assert.equal(network.connected, true);
+        callbacks.onOpen(1, 2);
+        callbacks.onData(1, Uint8Array.of(22));
+        await Promise.resolve();
+        assert.deepEqual(aborted, [1]);
+        assert.match(logs.join(' '), /HTTPS blocked/);
+        assert.ok(!logs.join(' ').includes(token));
+    } finally { network.close(); }
 });
