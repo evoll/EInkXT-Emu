@@ -213,6 +213,63 @@ class X4ClassicBoard(unittest.TestCase):
         self.clock_step(3_000_000_000)
         self.assertNotEqual(self.read(self.GPIO_IN) & mask, 0)
 
+    def test_rtc_side_keys_idle_through_cold_boot_and_reset(self):
+        # Stock factory mode can be entered by holding side buttons during
+        # startup. Both GPIO and RTC IO must reflect the released board pins.
+        rtc_in = 0x60008424
+        path = '/machine/x4classic-keys'
+        side_pins = {'up': 0, 'down': 7}
+        side_mask = sum(1 << pin for pin in side_pins.values())
+        def assert_levels(expected):
+            self.assertEqual(self.read(self.GPIO_IN) & side_mask, expected)
+            self.assertEqual((self.read(rtc_in) >> 10) & side_mask, expected)
+        assert_levels(side_mask)
+        self.clock_step(3_000_000_000)
+        assert_levels(side_mask)
+        for name, pin in side_pins.items():
+            with self.subTest(key=name):
+                self.qmp('qom-set', path=path, property=name, value=True)
+                assert_levels(side_mask & ~(1 << pin))
+                self.qmp('qom-set', path=path, property=name, value=False)
+                assert_levels(side_mask)
+        self.qmp('system_reset')
+        assert_levels(side_mask)
+        # Reproduce the physical factory-mode chord without conflating it
+        # with synthetic Power. Both keys stay pressed through reset.
+        for name in side_pins:
+            self.qmp('qom-set', path=path, property=name, value=True)
+        assert_levels(0)
+        self.qmp('system_reset')
+        assert_levels(0)
+        for name in side_pins:
+            self.qmp('qom-set', path=path, property=name, value=False)
+        assert_levels(side_mask)
+        self.clock_step(3_000_000_000)
+        assert_levels(side_mask)
+
+    def test_gpio_mux_register_readback_does_not_change_board_keys(self):
+        # ESP-IDF programs the pad and matrix fields via read-modify-write.
+        # The board remains fixed-wired until alternate routing is modeled.
+        side_mask = (1 << 0) | (1 << 7)
+        mux = 0x60009000
+        for offset in (0x04, 0x20, 0xc4):
+            self.write(mux + offset, 0x1000)
+            self.write(mux + offset, self.read(mux + offset) | 0x300)
+            self.assertEqual(self.read(mux + offset), 0x1300)
+        for offset in (0x154, 0x550):
+            self.write(self.GPIO + offset, 0xffffffff)
+            self.assertEqual(self.read(self.GPIO + offset), 0xff)
+        for offset in (0x554, 0x614):
+            self.assertEqual(self.read(self.GPIO + offset), 0x100)
+            self.write(self.GPIO + offset, 0xffffffff)
+            self.assertEqual(self.read(self.GPIO + offset), 0xfff)
+        self.assertEqual(self.read(self.GPIO_IN) & side_mask, side_mask)
+        self.qmp('system_reset')
+        self.assertEqual(self.read(mux + 0x04), 0)
+        self.assertEqual(self.read(self.GPIO + 0x154), 0)
+        self.assertEqual(self.read(self.GPIO + 0x554), 0x100)
+        self.assertEqual(self.read(self.GPIO_IN) & side_mask, side_mask)
+
     def test_board_status_inputs(self):
         levels = self.read(self.GPIO_IN)
         self.assertEqual(levels & (1 << 21), 0, 'GPIO21 charger status must idle low')

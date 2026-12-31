@@ -952,6 +952,8 @@ static void esp32s3_machine_init(MachineState *machine)
         sysbus_realize(SYS_BUS_DEVICE(&ss->gpio), &error_fatal);
         MemoryRegion *mr = sysbus_mmio_get_region(SYS_BUS_DEVICE(&ss->gpio), 0);
         memory_region_add_subregion_overlap(sys_mem, DR_REG_GPIO_BASE, mr, 0);
+        memory_region_add_subregion_overlap(sys_mem, DR_REG_IO_MUX_BASE,
+                                            sysbus_mmio_get_region(SYS_BUS_DEVICE(&ss->gpio), 1), 1);
         sysbus_connect_irq(SYS_BUS_DEVICE(&ss->gpio), 0,
                            qdev_get_gpio_in(intmatrix_dev, ETS_GPIO_INTR_SOURCE));
         qdev_connect_gpio_out_named(DEVICE(&ss->gpio), ESP32S3_GPIO_WAKE, 0,
@@ -1201,7 +1203,6 @@ static void esp32s3_machine_init(MachineState *machine)
     }
 
     esp32s3_soc_add_unimp_device(sys_mem, "esp32s3.rmt", DR_REG_RMT_BASE, 0x1000);
-    esp32s3_soc_add_unimp_device(sys_mem, "esp32s3.iomux", DR_REG_IO_MUX_BASE, 0x2000);
 
 
     /* Recognize the SdSpi driver in the first app page of composed Classic
