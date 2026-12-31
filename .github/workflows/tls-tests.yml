@@ -55,11 +55,11 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - name: Fetch verified main WASM package
+      - name: Fetch verified PR 35 WASM package
         uses: actions/download-artifact@v8
         with:
-          name: EInkXT-Emu-ged653ce4-wasm
-          run-id: 52909641390
+          name: EInkXT-Emu-ga307312a-wasm
+          run-id: 52910913606
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/stock-web
       - name: Install browser diagnostic dependencies
@@ -101,6 +101,42 @@ jobs:
             --url 'http://127.0.0.1:8000/?device=x4classic&turbo=1&ghosting=0' \
             --firmware "$RUNNER_TEMP/Licorice_20261218-X4CLA-PROD-1217_163644-2DBED506.xota" \
             --evidence "$RUNNER_TEMP/stock-browser-evidence" "${browser[@]}"
+      - name: Discover original XTOS OTA fixture (metadata only)
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/stock-browser-evidence"
+          python eink-qemu/wasm/tls-relay/discover_stock_ota.py \
+            --output "$RUNNER_TEMP/stock-browser-evidence/xtos-source.json"
+      - name: Verify the full XTOS-to-Licorice OTA migration
+        run: |
+          baseline="$RUNNER_TEMP/stock-browser-evidence/xtos-source.json"
+          source_url="$(python -c 'import json,sys; p=json.load(open(sys.argv[1])); assert p["expected_baseline"]; print(p["url"])' "$baseline")"
+          old_xota="$RUNNER_TEMP/V7.2.5-X4CLA-EN-PROD-1125_194736.xota"
+          curl --fail --silent --show-error --retry 2 --connect-timeout 20 --max-time 180 --max-filesize 33554432 \
+            --proto '=https' "$source_url" -o "$old_xota"
+          python -c 'import json,os,sys; p=json.load(open(sys.argv[1])); assert os.path.getsize(sys.argv[2]) == p["bytes"]' "$baseline" "$old_xota"
+          evidence="$RUNNER_TEMP/stock-browser-evidence/xtos-upgrade"
+          mkdir -p "$evidence"
+          export RELAY_TOKEN="$(openssl rand -hex 32)"
+          echo "::add-mask::$RELAY_TOKEN"
+          export RELAY_ORIGINS=http://127.0.0.1:8000
+          PYTHONPATH=eink-qemu/wasm/tls-relay python -c '
+          import asyncio, codespace_web, os, pathlib
+          async def run():
+              async with await codespace_web.start(pathlib.Path(os.environ["RUNNER_TEMP"])/"stock-web", os.environ["RELAY_ORIGINS"], os.environ["RELAY_TOKEN"], 8000):
+                  await asyncio.Future()
+          asyncio.run(run())' &
+          http_pid=$!
+          trap 'kill "$http_pid" 2>/dev/null || true' EXIT
+          for i in {1..20}; do
+            if curl -fsS http://127.0.0.1:8000/ >/dev/null; then break; fi
+            sleep 1
+          done
+          browser=()
+          if [[ -n "${STOCK_BROWSER:-}" ]]; then browser=(--browser "$STOCK_BROWSER"); fi
+          python eink-qemu/wasm/tls-relay/stock_browser_smoke.py \
+            --url 'http://127.0.0.1:8000/?device=x4classic&turbo=1&ghosting=0' \
+            --firmware "$old_xota" --upgrade-from-xtos --evidence "$evidence" "${browser[@]}"
       - name: Save guest diagnostic evidence only
         if: always()
         uses: actions/upload-artifact@v7
