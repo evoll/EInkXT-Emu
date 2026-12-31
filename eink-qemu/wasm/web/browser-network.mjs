@@ -115,6 +115,16 @@ export function stockBridgeTarget(input, bridgeBase) {
     return new URL(base.origin + '/' + url.href);
 }
 
+// Only send the session credential to the serving launcher, never to the CDN.
+export function privateImageTarget(target, relay, page = globalThis.location) {
+    if (!page || !relay || target.hostname !== 'fw.cdn-xteink.com' ||
+        target.search || target.hash || !stockXotaName(target)) return null;
+    const endpoint = new URL(relay.url);
+    endpoint.protocol = endpoint.protocol === 'wss:' ? 'https:' : 'http:';
+    if (endpoint.origin !== page.origin || endpoint.pathname !== '/relay') return null;
+    return new URL('/xota' + target.pathname, page.origin);
+}
+
 export async function readStockXota(file, expectedName) {
     if (!file || file.name !== expectedName || file.size < 20 || file.size > maxXotaDownload) {
         throw new Error('Select the matching .xota file (maximum 32 MiB).');
@@ -777,7 +787,11 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
             }
             let response, fallbackUsed = false, manualUsed = false, bridgeUsed = false;
             const stockName = request.method === 'GET' ? stockXotaName(target) : null;
-            const stockBridgeUrl = stockName ? stockBridgeTarget(target, stockBridge) : null;
+            const imageTarget = new URL(target);
+            imageTarget.protocol = 'https:';
+            const privateImage = ['GET', 'HEAD'].includes(request.method) && !route
+                ? privateImageTarget(imageTarget, tlsRelay) : null;
+            const stockBridgeUrl = privateImage || (stockName ? stockBridgeTarget(target, stockBridge) : null);
             if (stockName && stockFile?.url === target.href) {
                 response = localDownloadResponse(stockFile.body, request, {
                     'content-type': 'application/octet-stream'
@@ -818,8 +832,10 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
                 const bridge = stockBridgeUrl;
                 if (bridge) {
                     try {
-                        response = await fetchWithRetry(bridge, {method: 'GET', headers: new Headers(),
-                            signal: session.abort.signal, credentials: 'omit', redirect: 'error'}, request.url);
+                        response = await fetchWithRetry(bridge, {method: 'GET',
+                            headers: new Headers(privateImage ? {'X-EInkXT-Relay': tlsRelay.token} : {}),
+                            signal: session.abort.signal, credentials: privateImage ? 'same-origin' : 'omit',
+                            redirect: 'error'}, request.url);
                         const image = await readStockBridgeImage(response);
                         if (session.abort.signal.aborted) throw session.abort.signal.reason;
                         bridgeFile = {url: target.href, body: image};
@@ -827,7 +843,7 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
                             'content-type': 'application/octet-stream'
                         });
                         bridgeUsed = true;
-                        log(`Browser Wi-Fi: official XOTA via project bridge: ${target.hostname}`);
+                        log(`Browser Wi-Fi: official XOTA via ${privateImage ? 'private launcher' : 'project bridge'}: ${target.hostname}`);
                     } catch (bridgeError) {
                         if (session.abort.signal.aborted) throw bridgeError;
                         log(`Browser Wi-Fi: stock bridge unavailable: ${bridgeError.message}`);
@@ -855,7 +871,7 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
                 await response.body?.cancel().catch(() => {});
                 throw error;
             }
-            log(`Browser Wi-Fi: ${request.method} ${request.url.hostname}${request.url.pathname} → ${response.status}${route ? ' (static asset)' : manualUsed ? ' (user-selected XOTA)' : bridgeUsed ? ' (project bridge)' : fallbackUsed ? ' (verified CORS fallback)' : ''}`);
+            log(`Browser Wi-Fi: ${request.method} ${request.url.hostname}${request.url.pathname} → ${response.status}${route ? ' (static asset)' : manualUsed ? ' (user-selected XOTA)' : bridgeUsed ? (privateImage ? ' (private launcher)' : ' (project bridge)') : fallbackUsed ? ' (verified CORS fallback)' : ''}`);
             const statusText = response.statusText.replace(/[\r\n]/g, '');
             let head = `HTTP/1.1 ${response.status} ${statusText}\r\nConnection: close\r\n`;
             for (const name of ['content-type', 'content-range', 'accept-ranges']) {

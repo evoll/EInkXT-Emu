@@ -1,6 +1,8 @@
 """Serve a trusted main web artifact and TLS relay on one private Codespaces port."""
 import asyncio
 from http import HTTPStatus
+import hmac
+import http.client
 import json
 import mimetypes
 import os
@@ -16,6 +18,34 @@ from websockets.http11 import Response
 import server
 
 REPO = "evoll/EInkXT-Emu"
+
+
+CDN = "fw.cdn-xteink.com"
+MAX_IMAGE = 32 * 1024 * 1024
+IMAGE_PATH = re.compile(
+    r"/firmware/encrypted/ESP32S3_X4_(?:CLA|TL)_(?:Licorice|SSD1677)/"
+    r"[a-fA-F0-9-]{36}/ota_type_[01]/[A-Za-z0-9_-][A-Za-z0-9_.-]{0,200}\.xota"
+)
+
+
+def download_image(path):
+    if not IMAGE_PATH.fullmatch(path):
+        raise ValueError("Unsupported firmware path")
+    # Never forward cookies, client-supplied headers or follow redirects.
+    conn = http.client.HTTPSConnection(CDN, timeout=15)
+    try:
+        conn.request("GET", path)
+        with conn.getresponse() as response:
+            if response.status != 200 or (response.length or 0) > MAX_IMAGE:
+                raise ValueError("Unexpected CDN response")
+            expected = response.length
+            data = response.read(MAX_IMAGE + 1)
+            if (not 20 <= len(data) <= MAX_IMAGE or not data.startswith(b"XOTA")
+                    or expected is not None and expected != len(data)):
+                raise ValueError("Invalid firmware response")
+            return data
+    finally:
+        conn.close()
 
 
 def origin():
@@ -48,7 +78,26 @@ async def start(directory, public_origin, token, port=8765):
                      .read_text().splitlines() if line.startswith("RELAY_HOSTS=")).split("=", 1)[1].split(","))
     slots = asyncio.Semaphore(16)
 
+    downloads = asyncio.Semaphore(2)
+
     async def route(connection, request):
+        if request.path.startswith("/xota/"):
+            path = request.path[len("/xota"):]
+            auth = request.headers.get_all("X-EInkXT-Relay")
+            if (len(auth) != 1 or not hmac.compare_digest(auth[0].encode(), token.encode())
+                    or CDN not in hosts or not IMAGE_PATH.fullmatch(path)):
+                return connection.respond(HTTPStatus.FORBIDDEN, "Rejected")
+            if downloads.locked():
+                return connection.respond(HTTPStatus.SERVICE_UNAVAILABLE, "Busy")
+            async with downloads:
+                try:
+                    data = await asyncio.to_thread(download_image, path)
+                except (OSError, ValueError, http.client.HTTPException):
+                    return connection.respond(HTTPStatus.BAD_GATEWAY, "CDN unavailable")
+            return Response(200, "OK", Headers({
+                "Content-Type": "application/octet-stream", "Content-Length": str(len(data)),
+                "Cache-Control": "no-store", "Connection": "close",
+                "Cross-Origin-Resource-Policy": "same-origin"}), data)
         path = urlsplit(request.path).path
         if path == "/relay" and request.headers.get_all("Upgrade") == ["websocket"]:
             return None
