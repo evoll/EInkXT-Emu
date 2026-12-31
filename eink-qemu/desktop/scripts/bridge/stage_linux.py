@@ -11,6 +11,9 @@ import struct
 import subprocess
 import tempfile
 
+LINUX_BASELINE = "Ubuntu 24.04"
+MAX_GLIBC = (2, 39)
+
 MACHINES = {"x86_64-unknown-linux-gnu": 62, "aarch64-unknown-linux-gnu": 183}
 
 
@@ -30,8 +33,8 @@ def elf(path: Path, target: str, readelf: str) -> dict:
     result = subprocess.run([readelf, "--wide", "--dynamic", "--version-info", str(path)],
                             check=True, capture_output=True, text=True)
     versions = {tuple(map(int, value.split("."))) for value in re.findall(r"\bGLIBC_(\d+(?:\.\d+)+)\b", result.stdout)}
-    if any(value > (2, 35) for value in versions):
-        raise ValueError(f"Payload requires a newer libc than Ubuntu 22.04: {path}")
+    if any(value > MAX_GLIBC for value in versions):
+        raise ValueError(f"Payload requires a newer libc than {LINUX_BASELINE}: {path}")
     if re.search(r"\((?:RPATH|RUNPATH)\)", result.stdout):
         raise ValueError(f"Payload contains an unexpected library search path: {path}")
     return {"needed": sorted(set(re.findall(r"\(NEEDED\).*?\[([^\]]+)\]", result.stdout))),
@@ -75,7 +78,7 @@ def stage(source: Path, output: Path, repo: Path, target: str, cli: Path, helper
             # only its fixed dedicated packet helper with the required mode.
             dest.chmod(0o755 if name in binaries else 0o644)
         (staging / "native-dependencies.json").write_text(json.dumps(
-            {"target": target, "baseline": "Ubuntu 22.04", "files": metadata}, indent=2) + "\n")
+            {"target": target, "baseline": LINUX_BASELINE, "files": metadata}, indent=2) + "\n")
         if output.exists():
             backup = Path(tempfile.mkdtemp(prefix=f".{output.name}-previous-", dir=output.parent))
             backup.rmdir()

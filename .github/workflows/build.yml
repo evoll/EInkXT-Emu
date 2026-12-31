@@ -1,4 +1,4 @@
-name: 'build'
+name: Build & Release
 
 # Build pull requests and stable project branches; publish only plain version tags.
 # The tree also carries QEMU's own v* tags, which must not.
@@ -8,18 +8,53 @@ on:
     tags: [ '[0-9]+.[0-9]+.[0-9]+*' ]
   pull_request:
   workflow_dispatch:
+    inputs:
+      build_scope:
+        description: Build all platforms, macOS only, or all other platforms (manual runs only)
+        type: choice
+        options: [all, macos-only, non-macos]
+        default: all
+      macos_runner:
+        description: Apple Silicon runner label
+        type: choice
+        options: [macos-latest, macos-15, macos-26, xcode-27]
+        default: xcode-27
+      macos_intel_runner:
+        description: Intel runner label (native mode only)
+        type: choice
+        options: [macos-15-intel, macos-26-intel]
+        default: macos-26-intel
+      compare_boot_timing:
+        description: Run the additional X4 Pro boot timing benchmark
+        type: boolean
+        default: false
+      macos_mode:
+        description: Build both slices on ARM or use separate native ARM and Intel runners
+        type: choice
+        options: [cross, native]
+        default: cross
 
-# eink-qemu: a newer push to the same branch or PR cancels the older run
+# Cancel superseded branch/PR builds, never cancel a release-tag run.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: build-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && 'manual' || 'auto' }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' && github.event_name != 'workflow_dispatch' }}
 
 env:
   WASM_PAGES_BRANCH: main
+  RUST_TOOLCHAIN: '1.101.0'
+  NODE_VERSION: '26.15.1'
+  PNPM_VERSION: '12.31.0'
 
 jobs:
 
+  ci-config:
+    name: Validate build configuration
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci-contract.yml
+
   Vars:
+    name: Build Metadata
     runs-on: ubuntu-24.04
     outputs:
       VERSION: ${{ steps.Vars.outputs.VERSION }}
@@ -54,6 +89,8 @@ jobs:
           echo $REPOSITORY_URL
 
   Build:
+    name: Build QEMU (${{ matrix.platform }}, ${{ matrix.target }})
+    if: github.event_name != 'workflow_dispatch' || inputs.build_scope != 'macos-only'
     needs: [ Vars ]
     timeout-minutes: 45
     env:
@@ -69,19 +106,19 @@ jobs:
         target: [xtensa-softmmu, riscv32-softmmu]
         include:
           - platform: x86_64-linux-gnu
-            runs_on: "ubuntu-22.04"
-            container: "ubuntu:22.04"
+            runs_on: "ubuntu-24.04"
+            container: "ubuntu:24.04"
             shell: "bash -e {0}"
             run_prerequisites: "./.github/workflows/scripts/prerequisites-native.sh"
             run_configure: "./.github/workflows/scripts/configure-native.sh"
           - platform: aarch64-linux-gnu
-            runs_on: "ubuntu-22.04-arm"
-            container: "ubuntu:22.04"
+            runs_on: "ubuntu-24.04-arm"
+            container: "ubuntu:24.04"
             shell: "bash -e {0}"
             run_prerequisites: "./.github/workflows/scripts/prerequisites-native.sh"
             run_configure: "./.github/workflows/scripts/configure-native.sh"
           - platform: x86_64-w64-mingw32
-            runs_on: "windows-2022"
+            runs_on: "windows-2025"
             shell: "msys2 {0}"
             run_configure: "./.github/workflows/scripts/configure-win.sh"
 
@@ -93,7 +130,7 @@ jobs:
         shell: ${{ matrix.shell }}
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install prerequisites (${{ matrix.target }} @ ${{ matrix.platform }})
         if : ${{ matrix.platform != 'x86_64-w64-mingw32' }}
@@ -103,7 +140,7 @@ jobs:
 
       - name: Install MSYS2 prerequisites (${{ matrix.target }} @ ${{ matrix.platform }})
         if : ${{ matrix.platform == 'x86_64-w64-mingw32' }}
-        uses: msys2/setup-msys2@v2
+        uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
         with:
           cache: true
           msystem: UCRT64
@@ -248,20 +285,13 @@ jobs:
 
       - name: Save build/build.ninja for failed builds
         if: ${{ failure() }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: build-ninja-${{ matrix.target }}-${{ matrix.platform }}
           path: build/build.ninja
 
-      - name: Dist filelist (dbg) (${{ matrix.target }} @ ${{ matrix.platform }})
-        uses: actions/upload-artifact@v7
-        with:
-          name: dist-filelist-${{ matrix.target }}-${{ matrix.platform }}
-          path: |
-            dist/dist-filelist-*
-
       - name: Dist artifacts (${{ matrix.target }} @ ${{ matrix.platform }})
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist-qemu-${{ matrix.target }}-${{ matrix.platform }}
           path: |
@@ -269,6 +299,8 @@ jobs:
 
   # The CLI has no desktop/WebView dependencies, including on Linux.
   cli:
+    name: Build CLI (${{ matrix.platform }})
+    if: github.event_name != 'workflow_dispatch' || inputs.build_scope != 'macos-only'
     needs: [ Vars ]
     timeout-minutes: 30
     strategy:
@@ -276,20 +308,21 @@ jobs:
       matrix:
         include:
           - platform: "x86_64-pc-windows-msvc"
-            runs_on: "windows-2022"
+            runs_on: "windows-2025"
           - platform: "x86_64-unknown-linux-gnu"
-            runs_on: "ubuntu-22.04"
+            runs_on: "ubuntu-24.04"
           - platform: "aarch64-unknown-linux-gnu"
-            runs_on: "ubuntu-22.04-arm"
+            runs_on: "ubuntu-24.04-arm"
     runs-on: ${{ matrix.runs_on }}
     defaults:
       run:
         shell: bash
         working-directory: eink-qemu/desktop
     steps:
-      - uses: actions/checkout@v6
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # 2026-12-10
         with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: ${{ matrix.platform }}
       - name: Build CLI
         env:
@@ -312,7 +345,7 @@ jobs:
           echo "dist/dist-cli-${PLATFORM}/${name}" > "../../dist/file_cli_${PLATFORM}"
       - name: Test CLI unit tests
         run: cargo test --locked -p eink-qemu-cli --target ${{ matrix.platform }}
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist-cli-${{ matrix.platform }}
           path: dist/
@@ -321,12 +354,13 @@ jobs:
   # eink-qemu: the desktop app's generated inputs (boot assets), made once
   # on Linux for every desktop build.
   desktop-resources:
+    name: Prepare Desktop Resources
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Prepare resources
         run: sh eink-qemu/desktop/scripts/prepare-resources.sh
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-resources
           path: |
@@ -334,8 +368,10 @@ jobs:
           if-no-files-found: error
 
   # eink-qemu: the Tauri desktop app, bundling the QEMU the Build job made for
-  # the same platform. Linux packages target the Ubuntu 22.04 baseline.
+  # the same platform. Linux packages target the Ubuntu 24.04 baseline.
   desktop:
+    name: Build Desktop (${{ matrix.platform }})
+    if: github.event_name != 'workflow_dispatch' || inputs.build_scope != 'macos-only'
     needs: [ Vars, Build, cli, desktop-resources ]
     timeout-minutes: 75
     strategy:
@@ -343,13 +379,13 @@ jobs:
       matrix:
         include:
           - platform: "x86_64-pc-windows-msvc"
-            runs_on: "windows-2022"
+            runs_on: "windows-2025"
             qemu_platform: "x86_64-w64-mingw32"
           - platform: "x86_64-unknown-linux-gnu"
-            runs_on: "ubuntu-22.04"
+            runs_on: "ubuntu-24.04"
             qemu_platform: "x86_64-linux-gnu"
           - platform: "aarch64-unknown-linux-gnu"
-            runs_on: "ubuntu-22.04-arm"
+            runs_on: "ubuntu-24.04-arm"
             qemu_platform: "aarch64-linux-gnu"
     runs-on: ${{ matrix.runs_on }}
     defaults:
@@ -357,26 +393,28 @@ jobs:
         shell: bash
         working-directory: eink-qemu/desktop
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # The artifact holds public/boot's files at its root (its one upload path).
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: desktop-resources
           path: eink-qemu/desktop/public/boot
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: dist-qemu-*-${{ matrix.qemu_platform }}
           path: qemu-dist
           merge-multiple: true
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: dist-cli-${{ matrix.platform }}
           path: qemu-dist
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # 2026-12-10
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
 
       - name: Unpack QEMU and CLI
         run: |
@@ -400,10 +438,9 @@ jobs:
       - name: Install build libraries (Linux)
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential libwebkit2gtk-4.1-dev \
+          bash ../../.github/workflows/scripts/apt-install.sh --no-install-recommends build-essential libwebkit2gtk-4.1-dev \
             libxdo-dev librsvg2-dev patchelf dosfstools libsdl2-2.0-0 libgcrypt20 \
-            libpixman-1-0 libpng16-16 libslirp0
+            libpixman-1-0 libpng16-16t64 libslirp0
 
       - name: Stage QEMU and bridge support (Linux)
         if: runner.os == 'Linux'
@@ -421,11 +458,11 @@ jobs:
           if [ "$RUNNER_OS" = Linux ]; then root=src-tauri/linux/qemu; fi
           python3 ../../.github/workflows/scripts/smoke-bundled-qemu.py "$root"
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24'
+          node-version: ${{ env.NODE_VERSION }}
       - name: Install pnpm
-        run: npm install --global pnpm@12.5.1
+        run: npm install --global --allow-scripts=pnpm@${{ env.PNPM_VERSION }} pnpm@${{ env.PNPM_VERSION }}
 
       - name: Install front-end dependencies
         run: pnpm install --frozen-lockfile
@@ -484,6 +521,13 @@ jobs:
         run: |
           python3 scripts/bridge/verify_linux_deb.py target/release/bundle/deb/*.deb '${{ matrix.platform }}'
 
+      - name: Verify Debian dependency resolution (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          package=$(find "$PWD/target/release/bundle/deb" -maxdepth 1 -name '*.deb' -print -quit)
+          test -n "$package"
+          sudo apt-get -s install "$package"
+
       - name: Package
         env:
           VERSION: ${{ needs.Vars.outputs.VERSION }}
@@ -505,7 +549,7 @@ jobs:
           echo "dist/dist-desktop-${PLATFORM}/${name}" > "../../dist/file_desktop_${PLATFORM}"
           ls -l ../../dist
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist-desktop-${{ matrix.platform }}
           path: dist/
@@ -513,8 +557,14 @@ jobs:
 
   # Cross-build the two native QEMU architectures on Apple Silicon.
   macos-qemu:
+    if: (github.event_name == 'push' && github.ref_type == 'tag') || (github.event_name == 'workflow_dispatch' && inputs.build_scope != 'non-macos')
     needs: [ Vars ]
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include: ${{ fromJSON(inputs.macos_mode == 'native' && '[{"arch":"arm64","targets":"aarch64-apple-darwin"},{"arch":"x86_64","targets":"x86_64-apple-darwin"}]' || '[{"arch":"both","targets":"aarch64-apple-darwin,x86_64-apple-darwin"}]') }}
+    runs-on: ${{ matrix.arch == 'x86_64' && (inputs.macos_intel_runner || 'macos-26-intel') || inputs.macos_runner || 'xcode-27' }}
     timeout-minutes: 180
     permissions:
       contents: read
@@ -522,12 +572,33 @@ jobs:
       MACOSX_DEPLOYMENT_TARGET: '12.3'
       VERSION: ${{ needs.Vars.outputs.VERSION }}
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/cache@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15.3'
+      - name: Verify macOS Python and TLS
+        shell: bash
+        run: |
+          python3 -I -c 'import ssl, sys; assert sys.version_info[:3] == (3, 15, 3); print(sys.executable, ssl.OPENSSL_VERSION)'
+          echo "EINK_BUILD_PYTHON=$(command -v python3)" >> "$GITHUB_ENV"
+      - name: Record macOS toolchain
+        id: macos-toolchain
+        shell: bash
+        run: |
+          set -euxo pipefail
+          sw_vers
+          uname -m
+          xcodebuild -version
+          sdk=$(xcrun --show-sdk-version)
+          xcrun clang --version
+          fingerprint=$( { sw_vers; xcodebuild -version; echo "$sdk"; xcrun clang --version; } | shasum -a 256 | cut -d' ' -f1 )
+          echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/eink-vcpkg-cache
-          key: macos-universal-vcpkg-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci/macos-universal/**') }}
+          key: macos-universal-vcpkg-${{ runner.os }}-${{ runner.arch }}-${{ matrix.arch }}-${{ steps.macos-toolchain.outputs.fingerprint }}-${{ hashFiles('scripts/ci/macos-universal/**') }}
       - name: Enable x86_64 execution for cross-build checks
+        if: matrix.arch == 'both'
         run: |
           if ! arch -x86_64 /usr/bin/true; then
             sudo softwareupdate --install-rosetta --agree-to-license
@@ -539,38 +610,53 @@ jobs:
           HOMEBREW_NO_INSTALL_UPGRADE: '1'
           GIT_HTTP_LOW_SPEED_LIMIT: '1024'
           GIT_HTTP_LOW_SPEED_TIME: '30'
-        run: brew install cmake ninja pkgconf meson autoconf automake libtool autoconf-archive
+        run: |
+          for attempt in 1 2 3; do
+            if brew install cmake ninja pkgconf meson autoconf automake libtool autoconf-archive; then exit 0; fi
+            if [ "$attempt" -eq 3 ]; then exit 1; fi
+            sleep $((attempt * 15))
+          done
       - name: Build QEMU slices with static dependencies
         env:
           VCPKG_DEFAULT_BINARY_CACHE: ${{ runner.temp }}/eink-vcpkg-cache
-        run: bash scripts/ci/macos-universal/build-qemu.sh
+        run: bash scripts/ci/macos-universal/build-qemu.sh '${{ matrix.arch }}'
       - name: Package native QEMU archives
-        run: python3 scripts/ci/macos-universal/package.py qemu --work "$RUNNER_TEMP/eink-universal"
-      - uses: actions/upload-artifact@v7
+        run: python3 scripts/ci/macos-universal/package.py qemu --work "$RUNNER_TEMP/eink-universal" --arch '${{ matrix.arch }}'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.arch == 'both' || matrix.arch == 'arm64'
         with:
           name: dist-qemu-xtensa-softmmu-aarch64-apple-darwin
           path: release-dist/dist-qemu-xtensa-softmmu-aarch64-apple-darwin/
           if-no-files-found: error
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.arch == 'both' || matrix.arch == 'x86_64'
         with:
           name: dist-qemu-xtensa-softmmu-x86_64-apple-darwin
           path: release-dist/dist-qemu-xtensa-softmmu-x86_64-apple-darwin/
           if-no-files-found: error
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.arch == 'both' || matrix.arch == 'arm64'
         with:
           name: dist-qemu-riscv32-softmmu-aarch64-apple-darwin
           path: release-dist/dist-qemu-riscv32-softmmu-aarch64-apple-darwin/
           if-no-files-found: error
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.arch == 'both' || matrix.arch == 'x86_64'
         with:
           name: dist-qemu-riscv32-softmmu-x86_64-apple-darwin
           path: release-dist/dist-qemu-riscv32-softmmu-x86_64-apple-darwin/
           if-no-files-found: error
 
-  # CLI remains independent of QEMU. Both macOS targets use an ARM runner.
+  # CLI remains independent of QEMU; cross-build or native architecture matrix.
   macos-cli:
+    if: (github.event_name == 'push' && github.ref_type == 'tag') || (github.event_name == 'workflow_dispatch' && inputs.build_scope != 'non-macos')
     needs: [ Vars ]
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include: ${{ fromJSON(inputs.macos_mode == 'native' && '[{"arch":"arm64","targets":"aarch64-apple-darwin"},{"arch":"x86_64","targets":"x86_64-apple-darwin"}]' || '[{"arch":"both","targets":"aarch64-apple-darwin,x86_64-apple-darwin"}]') }}
+    runs-on: ${{ matrix.arch == 'x86_64' && (inputs.macos_intel_runner || 'macos-26-intel') || inputs.macos_runner || 'xcode-27' }}
     timeout-minutes: 45
     permissions:
       contents: read
@@ -578,30 +664,55 @@ jobs:
       MACOSX_DEPLOYMENT_TARGET: '12.3'
       VERSION: ${{ needs.Vars.outputs.VERSION }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15.3'
+      - name: Verify macOS Python and TLS
+        shell: bash
+        run: |
+          python3 -I -c 'import ssl, sys; assert sys.version_info[:3] == (3, 15, 3); print(sys.executable, ssl.OPENSSL_VERSION)'
+          echo "EINK_BUILD_PYTHON=$(command -v python3)" >> "$GITHUB_ENV"
+      - name: Record macOS toolchain
+        id: macos-toolchain
+        shell: bash
+        run: |
+          set -euxo pipefail
+          sw_vers
+          uname -m
+          xcodebuild -version
+          sdk=$(xcrun --show-sdk-version)
+          xcrun clang --version
+          fingerprint=$( { sw_vers; xcodebuild -version; echo "$sdk"; xcrun clang --version; } | shasum -a 256 | cut -d' ' -f1 )
+          echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
       - name: Enable x86_64 execution for cross-build checks
+        if: matrix.arch == 'both'
         run: |
           if ! arch -x86_64 /usr/bin/true; then
             sudo softwareupdate --install-rosetta --agree-to-license
           fi
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # 2026-12-10
         with:
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: ${{ matrix.targets }}
       - name: Build and test CLI
         working-directory: eink-qemu/desktop
         run: |
-          for target in aarch64-apple-darwin x86_64-apple-darwin; do
+          targets='${{ matrix.targets }}'
+          for target in ${targets//,/ }; do
             cargo build --locked --release -p eink-qemu-cli --target "$target"
             cargo test --locked -p eink-qemu-cli --target "$target"
           done
       - name: Package native CLI archives
-        run: python3 scripts/ci/macos-universal/package.py cli
-      - uses: actions/upload-artifact@v7
+        run: python3 scripts/ci/macos-universal/package.py cli --arch '${{ matrix.arch }}'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.arch == 'both' || matrix.arch == 'arm64'
         with:
           name: dist-cli-aarch64-apple-darwin
           path: release-dist/dist-cli-aarch64-apple-darwin/
           if-no-files-found: error
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.arch == 'both' || matrix.arch == 'x86_64'
         with:
           name: dist-cli-x86_64-apple-darwin
           path: release-dist/dist-cli-x86_64-apple-darwin/
@@ -609,8 +720,9 @@ jobs:
 
   # Desktop alone merges the already packaged native slices into Universal 2.
   macos-desktop:
+    if: (github.event_name == 'push' && github.ref_type == 'tag') || (github.event_name == 'workflow_dispatch' && inputs.build_scope != 'non-macos')
     needs: [ Vars, macos-qemu, macos-cli, desktop-resources ]
-    runs-on: macos-15
+    runs-on: ${{ inputs.macos_runner || 'xcode-27' }}
     timeout-minutes: 90
     permissions:
       contents: read
@@ -618,17 +730,37 @@ jobs:
       MACOSX_DEPLOYMENT_TARGET: '12.3'
       VERSION: ${{ needs.Vars.outputs.VERSION }}
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15.3'
+      - name: Verify macOS Python and TLS
+        shell: bash
+        run: |
+          python3 -I -c 'import ssl, sys; assert sys.version_info[:3] == (3, 15, 3); print(sys.executable, ssl.OPENSSL_VERSION)'
+          echo "EINK_BUILD_PYTHON=$(command -v python3)" >> "$GITHUB_ENV"
+      - name: Record macOS toolchain
+        id: macos-toolchain
+        shell: bash
+        run: |
+          set -euxo pipefail
+          sw_vers
+          uname -m
+          xcodebuild -version
+          sdk=$(xcrun --show-sdk-version)
+          xcrun clang --version
+          fingerprint=$( { sw_vers; xcodebuild -version; echo "$sdk"; xcrun clang --version; } | shasum -a 256 | cut -d' ' -f1 )
+          echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: desktop-resources
           path: eink-qemu/desktop/public/boot
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: dist-qemu-*-apple-darwin
           path: macos-dist
           merge-multiple: true
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: dist-cli-*-apple-darwin
           path: macos-dist
@@ -642,17 +774,25 @@ jobs:
         env:
           HOMEBREW_NO_AUTO_UPDATE: '1'
           HOMEBREW_NO_INSTALL_UPGRADE: '1'
-        run: brew install dosfstools
-      - uses: dtolnay/rust-toolchain@stable
+        run: |
+          for attempt in 1 2 3; do
+            if brew install dosfstools; then exit 0; fi
+            if [ "$attempt" -eq 3 ]; then exit 1; fi
+            sleep $((attempt * 15))
+          done
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # 2026-12-10
         with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - name: Verify native Universal 2 architecture tooling
+        run: bash scripts/ci/macos-universal/test_lipo.sh
       - name: Unpack and merge QEMU and CLI for Desktop
         run: python3 scripts/ci/macos-universal/stage.py macos-dist "$RUNNER_TEMP/eink-desktop-slices"
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24'
+          node-version: ${{ env.NODE_VERSION }}
       - name: Install pnpm
-        run: npm install --global pnpm@12.5.1
+        run: npm install --global --allow-scripts=pnpm@${{ env.PNPM_VERSION }} pnpm@${{ env.PNPM_VERSION }}
       - name: Install front-end dependencies
         working-directory: eink-qemu/desktop
         run: pnpm install --frozen-lockfile
@@ -680,7 +820,7 @@ jobs:
             "$app/Contents/Resources/qemu/bin/qemu-system-xtensa" \
             "$app/Contents/Resources/qemu/bin/qemu-system-riscv32" \
             "$app/Contents/Resources/qemu/plugins/libheaptrace.dylib"; do
-            lipo "$binary" -verify_arch arm64 x86_64
+            python3 ../../scripts/ci/macos-universal/stage.py --verify-universal "$binary"
           done
           codesign --verify --deep --strict "$app"
           for cpu in arm64 x86_64; do
@@ -693,13 +833,14 @@ jobs:
           done
       - name: Package the Universal 2 DMG
         run: python3 scripts/ci/macos-universal/package.py desktop
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist-desktop-universal-apple-darwin
           path: release-dist/dist-desktop-universal-apple-darwin/
           if-no-files-found: error
 
   Upload:
+    name: Publish Main Release
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
     # Publish the native Windows/Linux packages only after their builds and WASM pass.
     # macOS does not gate release creation. Its packages are attached below.
@@ -712,7 +853,7 @@ jobs:
       # eink-qemu: changelog from commit subjects since the previous version tag.
       # GitHub's generated notes list merged pull requests, and this project
       # commits straight to main.
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           path: notes-src   # kept apart: later steps search the workspace for file_*
@@ -750,39 +891,32 @@ jobs:
           rm -rf -- "${RELEASE_SRC_NAME}"
           ls -l
 
-      - name: Source filelist (dbg)
-        uses: actions/upload-artifact@v7
-        with:
-          name: src-filelist
-          path: |
-            src-filelist.txt
-
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: dist-qemu-*-linux-gnu
           path: dist
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: dist-qemu-*-w64-mingw32
           path: dist
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: dist-desktop-*-linux-gnu
           path: dist
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: dist-desktop-*-windows-msvc
           path: dist
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: dist-cli-*-linux-gnu
           path: dist
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: dist-cli-*-windows-msvc
           path: dist
@@ -796,7 +930,7 @@ jobs:
           python3 notes-src/.github/workflows/scripts/release-assets.py prepare-base --source "$RELEASE_SRC_FILE"
 
       - name: Release
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
           draft: false
           # eink-qemu: tags with a suffix (0.2.0-rc1) are pre-releases
@@ -805,6 +939,7 @@ jobs:
           files: upload/*
 
   Upload-macos-qemu:
+    name: Publish macOS QEMU
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
     needs: [ Vars, Upload, macos-qemu ]
     runs-on: ubuntu-24.04
@@ -816,8 +951,8 @@ jobs:
       PROJECT_NAME: ${{ needs.Vars.outputs.PROJECT_NAME }}
       VERSION: ${{ needs.Vars.outputs.VERSION }}
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: dist-qemu-*-apple-darwin
           path: dist
@@ -825,6 +960,7 @@ jobs:
         run: python3 .github/workflows/scripts/release-assets.py publish --group qemu
 
   Upload-macos-cli:
+    name: Publish macOS CLI
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
     needs: [ Vars, Upload, macos-cli ]
     runs-on: ubuntu-24.04
@@ -836,8 +972,8 @@ jobs:
       PROJECT_NAME: ${{ needs.Vars.outputs.PROJECT_NAME }}
       VERSION: ${{ needs.Vars.outputs.VERSION }}
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: dist-cli-*-apple-darwin
           path: dist
@@ -845,6 +981,7 @@ jobs:
         run: python3 .github/workflows/scripts/release-assets.py publish --group cli
 
   Upload-macos-desktop:
+    name: Publish macOS Desktop
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
     needs: [ Vars, Upload, macos-desktop ]
     runs-on: ubuntu-24.04
@@ -856,8 +993,8 @@ jobs:
       PROJECT_NAME: ${{ needs.Vars.outputs.PROJECT_NAME }}
       VERSION: ${{ needs.Vars.outputs.VERSION }}
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: dist-desktop-universal-apple-darwin
           path: dist/dist-desktop-universal-apple-darwin
@@ -867,6 +1004,7 @@ jobs:
   # One writer refreshes the normal checksum after all append jobs settle,
   # including when one or more macOS builds/uploads fail.
   Release-checksum:
+    name: Update Release Checksums
     if: ${{ always() && !cancelled() && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') && needs.Upload.result == 'success' }}
     needs: [ Vars, Upload, Upload-macos-qemu, Upload-macos-cli, Upload-macos-desktop ]
     runs-on: ubuntu-24.04
@@ -880,7 +1018,7 @@ jobs:
       CLI_RESULT: ${{ needs.Upload-macos-cli.result }}
       DESKTOP_RESULT: ${{ needs.Upload-macos-desktop.result }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Refresh checksum from uploaded release assets
         run: |
           args=()
@@ -890,42 +1028,36 @@ jobs:
           python3 .github/workflows/scripts/release-assets.py checksum "${args[@]}"
 
   wasm:
-    needs: [ Vars ]
+    name: Build Web Emulator
+    if: github.event_name != 'workflow_dispatch' || inputs.build_scope != 'macos-only'
+    needs: [ Vars, ci-config ]
     outputs:
       pages_branch: ${{ env.WASM_PAGES_BRANCH }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
     env:
-      EMSDK_VERSION: '6.0.12'
+      EMSDK_VERSION: '7.0.5'
       JOBS: '2'
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install host build tools
         run: |
-          sudo apt-get update
           # libltdl-dev supplies ltdl.m4 (LT_SYS_SYMBOL_USCORE) for libffi's autoreconf
-          sudo apt-get install -y build-essential autoconf automake libtool libltdl-dev \
-            pkg-config ninja-build meson python3-venv texinfo gettext \
+          bash .github/workflows/scripts/apt-install.sh build-essential autoconf automake libtool libltdl-dev \
+            pkg-config ninja-build meson python3-venv python3-yaml texinfo gettext \
             dosfstools mtools tesseract-ocr cmake openssl curl
       - name: Install Emscripten
         uses: emscripten-core/setup-emsdk@4528d102f7230f0e7b276855c01ea1159be0e984 # v16
         with:
           version: ${{ env.EMSDK_VERSION }}
           actions-cache-folder: emsdk-cache
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24'
+          node-version: ${{ env.NODE_VERSION }}
       # eink-qemu: the page is the desktop app's front end built for the browser (package-web.sh)
       - name: Install pnpm
-        run: npm install --global pnpm@12.5.1
-      - name: Validate macOS build scripts
-        run: |
-          bash -n scripts/ci/macos-universal/build-qemu.sh
-          python3 scripts/ci/macos-universal/test_stage.py -v
-          python3 scripts/ci/macos-universal/test_gcrypt_port.py -v
-          python3 scripts/ci/macos-universal/test_package.py -v
-          python3 .github/workflows/scripts/test-release-assets.py -v
+        run: npm install --global --allow-scripts=pnpm@${{ env.PNPM_VERSION }} pnpm@${{ env.PNPM_VERSION }}
       - name: Test browser modules and shared front end
         run: node --test eink-qemu/wasm/web/*.test.mjs eink-qemu/tests/*.mjs
       - name: Test optional TLS relay
@@ -944,7 +1076,7 @@ jobs:
       - name: Test Wi-Fi asset preparation and packaging
         run: python3 -m unittest discover -s eink-qemu/wasm -p test_wifi_assets.py
       - name: Cache wasm dependencies
-        uses: actions/cache@v5
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             build-wasm-deps/sysroot-wasm64
@@ -969,7 +1101,7 @@ jobs:
         run: node --test eink-qemu/wasm/test-browser-network.mjs
       - name: Smoke test without firmware
         run: eink-qemu/wasm/smoke.sh --rom-only
-      - name: Download pinned CrossPoint 2.1.0 firmware
+      - name: Download pinned CrossPoint firmware (2.0.0 and 2.1.0)
         run: |
           mkdir -p build-wasm/profile-firmware
           curl -fL https://github.com/crosspoint-reader/crosspoint-reader/releases/download/2.0.0/crosspoint-2.0.0-x4pro.bin -o build-wasm/profile-firmware/x4pro-2.0.0.bin
@@ -1003,13 +1135,14 @@ jobs:
             --timeout 240 --interval 6 --turbo --no-initial-deep-sleep \
             --evidence-dir build-wasm/evidence/profile-x4pro-crosspoint-2.0.0
       - name: Compare X4 Pro boot clock pacing
+        if: (github.event_name == 'push' && github.ref_type == 'tag') || (github.event_name == 'workflow_dispatch' && inputs.compare_boot_timing)
         run: |
           WASM_BUILD_DIR=build-wasm-32limit python3 eink-qemu/wasm/perf/x4-boot-compare.py \
             build-wasm/profile-firmware/x4pro-2.0.0.flash.bin build-wasm/profile-firmware/sd.img \
             --output build-wasm/evidence/boot-clock/x4pro.json
       - name: Upload X4 Pro boot timing comparison
-        if: always()
-        uses: actions/upload-artifact@v7
+        if: ${{ always() && ((github.event_name == 'push' && github.ref_type == 'tag') || (github.event_name == 'workflow_dispatch' && inputs.compare_boot_timing)) }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: wasm-boot-clock-${{ needs.Vars.outputs.VERSION }}
           path: build-wasm/evidence/boot-clock/
@@ -1019,32 +1152,33 @@ jobs:
           test -s build-wasm-32limit/web-dist/coi-serviceworker.js
           test -s build-wasm-32limit/web-dist/coi-serviceworker.LICENSE.txt
       - name: Upload wasm package
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: EInkXT-Emu-${{ needs.Vars.outputs.VERSION }}-wasm
           path: build-wasm-32limit/web-dist
           if-no-files-found: error
       - name: Upload smoke evidence
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: wasm-smoke-${{ needs.Vars.outputs.VERSION }}
           path: build-wasm/evidence/smoke
           if-no-files-found: warn
       - name: Upload firmware compatibility evidence
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: wasm-firmware-compatibility-${{ needs.Vars.outputs.VERSION }}
           path: build-wasm/evidence/profile-*
           if-no-files-found: warn
       - name: Upload Pages artifact
         if: github.event_name == 'push' && (github.ref == format('refs/heads/{0}', env.WASM_PAGES_BRANCH) || startsWith(github.ref, 'refs/tags/'))
-        uses: actions/upload-pages-artifact@v5.0.0
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: build-wasm-32limit/web-dist/
 
   deploy-wasm:
+    name: Deploy GitHub Pages
     needs: wasm
     if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', needs.wasm.outputs.pages_branch)
     runs-on: ubuntu-24.04
@@ -1060,4 +1194,4 @@ jobs:
     steps:
       - name: Deploy emulator page
         id: deployment
-        uses: actions/deploy-pages@v5.0.1
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

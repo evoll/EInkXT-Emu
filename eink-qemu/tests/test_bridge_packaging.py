@@ -33,7 +33,7 @@ class LinuxBundleTests(unittest.TestCase):
         self.marker = self.output / "previous-success"
         self.marker.write_text("preserve me")
         self.readelf = patch.object(staging.subprocess, "run", return_value=subprocess.CompletedProcess([], 0,
-            stdout="(NEEDED) Shared library: [libc.so.6]\nName: GLIBC_2.35", stderr="")).start()
+            stdout="(NEEDED) Shared library: [libc.so.6]\nName: GLIBC_2.39", stderr="")).start()
         self.addCleanup(patch.stopall)
 
     def stage(self):
@@ -56,7 +56,7 @@ class LinuxBundleTests(unittest.TestCase):
         self.assertTrue(self.marker.exists())
 
     def test_newer_libc_or_build_search_path_is_not_shipped(self):
-        for metadata in ["Name: GLIBC_2.36", "(RUNPATH) Library runpath: [/home/builder/lib]"]:
+        for metadata in ["Name: GLIBC_2.40", "(RUNPATH) Library runpath: [/home/builder/lib]"]:
             self.readelf.return_value.stdout = metadata
             with self.assertRaises(ValueError):
                 self.stage()
@@ -90,6 +90,8 @@ class LinuxBundleTests(unittest.TestCase):
         self.assertEqual((self.output / "bridge/eink-qemu-bridge-helper").stat().st_mode & 0o7777, 0o755)
         self.assertTrue((self.output / "binaries/eink-qemu-aarch64-unknown-linux-gnu").exists())
         self.assertTrue((self.output / "qemu/bin/qemu-system-xtensa").exists())
+        self.assertIn('"baseline": "Ubuntu 24.04"', (self.output / "native-dependencies.json").read_text())
+        self.assertIn('"glibc": "2.39"', (self.output / "native-dependencies.json").read_text())
         self.assertIn('"libc.so.6"', (self.output / "native-dependencies.json").read_text())
         self.assertFalse(list(self.output.parent.glob(".existing bundle-previous-*")))
 
