@@ -679,7 +679,24 @@ class StockBrowser:
                               r"end-to-end TLS via configured relay for ([A-Za-z0-9.-]+)", console)))}
                 (self.evidence / "result.json").write_text(json.dumps(result, indent=2) + "\n")
                 print(json.dumps(result), flush=True)
-                return
+                if not offered or "press ok to update" not in text:
+                    raise RuntimeError("No explicit installation prompt")
+                version = offered.group(1)
+                self.key("Confirm")
+                until = time.monotonic() + 480
+                while time.monotonic() < until:
+                    _, _, t = self.snapshot("licorice-install")
+                    if negative.search(t) or "download failed" in t:
+                        raise RuntimeError("Installation failed")
+                    if "bookshelf" in t and "settings" in t:
+                        self.select("settings", icon=True)
+                        self.wait_screen("new-settings", lambda t: "settings" in t and "bookshelf" not in t)
+                        self.select("about")
+                        _, _, about = self.wait_screen("new-version", lambda t: "licorice" in t and version in t)
+                        print("Verified installed Licorice", version, flush=True)
+                        return
+                    self.page.wait_for_timeout(3000)
+                raise RuntimeError("No verified Licorice installation")
             self.page.wait_for_timeout(2000)
         raise RuntimeError("No positive update-check result from stock firmware")
 
