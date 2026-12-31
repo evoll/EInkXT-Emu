@@ -9,7 +9,7 @@ permissions:
   contents: read
   actions: read
 jobs:
-  native-crosspoint:
+  native-stock:
     strategy:
       fail-fast: false
       matrix:
@@ -18,7 +18,7 @@ jobs:
     defaults:
       run:
         shell: bash
-    timeout-minutes: 18
+    timeout-minutes: 27
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
@@ -37,6 +37,9 @@ jobs:
           run-id: 52958625786
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/web
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
       - name: Prepare firmware, blank SD and packaged Windows QEMU
         run: |
           choco install tesseract -y --no-progress
@@ -44,43 +47,36 @@ jobs:
           cp "$RUNNER_TEMP/web/blank-sd.img" "$RUNNER_TEMP/blank-sd.img"
           mkdir -p "$RUNNER_TEMP/native"
           tar -xJf "$(find "$RUNNER_TEMP/native-package" -name '*.tar.xz' -print -quit)" -C "$RUNNER_TEMP/native"
+          pip install pillow
           curl --fail --location --silent --show-error --retry 2 --connect-timeout 20 --max-time 180 --max-filesize 16777216 \
-            https://github.com/crosspoint-reader/crosspoint-reader/releases/download/2.0.0/crosspoint-2.0.0-x4pro.bin \
-            -o "$RUNNER_TEMP/crosspoint.bin"
-          echo "eec8b22b96202da31c91ec73f4af3fa9e3149658c3cf38dab7aa2b810ff34b44  $RUNNER_TEMP/crosspoint.bin" | sha256sum --check
-          "$RUNNER_TEMP/native/qemu/bin/qemu-system-xtensa.exe" --version
-      - name: Check public redirect header lengths without storing signed URLs
-        run: |
-          python - <<'PY'
-          from http.client import HTTPSConnection
-          conn=HTTPSConnection('github.com',timeout=15)
-          conn.request('GET','/crosspoint-reader/crosspoint-reader/releases/download/2.1.0/crosspoint-2.1.0-x4pro.bin', headers={'User-Agent':'CrossPoint-ESP32-2.0.0'})
-          res=conn.getresponse()
-          print('Status',res.status,'bytes',len(res.headers.as_bytes()),'largest',sorted([(len(v),k) for k,v in res.getheaders()])[-4:])
-          conn.close()
-          PY
-      - name: Prepare verified SD update using desktop implementation
-        run: |
-          cd eink-qemu/desktop
-          export TEST_SD="$RUNNER_TEMP/blank-sd.img"
-          cargo test --locked -p eink-core --test sd_network -- --nocapture
-      - name: Guest SD update after native NAT failure
+            https://overseas-cdn-file.xteink.com/firmware/encrypted/ESP32S3_X4_CLA_Licorice/fd23e63b-3c4d-4edb-ba34-a1fd736cf72c/ota_type_1/Licorice_20261218-X4CLA-PROD-1217_163644-2DBED506.xota -o stock.xota
+          echo "5c4c3e0e0e242ade0e2fb34926d0a6789ae4c7f9a5e694e4693637d0ae1b24c2  stock.xota" | sha256sum --check
+          cd eink-qemu/desktop/src
+          sed -e 's|@web/|../../wasm/web/|g' -e "s|'./devices'|'./devices.ts'|" firmware.ts > prepare.mts
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import {prepareFlash} from './prepare.mts';
+          globalThis.fetch=async p=>new Response(fs.readFileSync(process.env.RUNNER_TEMP+'/web/'+p));
+          const {flash}=await prepareFlash(new Uint8Array(fs.readFileSync('../../../stock.xota')),'x4classic','uc8279-68',console.log);
+          fs.writeFileSync(process.env.RUNNER_TEMP+'/stock.bin',flash);
+          JS
+      - name: Guest stock OTA through NAT
         run: |
           export PATH="$PATH:/c/Program Files/Tesseract-OCR"
           tesseract --version
-          python eink-qemu/tests/native_crosspoint_ota_probe.py \
+          python eink-qemu/tests/native_stock_probe.py \
             --qemu "$RUNNER_TEMP/native/qemu/bin/qemu-system-xtensa.exe" \
             --rom-dir "$RUNNER_TEMP/native/qemu/share/qemu" \
-            --firmware "$RUNNER_TEMP/crosspoint.bin" \
+            --firmware "$RUNNER_TEMP/stock.bin" \
             --sd "$RUNNER_TEMP/blank-sd.img" \
             --pace ${{ matrix.pace }} --evidence "$RUNNER_TEMP/native-ota-evidence"
       - name: Upload diagnostics without firmware or SD data
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: native-crosspoint-ota-evidence-${{ matrix.pace }}
+          name: native-stock-ota-evidence-${{ matrix.pace }}
           path: |
-            ${{ runner.temp }}/native-ota-evidence/*.ppm
+            ${{ runner.temp }}/native-ota-evidence/*.png
             ${{ runner.temp }}/native-ota-evidence/*.txt
             ${{ runner.temp }}/native-ota-evidence/*.log
             ${{ runner.temp }}/native-ota-evidence/result.json

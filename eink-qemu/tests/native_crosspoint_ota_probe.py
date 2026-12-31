@@ -117,12 +117,14 @@ with (out/'guest.log').open('wb') as log:
                 raise RuntimeError("Restricted native network unexpectedly reached public release")
             if not a.offline:
                 if target is None:raise RuntimeError("Release confirmation missing")
+                method='native-ota-upgrade'
                 deadline=time.monotonic()+300
                 while time.monotonic()<deadline:
                     _,text=snapshot("install")
                     guest=(out/"guest.log").read_text(errors="replace")
                     if "Update completed" in guest:break
                     if "update failed" in text or "Firmware install failed" in guest:
+                        method='native-sd-recovery'
                         print("Guest failed, checking SD recovery")
                         time.sleep(6)
                         qmp("system_reset")
@@ -141,8 +143,8 @@ with (out/'guest.log').open('wb') as log:
                 click("settings",timeout=90)
                 _,text=snapshot("updated-settings")
                 if target not in text:raise RuntimeError("OTA completed but new running version not verified")
-                (out/"result.json").write_text(json.dumps({"result":"native-ota-upgrade","from":"2.0.0","to":target,"screen":text})+"\n")
-                print("Verified native OTA:",target,flush=True)
+                (out/"result.json").write_text(json.dumps({"result":method,"from":"2.0.0","to":target,"screen":text})+"\n")
+                print("Verified",method,target,flush=True)
     finally:
         proc.terminate();proc.wait(timeout=10)
         import struct
