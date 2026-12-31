@@ -594,6 +594,18 @@ class StockBrowser:
                             for x in span) < 115 for span in (range(214,236), range(399,421)))):
                     self.key("Confirm")
                     start_pressed = True
+            elif (start_pressed and not confirmed and image.size == (960, 1600)
+                  and "records were found" in text and "update directly" in text
+                  and "restart the device manually" in text):
+                buf = io.BytesIO()
+                image.crop((175,1266,820,1361)).save(buf, format="PNG")
+                words = subprocess.run(["tesseract", "stdin", "stdout", "--psm", "7"],
+                    input=buf.getvalue(), check=True, capture_output=True, timeout=15).stdout.lower()
+                if (re.findall(rb"[a-z]+", words) == [b"update", b"back"] and
+                    all(min(ImageStat.Stat(image.crop((x,1290,x+3,1340))).mean[0]
+                            for x in span) < 115 for span in (range(194,212), range(449,467)))):
+                    self.key("Confirm")
+                    confirmed = True
             elif (not confirmed and "note" in text and "restart" in text and
                   "update" in text and "back" in text and "updating" not in text and
                   "successful" not in text):
