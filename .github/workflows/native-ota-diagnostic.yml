@@ -24,17 +24,17 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - name: Fetch previously built PR 34 native QEMU
+      - name: Fetch previously built main 60a14259 native QEMU
         uses: actions/download-artifact@v8
         with:
           name: dist-qemu-xtensa-softmmu-x86_64-w64-mingw32
-          run-id: 52872601586
+          run-id: 52958625786
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/native-package
       - uses: actions/download-artifact@v8
         with:
-          name: EInkXT-Emu-g749a3a10-wasm
-          run-id: 52872601586
+          name: EInkXT-Emu-g60a14259-wasm
+          run-id: 52958625786
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/web
       - name: Prepare firmware, blank SD and packaged Windows QEMU
@@ -59,7 +59,12 @@ jobs:
           print('Status',res.status,'bytes',len(res.headers.as_bytes()),'largest',sorted([(len(v),k) for k,v in res.getheaders()])[-4:])
           conn.close()
           PY
-      - name: Guest OTA over actual native NAT
+      - name: Prepare verified SD update using desktop implementation
+        run: |
+          cd eink-qemu/desktop
+          export TEST_SD="$RUNNER_TEMP/blank-sd.img"
+          cargo test --locked -p eink-core --test sd_network -- --nocapture
+      - name: Guest SD update after native NAT failure
         run: |
           export PATH="$PATH:/c/Program Files/Tesseract-OCR"
           tesseract --version

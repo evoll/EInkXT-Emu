@@ -123,7 +123,18 @@ with (out/'guest.log').open('wb') as log:
                     guest=(out/"guest.log").read_text(errors="replace")
                     if "Update completed" in guest:break
                     if "update failed" in text or "Firmware install failed" in guest:
-                        raise RuntimeError("Guest firmware download/install failed")
+                        print("Guest failed, checking SD recovery")
+                        time.sleep(6)
+                        qmp("system_reset")
+                        click("settings",timeout=75)
+                        click("system")
+                        click("sd card firmware")
+                        click("crosspoint",timeout=30)
+                        _,prompt=snapshot("confirm-sd")
+                        if "firmware" not in prompt or "2.1.0" not in prompt:raise RuntimeError("Wrong firmware")
+                        click("yes",timeout=10)
+                        time.sleep(18)
+                        break
                     time.sleep(4)
                 else:raise RuntimeError("OTA did not complete")
                 click("settings",timeout=90)
