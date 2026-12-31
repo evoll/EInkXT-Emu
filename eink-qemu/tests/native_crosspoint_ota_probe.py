@@ -130,9 +130,10 @@ with (out/'guest.log').open('wb') as log:
                         click("system")
                         click("sd card firmware")
                         click("crosspoint",timeout=30)
+                        wait_label("2.1.0",timeout=75)
                         _,prompt=snapshot("confirm-sd")
                         if "firmware" not in prompt or "2.1.0" not in prompt:raise RuntimeError("Wrong firmware")
-                        click("yes",timeout=10)
+                        click("yes" if "yes" in prompt else "confirm",timeout=10)
                         time.sleep(18)
                         break
                     time.sleep(4)
