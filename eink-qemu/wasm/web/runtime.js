@@ -355,8 +355,10 @@ window.addEventListener('message', async ({source, origin, data}) => {
         newBoot();
         const {machine, panel = 'uc8279-68', flash, sd, rom, wifi = true, turbo = false, ghosting = true} = data;
         machineType = machine;
-        // Turbo skips idle clock pacing on X4. Use ?sleep=on when testing
-        // firmware that requires wall-clock button hold durations.
+        // X4 Classic stock firmware measures front-key holds in guest time.
+        // Unpaced idle can turn an ordinary Confirm press into a long press.
+        // Keep idle pacing on Classic and Picco even in Turbo; the explicit
+        // sleep override remains available for benchmarks.
         const options = new URLSearchParams(parent.location.search);
         const startedAt = performance.now();
         const sleepOption = options.get('sleep');
@@ -369,7 +371,7 @@ window.addEventListener('message', async ({source, origin, data}) => {
         adaptivePower = machine === 'x4classic' && powerBootMs === null;
         preflightReleased = false;
         const sleep = sleepOption === 'on' || sleepOption === 'off' ? sleepOption :
-            turbo && machine !== 'picco' ? 'off' : 'on';
+            turbo && machine !== 'picco' && machine !== 'x4classic' ? 'off' : 'on';
         let browserNetwork = null;
         try {
             if (wifi) {

@@ -257,17 +257,20 @@ test('browser controls use board properties once per transition and release on r
         'qom-set /machine/x4classic-keys up true\nqom-set /machine/x4classic-keys up false\n');
 });
 
-test('turbo uses unpaced time on X4 while Picco retains paced time', async () => {
-    for (const machine of ['x4pro', 'x4classic', 'picco']) {
+test('turbo preserves paced Classic and Picco inputs without changing other machines', async () => {
+    for (const machine of ['x3', 'x4', 'x4pro', 'x4classic', 'picco']) {
         const {args} = await boot(machine, undefined, true);
-        assert.ok(args.some(arg => arg.endsWith(`,sleep=${machine === 'picco' ? 'on' : 'off'}`)), machine);
+        const paced = ['x4classic', 'picco'].includes(machine);
+        assert.ok(args.some(arg => arg.endsWith(`,sleep=${paced ? 'on' : 'off'}`)), machine);
     }
 });
 
 test('explicit sleep selection overrides turbo pacing', async () => {
-    for (const [turbo, mode] of [[true, 'on'], [false, 'off']]) {
-        const {args} = await boot('x4pro', undefined, turbo, false, `?sleep=${mode}`);
-        assert.ok(args.includes(`shift=0,sleep=${mode}`));
+    for (const machine of ['x4pro', 'x4classic']) {
+        for (const [turbo, mode] of [[true, 'on'], [true, 'off'], [false, 'off']]) {
+            const {args} = await boot(machine, undefined, turbo, false, `?sleep=${mode}`);
+            assert.ok(args.includes(`shift=0,sleep=${mode}`));
+        }
     }
 });
 
