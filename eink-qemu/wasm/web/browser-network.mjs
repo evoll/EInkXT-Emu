@@ -88,6 +88,7 @@ export function browserRequestHeaders(request, target, isMirror = false) {
 // Some stock CDN responses omit CORS headers. A user can download the
 // encrypted file directly and explicitly select it for the next guest retry.
 const stockCdnHosts = new Set([
+    'fw.cdn-xteink.com',
     'overseas-cdn-file.xteink.com',
     'overseas-static-file.xteink.com',
     'overseas-static-file.oss-ap-southeast-1.aliyuncs.com'
@@ -112,6 +113,16 @@ export function stockBridgeTarget(input, bridgeBase) {
     if (base.protocol !== 'https:' || base.username || base.password || base.pathname !== '/' ||
         base.search || base.hash) return null;
     return new URL(base.origin + '/' + url.href);
+}
+
+// Only send the session credential to the serving launcher, never to the CDN.
+export function privateImageTarget(target, relay, page = globalThis.location) {
+    if (!page || !relay || target.hostname !== 'fw.cdn-xteink.com' ||
+        target.search || target.hash || !stockXotaName(target)) return null;
+    const endpoint = new URL(relay.url);
+    endpoint.protocol = endpoint.protocol === 'wss:' ? 'https:' : 'http:';
+    if (endpoint.origin !== page.origin || endpoint.pathname !== '/relay') return null;
+    return new URL('/xota' + target.pathname, page.origin);
 }
 
 export async function readStockXota(file, expectedName) {
@@ -487,7 +498,15 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
     securePage = globalThis.location?.protocol === 'https:', onStockDownload = showStockDownload,
     stockBridge = globalThis.location?.origin === 'https://evoll.github.io' ? 'https://crs-proxy.awg-home.ru' : null,
     tlsRelay = configuredRelay(), relayReadyTimeoutMs = 30000} = {}) {
-    tlsRelay = validateRelay(tlsRelay, !securePage);
+    // Keep DNS, NTP and HTTP usable on a configuration error. An explicitly
+    // requested relay must never expose guest TLS to local termination.
+    let relayError = null;
+    try { tlsRelay = validateRelay(tlsRelay, !securePage); }
+    catch (error) {
+        relayError = error.message;
+        tlsRelay = null;
+        log('Browser Wi-Fi: ' + relayError + '. HTTPS blocked. Stop and fix or disable TLS relay in the firmware menu.');
+    }
     const sessions = new Map(), frames = [];
     let bytes = 0, closed = false, stack, timer, stockFile = null, bridgeFile = null, lastClockReply = null;
     const assetBase = new URL(assets);
@@ -571,7 +590,7 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
         }
     });
     const scratch = stack._malloc(4096);
-    if (!scratch || stack._net_init(tlsRelay ? 1 : 0) !== 0) throw new Error('Could not initialize browser Wi-Fi');
+    if (!scratch || stack._net_init(tlsRelay || relayError ? 1 : 0) !== 0) throw new Error('Could not initialize browser Wi-Fi');
     if (tlsRelay) log('Browser Wi-Fi: end-to-end TLS relay configured (connects on demand)');
     function pump() {
         if (closed) return;
@@ -612,6 +631,7 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
     }
     function relayData(id, session, data) {
         if (session.relayFailed) return;
+        if (relayError) return failRelay(id, session, 'HTTPS blocked by invalid relay settings');
         if (!session.relayReady && session.relayTimer === undefined) {
             session.relayTimer = setTimeout(() => failRelay(id, session, 'relay handshake timed out'), relayReadyTimeoutMs);
         }
@@ -767,7 +787,11 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
             }
             let response, fallbackUsed = false, manualUsed = false, bridgeUsed = false;
             const stockName = request.method === 'GET' ? stockXotaName(target) : null;
-            const stockBridgeUrl = stockName ? stockBridgeTarget(target, stockBridge) : null;
+            const imageTarget = new URL(target);
+            imageTarget.protocol = 'https:';
+            const privateImage = ['GET', 'HEAD'].includes(request.method) && !route
+                ? privateImageTarget(imageTarget, tlsRelay) : null;
+            const stockBridgeUrl = privateImage || (stockName ? stockBridgeTarget(target, stockBridge) : null);
             if (stockName && stockFile?.url === target.href) {
                 response = localDownloadResponse(stockFile.body, request, {
                     'content-type': 'application/octet-stream'
@@ -808,8 +832,10 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
                 const bridge = stockBridgeUrl;
                 if (bridge) {
                     try {
-                        response = await fetchWithRetry(bridge, {method: 'GET', headers: new Headers(),
-                            signal: session.abort.signal, credentials: 'omit', redirect: 'error'}, request.url);
+                        response = await fetchWithRetry(bridge, {method: 'GET',
+                            headers: new Headers(privateImage ? {'X-EInkXT-Relay': tlsRelay.token} : {}),
+                            signal: session.abort.signal, credentials: privateImage ? 'same-origin' : 'omit',
+                            redirect: 'error'}, request.url);
                         const image = await readStockBridgeImage(response);
                         if (session.abort.signal.aborted) throw session.abort.signal.reason;
                         bridgeFile = {url: target.href, body: image};
@@ -817,7 +843,7 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
                             'content-type': 'application/octet-stream'
                         });
                         bridgeUsed = true;
-                        log(`Browser Wi-Fi: official XOTA via project bridge: ${target.hostname}`);
+                        log(`Browser Wi-Fi: official XOTA via ${privateImage ? 'private launcher' : 'project bridge'}: ${target.hostname}`);
                     } catch (bridgeError) {
                         if (session.abort.signal.aborted) throw bridgeError;
                         log(`Browser Wi-Fi: stock bridge unavailable: ${bridgeError.message}`);

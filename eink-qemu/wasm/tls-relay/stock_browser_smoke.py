@@ -568,7 +568,7 @@ class StockBrowser:
                 raise RuntimeError("Unexpected XTOS row after Wi-Fi setup")
         else:
             raise RuntimeError("XTOS upgrade row not selected")
-        deadline = time.monotonic() + 750
+        deadline = time.monotonic() + 360
         negative = re.compile(r"update failed|check failed|connection failed|check the network")
         joined = confirmed = conversion_started = start_pressed = False
         while time.monotonic() < deadline:
@@ -624,24 +624,7 @@ class StockBrowser:
                         self.key("Confirm")
                         confirmed = True
                         break
-            elif (confirmed and "restart the device manually" in text and
-                  "fw.cdn-xteink.com" in self.console() and
-                  self.console().count("RTC_SW_CPU_RST") >= 2):
-                buf = io.BytesIO()
-                image.crop((64,163,895,260)).save(buf, format="PNG")
-                words = subprocess.run(["tesseract", "stdin", "stdout", "--psm", "7"],
-                    input=buf.getvalue(), check=True, capture_output=True, timeout=15).stdout.lower()
-                if b"system update successful" in words:
-                    print("XTOS reported success and rebooted. Waiting for the new guest", flush=True)
-                    self.page.wait_for_timeout(65000)
-                    _, _, now = self.snapshot("reboot")
-                    if "restart the device manually" in now:
-                        print("Following the guest Reset and Power instructions", flush=True)
-                        self.page.locator("#reset").click(timeout=10000)
-                        self.page.wait_for_timeout(5000)
-                        self.key("Power", hold_ms=3200)
-                    confirmed = False
-            elif ("system update successful" in text or "language" in text or
+            elif ("system update successful" in text or
                   ("bookshelf" in text and "settings" in text)):
                 self.page.wait_for_timeout(10000)
                 self.setup()
@@ -696,7 +679,24 @@ class StockBrowser:
                               r"end-to-end TLS via configured relay for ([A-Za-z0-9.-]+)", console)))}
                 (self.evidence / "result.json").write_text(json.dumps(result, indent=2) + "\n")
                 print(json.dumps(result), flush=True)
-                return
+                if not offered or "press ok to update" not in text:
+                    raise RuntimeError("No explicit installation prompt")
+                version = offered.group(1)
+                self.key("Confirm")
+                until = time.monotonic() + 480
+                while time.monotonic() < until:
+                    _, _, t = self.snapshot("licorice-install")
+                    if negative.search(t) or "download failed" in t:
+                        raise RuntimeError("Installation failed")
+                    if "bookshelf" in t and "settings" in t:
+                        self.select("settings", icon=True)
+                        self.wait_screen("new-settings", lambda t: "settings" in t and "bookshelf" not in t)
+                        self.select("about")
+                        _, _, about = self.wait_screen("new-version", lambda t: "licorice" in t and version in t)
+                        print("Verified installed Licorice", version, flush=True)
+                        return
+                    self.page.wait_for_timeout(3000)
+                raise RuntimeError("No verified Licorice installation")
             self.page.wait_for_timeout(2000)
         raise RuntimeError("No positive update-check result from stock firmware")
 
