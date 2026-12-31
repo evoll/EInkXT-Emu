@@ -28,6 +28,7 @@ class CodespaceWebTests(unittest.IsolatedAsyncioTestCase):
                     with urlopen("http://" + host + "/guest.wasm", timeout=5) as response:
                         self.assertEqual(response.headers["Content-Type"], "application/wasm")
                         self.assertEqual(response.headers["Cross-Origin-Embedder-Policy"], "require-corp")
+                        self.assertEqual(response.headers["X-Frame-Options"], "SAMEORIGIN")
                         self.assertEqual(response.read(), b"wasm")
                 await asyncio.to_thread(check)
                 async with connect("ws://" + host + "/relay", origin=origin, proxy=None) as ws:
