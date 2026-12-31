@@ -6,3 +6,13 @@ export function visibleConsoleLines(lines: string[], machine: Machine | null, pa
   if (machine !== 'x4classic' || panel !== 'ssd1677') return lines;
   return lines.filter(line => !/^\[\d+\]\s+Wait complete:\s+(?:CMD_SOFT_RESET|CMD_AUTO_WRITE_BW_RAM|CMD_AUTO_WRITE_RED_RAM)\b/.test(line));
 }
+
+/** Treat all guest output as untrusted. Never open a URL automatically. */
+export function failedReleaseAsset(line: string) {
+  if (line.length > 1024) return null;
+  const match = /\[HTTP\] wolfSSL request failed: status -1: https:\/\/github\.com\/([a-z0-9-]{1,39})\/([a-z0-9_][a-z0-9_.-]{0,99})\/releases\/download\/([a-z0-9_][a-z0-9_.-]{0,99})\/([a-z0-9_][a-z0-9_.-]{0,180}\.(?:bin|xota))\s*$/i.exec(line);
+  if (!match) return null;
+  const [, owner, repo, tag, file] = match;
+  const source = owner + '/' + repo;
+  return {source, file, href: 'https://github.com/' + source + '/releases/download/' + tag + '/' + file};
+}

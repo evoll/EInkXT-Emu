@@ -3,7 +3,7 @@
    desktop's Rust commands or the WebAssembly build in a runtime iframe. */
 import type { Backend, DropHandlers, FileRef, Screen } from './backend';
 import { appendLines, clearConsole } from './console';
-import { visibleConsoleLines } from './console-filter';
+import { failedReleaseAsset, visibleConsoleLines } from './console-filter';
 import { choose, confirm, dialogOpen, prompt } from './dialog';
 import { prepareFlash } from './firmware';
 import { panelForMachine, selectedDevice } from './devices';
@@ -50,9 +50,30 @@ const errorMessage = (error: unknown) => (error as Error)?.message ?? String(err
    a hook for the browser acceptance tests. */
 const readiness = new Readiness(status, deviceLabel, timingLabel);
 const sessionLive = () => session.state === 'running' || session.state === 'starting';
+function clearReleaseLink() {
+  document.getElementById('release-recovery')?.remove();
+}
 function watchLog(lines: string[]) {
   // Late lines from a run that has ended must not overwrite its status.
   if (!sessionLive()) return;
+  if (api.openUrl) {
+    for (const line of lines) {
+      if (line.startsWith('ESP-ROM:') || line.includes('[OTA] Update completed')) clearReleaseLink();
+      const asset = failedReleaseAsset(line);
+      if (!asset) continue;
+      clearReleaseLink();
+      const note = document.createElement('p');
+      note.className = 'console-tool setup-note';
+      note.id = 'release-recovery';
+      const link = document.createElement('a');
+      link.textContent = asset.source + ' / ' + asset.file;
+      link.href = asset.href;
+      link.rel = 'noopener noreferrer';
+      note.append('Guest download failed. Download from GitHub in your browser: ', link,
+        '. Verify the file, then stop the emulator and choose the downloaded firmware.');
+      $('console').before(note);
+    }
+  }
   readiness.feed(lines);
   window.bootTimeSeconds = readiness.bootSeconds;
 }
@@ -149,6 +170,7 @@ async function start() {
     return;
   }
   pending = true;
+  clearReleaseLink();
   clearConsole();
   readiness.restart();
   window.bootTimeSeconds = null;
@@ -957,6 +979,7 @@ const drops: DropHandlers = { target: dropTarget, paint: paintDrop, drop: (files
 
 export async function boot(backend: Backend) {
   api = backend;
+  $('console-clear').addEventListener('click', clearReleaseLink);
   const { can } = api;
   setHeapAvailable(can.heap);
   $('setup-elf-section').hidden = !can.heapElf;
