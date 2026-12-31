@@ -28,11 +28,24 @@ IMAGE_PATH = re.compile(
 )
 
 
+RESOURCES = {
+    "private.cdn-xteink.com": re.compile(
+        r"/appstore/persist/listings/u_[a-f0-9]{32}/[a-f0-9-]{36}/open\.xtapp"),
+    "public.cdn-xteink.com": re.compile(
+        r"/fonts/system_default_(?:ttf|xtsf)/[0-9]{4}/[0-9]{2}/[0-9]{2}/"
+        r"[A-Za-z0-9_-][A-Za-z0-9_.-]{0,150}\.(?:ttf|xtsf)"),
+}
+
+
 def download_image(path):
     if not IMAGE_PATH.fullmatch(path):
         raise ValueError("Unsupported firmware path")
+    return fetch_file(CDN, path)
+
+
+def fetch_file(host, path):
     # Never forward cookies, client-supplied headers or follow redirects.
-    conn = http.client.HTTPSConnection(CDN, timeout=15)
+    conn = http.client.HTTPSConnection(host, timeout=15)
     try:
         conn.request("GET", path)
         with conn.getresponse() as response:
@@ -40,7 +53,9 @@ def download_image(path):
                 raise ValueError("Unexpected CDN response")
             expected = response.length
             data = response.read(MAX_IMAGE + 1)
-            if (not 20 <= len(data) <= MAX_IMAGE or not data.startswith(b"XOTA")
+            if (not 20 <= len(data) <= MAX_IMAGE
+                    or host == CDN and not data.startswith(b"XOTA")
+                    or data.lstrip().startswith((b"<", b"{")) and host != CDN
                     or expected is not None and expected != len(data)):
                 raise ValueError("Invalid firmware response")
             return data
@@ -81,17 +96,32 @@ async def start(directory, public_origin, token, port=8765):
     downloads = asyncio.Semaphore(2)
 
     async def route(connection, request):
-        if request.path.startswith("/xota/"):
-            path = request.path[len("/xota"):]
+        if request.path.startswith(("/xota/", "/resource/")):
+            image = request.path.startswith("/xota/")
+            if image:
+                host, path = CDN, request.path[len("/xota"):]
+                allowed = IMAGE_PATH.fullmatch(path)
+            else:
+                host, _, tail = request.path[len("/resource/"):].partition("/")
+                path = "/" + tail
+                allowed = host in RESOURCES and RESOURCES[host].fullmatch(path)
+                query = request.headers.get_all("X-EInkXT-Query")
+                if query:
+                    if len(query) != 1 or not re.fullmatch(r"[!-~]{1,3072}", query[0]):
+                        return connection.respond(HTTPStatus.BAD_REQUEST, "Invalid query")
+                    path += "?" + query[0]
             auth = request.headers.get_all("X-EInkXT-Relay")
             if (len(auth) != 1 or not hmac.compare_digest(auth[0].encode(), token.encode())
-                    or CDN not in hosts or not IMAGE_PATH.fullmatch(path)):
+                    or host not in hosts or not allowed):
                 return connection.respond(HTTPStatus.FORBIDDEN, "Rejected")
             if downloads.locked():
                 return connection.respond(HTTPStatus.SERVICE_UNAVAILABLE, "Busy")
             async with downloads:
                 try:
-                    data = await asyncio.to_thread(download_image, path)
+                    if image:
+                        data = await asyncio.to_thread(download_image, path)
+                    else:
+                        data = await asyncio.to_thread(fetch_file, host, path)
                 except (OSError, ValueError, http.client.HTTPException):
                     return connection.respond(HTTPStatus.BAD_GATEWAY, "CDN unavailable")
             return Response(200, "OK", Headers({

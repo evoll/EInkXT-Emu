@@ -117,12 +117,18 @@ export function stockBridgeTarget(input, bridgeBase) {
 
 // Only send the session credential to the serving launcher, never to the CDN.
 export function privateImageTarget(target, relay, page = globalThis.location) {
-    if (!page || !relay || target.hostname !== 'fw.cdn-xteink.com' ||
-        target.search || target.hash || !stockXotaName(target)) return null;
+    if (!page || !relay || target.protocol !== 'https:' || target.username || target.password ||
+        target.port || target.hash) return null;
+    const firmware = target.hostname === 'fw.cdn-xteink.com' && !target.search && stockXotaName(target);
+    const resource = (target.hostname === 'private.cdn-xteink.com' &&
+        target.pathname.startsWith('/appstore/persist/listings/') && target.pathname.endsWith('/open.xtapp')) ||
+        (target.hostname === 'public.cdn-xteink.com' && target.pathname.startsWith('/fonts/system_default_') &&
+         /\.(ttf|xtsf)$/.test(target.pathname));
+    if (!firmware && !resource) return null;
     const endpoint = new URL(relay.url);
     endpoint.protocol = endpoint.protocol === 'wss:' ? 'https:' : 'http:';
     if (endpoint.origin !== page.origin || endpoint.pathname !== '/relay') return null;
-    return new URL('/xota' + target.pathname, page.origin);
+    return new URL((firmware ? '/xota' : '/resource/' + target.hostname) + target.pathname, page.origin);
 }
 
 export async function readStockXota(file, expectedName) {
@@ -139,6 +145,10 @@ export async function readStockXota(file, expectedName) {
 // Read a bounded whole response once; the firmware still authenticates and
 // installs the original image, and local ranges are slices of those bytes.
 export async function readStockBridgeImage(response) {
+    return readBridgeFile(response, true);
+}
+
+async function readBridgeFile(response, firmware) {
     if (response.status !== 200 || !response.body) {
         await response.body?.cancel().catch(() => {});
         throw new Error(`Stock CDN bridge returned ${response.status}`);
@@ -165,7 +175,7 @@ export async function readStockBridgeImage(response) {
         const body = new Uint8Array(size);
         let offset = 0;
         for (const part of parts) { body.set(part, offset); offset += part.byteLength; }
-        if (String.fromCharCode(...body.subarray(0, 4)) !== 'XOTA') {
+        if (firmware && String.fromCharCode(...body.subarray(0, 4)) !== 'XOTA') {
             throw new Error('Stock CDN bridge did not return an XOTA image');
         }
         return body.buffer;
@@ -791,6 +801,7 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
             imageTarget.protocol = 'https:';
             const privateImage = ['GET', 'HEAD'].includes(request.method) && !route
                 ? privateImageTarget(imageTarget, tlsRelay) : null;
+            const resource = privateImage?.pathname.startsWith('/resource/');
             const stockBridgeUrl = privateImage || (stockName ? stockBridgeTarget(target, stockBridge) : null);
             if (stockName && stockFile?.url === target.href) {
                 response = localDownloadResponse(stockFile.body, request, {
@@ -833,17 +844,18 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
                 if (bridge) {
                     try {
                         response = await fetchWithRetry(bridge, {method: 'GET',
-                            headers: new Headers(privateImage ? {'X-EInkXT-Relay': tlsRelay.token} : {}),
+                            headers: new Headers(privateImage ? {'X-EInkXT-Relay': tlsRelay.token,
+                                ...(resource && target.search ? {'X-EInkXT-Query': target.search.slice(1)} : {})} : {}),
                             signal: session.abort.signal, credentials: privateImage ? 'same-origin' : 'omit',
                             redirect: 'error'}, request.url);
-                        const image = await readStockBridgeImage(response);
+                        const image = await readBridgeFile(response, !resource);
                         if (session.abort.signal.aborted) throw session.abort.signal.reason;
                         bridgeFile = {url: target.href, body: image};
                         response = localDownloadResponse(image, request, {
                             'content-type': 'application/octet-stream'
                         });
                         bridgeUsed = true;
-                        log(`Browser Wi-Fi: official XOTA via ${privateImage ? 'private launcher' : 'project bridge'}: ${target.hostname}`);
+                        log(`Browser Wi-Fi: ${resource ? 'stock resource' : 'official XOTA'} via ${privateImage ? 'private launcher' : 'project bridge'}: ${target.hostname}`);
                     } catch (bridgeError) {
                         if (session.abort.signal.aborted) throw bridgeError;
                         log(`Browser Wi-Fi: stock bridge unavailable: ${bridgeError.message}`);
