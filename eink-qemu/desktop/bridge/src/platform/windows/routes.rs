@@ -76,6 +76,7 @@ fn validate(snapshot:&Snapshot,rows:&[NativeRoute],dhcp:&Dhcp)->Result<(),Bridge
         // Require independent lease gateway evidence and no configured gateway.
         if row.origin==0 && row.protocol==3 && row.destination=="0.0.0.0/0" && configured.enabled==1
             && row.metric==0 && dhcp.enabled && dhcp.manual_gateways.is_empty() && dhcp.gateways.contains(&row.next_hop){continue;}
+        println!("unsupported v4={} prefix_length={} origin={} protocol={} metric={} dhcp_enabled={} gateway_matches={} manual_configured={}",v4,row.destination.split('/').last().unwrap_or(""),row.origin,row.protocol,row.metric,dhcp.enabled,dhcp.gateways.contains(&row.next_hop),!dhcp.manual_gateways.is_empty());
         return Err(unsupported());
     }
     Ok(())
