@@ -13,6 +13,17 @@ HOSTS = frozenset({
     "public.cdn-xteink.com", "overseas-cdn-file.xteink.com",
     "overseas-static-file.xteink.com", "overseas-static-file.oss-ap-southeast-1.aliyuncs.com",
 })
+GITHUB_HOSTS = frozenset({
+    "github.com", "api.github.com", "raw.githubusercontent.com",
+    "release-assets.githubusercontent.com", "objects.githubusercontent.com",
+})
+
+
+def managed_hosts(env):
+    # A private relay's permission alone must never expose GitHub publicly.
+    return HOSTS | GITHUB_HOSTS if env.get("MANAGED_GITHUB") == "1" else HOSTS
+
+
 LIMITS = dict(compression=None, max_size=65536, max_queue=8, open_timeout=10,
               close_timeout=3)
 
@@ -30,7 +41,7 @@ async def copy(source, destination, ack=False):
         await destination.send(frame)
 
 
-async def bridge(client, endpoint, secret, origin):
+async def bridge(client, endpoint, secret, origin, hosts=HOSTS):
     tasks = []
     try:
         if client.request.path != "/managed/":
@@ -41,7 +52,7 @@ async def bridge(client, endpoint, secret, origin):
         hello = json.loads(raw)
         host = hello.get("host")
         # A tab nonce identifies the protocol only. Access control is at the edge.
-        if (host not in HOSTS or hello.get("flow") != 1 or
+        if (host not in hosts or hello.get("flow") != 1 or
                 not re.fullmatch(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", hello.get("token", ""))):
             raise ValueError("invalid destination")
         async with Direct(endpoint, origin=origin, proxy=None, **LIMITS) as upstream:
@@ -85,6 +96,7 @@ def settings(env):
 
 async def main():
     endpoint, secret, origin = settings(os.environ)
+    hosts = managed_hosts(os.environ)
     limit = asyncio.Semaphore(12)
 
     async def handler(client):
@@ -92,7 +104,7 @@ async def main():
             await client.close(code=1013, reason="Busy")
             return
         async with limit:
-            await bridge(client, endpoint, secret, origin)
+            await bridge(client, endpoint, secret, origin, hosts)
 
     async with serve(handler, "127.0.0.1", 8766, origins=[origin], **LIMITS):
         await asyncio.Future()

@@ -70,7 +70,7 @@ HTTP routes (see below).
 
 ## Browser
 
-Open **Network settings** beside Wi-Fi. **Use an end-to-end TLS relay** and **Use built-in relay** start checked on the hosted web build. The managed route supports the Xteink allowlist. For GitHub downloads use browser Fetch or a suitable custom relay. For a custom relay, clear **Use built-in relay** and enter the `wss://` endpoint
+Open **Network settings** beside Wi-Fi. **Use an end-to-end TLS relay** and **Use built-in relay** start checked on the hosted web build. The managed route supports the Xteink allowlist. GitHub downloads require the [CrossPoint option](MANAGED.md#crosspoint-updates) on the managed gateway, browser Fetch or a suitable custom relay. For a custom relay, clear **Use built-in relay** and enter the `wss://` endpoint
 and a 32–256 character printable ASCII access token (no spaces), then Start.
 The settings are kept only in the open page; turn the checkbox off to return to
 browser Fetch. Autofilled fields do not enable the relay. If an explicitly
