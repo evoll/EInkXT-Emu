@@ -52,6 +52,9 @@ class StockBrowser:
                 // HMP errors may contain arbitrary text. Retain only the
                 // classification; do not write raw monitor output to artifacts.
                 const clean = line.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '').trim();
+                const rtc = clean.match(/^(?:0x)?0*(60008018|6000803c|6003100c|60031014):\s*(?:0x)?([0-9a-f]{8})$/i);
+                if (rtc) record('sleep-register', {register:rtc[1], value:rtc[2]});
+                if (/^VM status: (running|paused|suspended)/.test(clean)) record('state',clean.slice(0,20));
                 const pin = clean.match(/^(?:0x)?0*(6000403c|60008424):\s*(?:0x)?([0-9a-f]{8})$/i);
                 if (pin) {
                     const bit = pin[1] === '6000403c' ? 8 : 18;
@@ -452,6 +455,14 @@ class StockBrowser:
                 self.page.wait_for_timeout(5000)
                 fresh, _, fresh_text = self.snapshot("xtos-language-guard")
                 if not self.xtos_language_ready(fresh, fresh_text):
+                    continue
+                if attempts == 2 and 'DSLEEP' not in self.console() and getattr(self, "input_frame", None):
+                    self.input_frame.evaluate("() => {for (const reg of ['60008018','6000803c','6003100c','60031014']) window.command('xp /1wx 0x'+reg); window.command('info status')}")
+                    self.page.wait_for_timeout(1200)
+                    print("XTOS: testing power wake after missed taps", flush=True)
+                    self.key("Power", hold_ms=450)
+                    self.page.wait_for_timeout(7000)
+                    attempts += 1
                     continue
                 if attempts == 4 and getattr(self, "input_frame", None):
                     # Control experiment: QEMU's native input handler releases
