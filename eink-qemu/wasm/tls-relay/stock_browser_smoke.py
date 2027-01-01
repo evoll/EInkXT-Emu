@@ -449,7 +449,7 @@ class StockBrowser:
                 # pointer presses on the slower Actions runner. Wait for
                 # a stable frame, then retry with bounded real holds,
                 # alternating the public pointer and keyboard paths.
-                self.page.wait_for_timeout(2200)
+                self.page.wait_for_timeout(5000)
                 fresh, _, fresh_text = self.snapshot("xtos-language-guard")
                 if not self.xtos_language_ready(fresh, fresh_text):
                     continue
