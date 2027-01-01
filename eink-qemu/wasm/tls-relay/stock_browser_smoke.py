@@ -91,6 +91,9 @@ class StockBrowser:
 
     def snapshot(self, step):
         if "Guru Meditation" in self.console():
+            self.page.wait_for_timeout(30000)
+            self.canvas.screenshot(path=str(self.evidence / "after-panic.png"))
+            print("Panel after guest restart:", self.page.locator("#console").inner_text().count("ESP-ROM:"), flush=True)
             raise RuntimeError("Firmware panic observed in " + step)
         self.sequence += 1
         stem = self.evidence / f"{self.sequence:03d}-{step}"
@@ -834,6 +837,9 @@ def main():
             # firmware itself. Panel captures contain only the guest display.
             try:
                 (args.evidence / "guest-console.log").write_text(smoke.console(), encoding="utf-8")
+                for line in smoke.console().splitlines():
+                    if re.match(r"^(?:PC +: 0x|EXCVADDR: 0x|ELF file SHA256: |rst:0x|Host not enabled|Guru Meditation)", line):
+                        print(line[:96], flush=True)
             except Exception:
                 pass
             try:
