@@ -1081,7 +1081,7 @@ export async function boot(backend: Backend) {
     panel: async (panel) => { if (await save({ panel }) && firmware) void start(); },
     option: (option, on) => void save({ [option]: on }),
     wifiMode: async (wifiMode) => {
-      if (await save({ wifiMode }) && wifiMode === 'bridge' && api.bridge) await manageBridge(button('flash'));
+      if (await save({ wifiMode }) && wifiMode === 'bridge' && api.bridge) await manageBridge(button('network'));
     },
     manageBridge: trigger => void manageBridge(trigger),
     chooseElf: async () => {

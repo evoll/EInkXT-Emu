@@ -156,7 +156,7 @@ export function paintSetup(next: Setup | null, nextIdle: boolean) {
   }
 
   for (const input of document.querySelectorAll<HTMLInputElement>('#setup-relay input')) {
-    input.disabled = !idle;
+    input.disabled = !idle || input.dataset.unavailable === 'true';
   }
 
   // Recent firmware, the chosen one marked.
@@ -186,9 +186,20 @@ function open(show: boolean) {
   card.hidden = !show;
   chip.setAttribute('aria-expanded', String(show));
   // The card takes focus, so Tab reaches its controls and Escape closes it.
-  if (show) card.focus({ preventScroll: true });
+  if (show) { showNetwork(false); card.focus({ preventScroll: true }); }
 }
-export const closeSetup = () => open(false);
+const networkButton = $<HTMLButtonElement>('network');
+const networkCard = $('network-card');
+function showNetwork(show: boolean) {
+  networkCard.hidden = !show;
+  networkButton.setAttribute('aria-expanded', String(show));
+  if (show) {
+    open(false);
+    networkCard.focus({preventScroll: true});
+  }
+}
+networkButton.addEventListener('click', () => showNetwork(networkCard.hidden));
+export const closeSetup = () => { open(false); showNetwork(false); };
 
 export function attachSetup(next: SetupHandlers) {
   handlers = next;
@@ -196,10 +207,16 @@ export function attachSetup(next: SetupHandlers) {
 
 chip.addEventListener('click', () => open(card.hidden));
 document.addEventListener('pointerdown', (event) => {
+  if (!networkCard.hidden && !(event.target as Element).closest('.network-option')) showNetwork(false);
   if (!card.hidden && !(event.target as Element).closest('.setup')) open(false);
 });
 document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && !card.hidden) {
+  if (event.key === 'Escape' && !networkCard.hidden) {
+    event.preventDefault();
+    showNetwork(false);
+    networkButton.focus();
+    event.stopPropagation();
+  } else if (event.key === 'Escape' && !card.hidden) {
     event.preventDefault();
     open(false);
     chip.focus();
@@ -222,10 +239,8 @@ $('setup-wifi')?.addEventListener('click', (event) => {
   }
 });
 $('setup-bridge-manage')?.addEventListener('click', () => {
-  open(false);
-  // The card's button is hidden while setup is open; focus must return to
-  // its visible opener when the dialog closes.
-  handlers?.manageBridge?.(chip);
+  showNetwork(false);
+  handlers?.manageBridge?.(networkButton);
 });
 $('setup-recent').addEventListener('click', (event) => {
   const b = (event.target as Element).closest<HTMLButtonElement>('[data-path]');

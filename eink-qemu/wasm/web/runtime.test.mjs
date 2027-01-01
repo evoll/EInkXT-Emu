@@ -69,7 +69,12 @@ test('new pixels on the canvas tell the page; repaints and blank frames do not',
     const drawn = screens();
     ctx.putImageData(frame(255, 5), 0, 0); flush();
     assert.equal(screens(), drawn);
+    let resets = 0;
+    context.window.Module = {browserNetwork: {reset() { resets++; }}};
+    context.output('rst:0xc');
+    assert.equal(resets, 0);
     context.output('ESP-ROM:esp32s3-20210327');
+    assert.equal(resets, 1);
     ctx.putImageData(frame(255, 5), 0, 0); flush();
     assert.equal(screens(), drawn + 1);
 });
@@ -332,4 +337,31 @@ test('Back aliases and modifier changes cannot release or stick a guest key', ()
     event('keydown', 'Enter', false);
     event('keyup', 'Enter', true);
     assert.ok(result().endsWith('qom-set /machine/x4classic-keys confirm true\nqom-set /machine/x4classic-keys confirm false\n'));
+});
+
+test('only committed, unchanged MEMFS cards skip autosave copies', async () => {
+    const messages = [], listeners = {}, origin = 'http://localhost';
+    const parent = {postMessage: m => messages.push(m)};
+    const ops = {write: () => 512}, node = {stream_ops: ops};
+    const FS = {lookupPath: () => ({node}), readFile: () => new Uint8Array(512)};
+    const ctx = vm.createContext({window: {addEventListener: (k, fn) => { listeners[k] = fn; }},
+        Module: {FS}, parent, location: {origin}, TextDecoder,
+        document: {querySelector: () => ({}), addEventListener() {}}});
+    vm.runInContext(readFileSync(new URL('./runtime.js', import.meta.url), 'utf8'), ctx);
+    ctx.whilePaused = fn => fn();
+    ctx.trackCard(FS);
+    const save = () => { ctx.snapshot('autosave'); return messages.pop(); };
+    const ack = version => listeners.message({origin, source: parent, data: {type: 'sd-saved', version}});
+    assert.equal(save().type, 'snapshot');
+    assert.equal(save().type, 'snapshot');
+    await ack(0);
+    assert.equal(save().type, 'autosave-idle');
+    assert.equal(node.stream_ops.write(), 512);
+    assert.notEqual(node.stream_ops, ops);
+    await ack(0);
+    assert.equal(save().version, 1);
+    await ack(1);
+    assert.equal(save().type, 'autosave-idle');
+    ctx.snapshot('stop');
+    assert.equal(messages.pop().bytes.length, 512);
 });
