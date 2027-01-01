@@ -8,3 +8,32 @@ Use a **separate edge host** if the upstream address must stay private. A browse
 4. Use **Network settings → Test connection to Xteink**, then test an actual update. The probe checks the transport only. The firmware verifies the server certificate. Avoid debug frame logging and rotate any private credentials previously published.
 
 Run `python -m unittest discover -s eink-qemu/wasm/tls-relay` from the repository root. The adapter tests use loopback sockets and a simulated upstream.
+
+## Existing VPS behind a tunnel
+
+The web build selects `wss://relay.awg-home.ru/managed/` when the user enables the built-in service. Route that exact path to the adapter below. DNS alone does not connect this path to the adapter. Keep the token-authenticated custom relay on its original path.
+
+A managed tunnel can provide the separate public edge while the adapter runs on the VPS alongside the original relay. Keep both services bound to loopback. Do not publish a DNS-only record pointing at the VPS. The one public hostname for the tunnel is visible to the client.
+
+For the systemd layout in the README, first verify that the existing relay is working and its environment file is root-only. The local adapter reads RELAY_TOKEN and RELAY_PORT from that same file. It cannot forward that token to a configurable host. Leave MANAGED_UPSTREAM and MANAGED_TOKEN unset. Use a single MANAGED_ORIGIN matching an allowed RELAY_ORIGINS entry if the default Pages origin is unsuitable.
+
+```sh
+sudo install -m 644 managed_gateway.py /opt/einkxt-relay/
+sudo install -m 644 einkxt-managed.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now einkxt-managed.service
+sudo systemctl status einkxt-managed.service
+```
+
+For Cloudflare Tunnel configure a published application route for the chosen hostname with HTTP service `http://127.0.0.1:8766`. Preserve the path `/managed/`. Apply WebSocket upgrade rate limits at the edge before exposing it. Keep the existing private service separate. Test the public route from the allowed site before advertising availability. To remove the adapter, remove the public route and run `sudo systemctl disable --now einkxt-managed.service`. The original relay remains available.
+
+## Existing HTTPS host with Nginx
+
+The Pages build uses `wss://relay.awg-home.ru/managed/`. Pointing a DNS record directly at a VPS exposes its IP. Use the tunnel option above if the origin must be private. A direct deployment requires a valid TLS certificate for the public hostname. The permanent token stays in the server environment. A public adapter still needs abuse controls.
+
+1. Install the local adapter with the systemd instructions above. Leave the existing private listener and its token in place. The private service must allow the Pages origin and Xteink hosts.
+2. Copy `nginx-managed-limits.conf` and `nginx-managed-location.conf` to `/etc/nginx/snippets/`. Include the limits file once in the Nginx `http` block. Include the location file inside the matching HTTPS `server` block. Keep the existing private location. The public path must preserve the trailing slash and reach port 8766. The private path uses port 8765 and requires a user-provided token.
+3. Validate with `sudo nginx -t && sudo systemctl reload nginx`. The example limits each client IP to six concurrent connections and two upgrades per second with a burst allowance of twelve. Behind an edge proxy configure trusted client IP handling first or enforce limits at the edge.
+4. To roll back, remove both includes, validate and reload Nginx, then stop the adapter. The original private relay can still be selected using Custom in Network settings.
+
+The opt-in integration check runs a temporary Nginx instance and both WebSocket services on loopback with a test certificate and a fake destination. Run `EINKXT_TEST_NGINX=1 python -m unittest test_nginx_managed` from this directory on Linux with Nginx, OpenSSL and the pinned Python dependencies installed. No public host is contacted.
