@@ -265,20 +265,29 @@ class StockBrowser:
     def setup(self):
         def home(text):
             return "bookshelf" in text and "settings" in text
-        for _ in range(16):
+        deadline = time.monotonic() + 390
+        while time.monotonic() < deadline:
             image, _, text = self.wait_screen(
                 "first-boot", lambda t: home(t) or
                 ("language" in t and "english" in t) or
-                "first use" in t or "scan to open" in t or
+                "system update" in t or "first use" in t or "scan to open" in t or
                 "scan to set up" in t or "quick start" in t or "hold back to skip" in t or ("wi-fi" in t and "scan" in t and "history" in t),
                 timeout=150,
             )
             if home(text):
                 return
+            if "system update" in text:
+                if "system busy" in text:
+                    print("First network check reported busy", flush=True)
+                if "skip" in text and "checking" not in text:
+                    self.key("Back", hold_ms=450)
+                else:
+                    self.page.wait_for_timeout(3000)
+                continue
             if "language" in text and "english" in text:
                 confirmation = self.language_confirmation(image)
                 if confirmation == "confirm":
-                    self.key("Confirm")
+                    self.key("Confirm", hold_ms=450)
                 elif confirmation == "cancel":
                     self.key("Down")
                 elif self.factory_overlay(image):
@@ -302,7 +311,10 @@ class StockBrowser:
                     # Never confirm a menu when the overlay status is uncertain.
                     self.page.wait_for_timeout(2000)
             elif "wi-fi" in text and "scan" in text and "history" in text and "back" in text:
-                self.key("Back")
+                if "connecting" in text or "scanning" in text:
+                    self.page.wait_for_timeout(4000)
+                else:
+                    self.key("Back", hold_ms=450)
             elif ("quick start" in text or "hold back to skip" in text) and "hold back" in text and "skip" in text:
                 self.key("Back", hold_ms=2500)
             elif "scan to set up" in text and "skip" in text:
@@ -572,7 +584,7 @@ class StockBrowser:
                 raise RuntimeError("Unexpected XTOS row after Wi-Fi setup")
         else:
             raise RuntimeError("XTOS upgrade row not selected")
-        deadline = time.monotonic() + 360
+        deadline = time.monotonic() + 600
         negative = re.compile(r"update failed|check failed|connection failed|check the network")
         joined = confirmed = conversion_started = start_pressed = False
         while time.monotonic() < deadline:
