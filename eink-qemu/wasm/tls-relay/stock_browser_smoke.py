@@ -361,6 +361,8 @@ class StockBrowser:
             elif ("quick start" in text or "hold back to skip" in text) and "hold back" in text and "skip" in text:
                 self.key("Back", hold_ms=2500)
             elif "scan to set up" in text and "skip" in text:
+                # Let the QR screen finish rendering before leaving pairing.
+                self.page.wait_for_timeout(5000)
                 self.key("Confirm")
                 self.wait_screen("entering-scanner", lambda t: "history" in t and "scan" in t or "system update" in t, timeout=60)
                 self.page.wait_for_timeout(3500)
