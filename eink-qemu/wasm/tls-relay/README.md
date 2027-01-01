@@ -1,5 +1,7 @@
 # Optional TLS relay deployment
 
+For a separate public edge with server-side credentials see [Managed relay](MANAGED.md).
+
 This directory contains the relay, dependency pin, systemd service, environment
 example and an Nginx location. The relay forwards TLS bytes to explicitly
 allowlisted public hosts on port 443. It does not decrypt guest traffic.

@@ -365,3 +365,17 @@ test('only committed, unchanged MEMFS cards skip autosave copies', async () => {
     ctx.snapshot('stop');
     assert.equal(messages.pop().bytes.length, 512);
 });
+
+test('guest boot banners clear network state without a UI reset', () => {
+    let resets = 0;
+    const window = {addEventListener() {}, Module: {browserNetwork: {reset() { ++resets; }}}};
+    const context = vm.createContext({window, TextDecoder, clearTimeout() {},
+        parent: {postMessage() {}}, location: {origin: 'http://localhost'},
+        document: {querySelector: () => ({}), addEventListener() {}}});
+    vm.runInContext(readFileSync(new URL('./runtime.js', import.meta.url), 'utf8'), context);
+    context.output('ESP-ROM:esp32s3-20210327');
+    context.output('entry 0x403c8898');
+    assert.equal(resets, 1);
+    context.output('ESP-ROM:esp32s3-20210327');
+    assert.equal(resets, 2);
+});
