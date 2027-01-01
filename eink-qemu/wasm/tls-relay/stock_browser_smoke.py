@@ -379,8 +379,8 @@ class StockBrowser:
     @classmethod
     def xtos_wifi_ok(cls, image, text):
         return (cls.xtos_empty_wifi_keyboard(image, text)
-                and ImageStat.Stat(image.crop((418, 1175, 425, 1248))).mean[0] < 120
-                and ImageStat.Stat(image.crop((527, 1175, 534, 1248))).mean[0] < 120
+                and min(ImageStat.Stat(image.crop((a, 1175, a+3, 1248))).mean[0] for a in range(414, 428)) < 110
+                and min(ImageStat.Stat(image.crop((a, 1175, a+3, 1248))).mean[0] for a in range(523, 537)) < 110
                 and cls.read_label(image, (430, 1180, 520, 1244)) == "ok")
 
     @staticmethod
@@ -494,10 +494,10 @@ class StockBrowser:
             if self.xtos_wifi_ok(image, text):
                 self.key("Confirm")
                 break
-            if (ImageStat.Stat(image.crop((226, 1175, 233, 1248))).mean[0] < 120
-                    and ImageStat.Stat(image.crop((362, 1175, 369, 1248))).mean[0] < 120):
+            if (min(ImageStat.Stat(image.crop((a, 1175, a+3, 1248))).mean[0] for a in range(222, 236)) < 110
+                    and min(ImageStat.Stat(image.crop((a, 1175, a+3, 1248))).mean[0] for a in range(358, 372)) < 110):
                 self.key("Right")
-            elif any(ImageStat.Stat(image.crop((266, y, 274, y + 65))).mean[0] < 120
+            elif any(min(ImageStat.Stat(image.crop((a, y, a+3, y+65))).mean[0] for a in range(261, 277)) < 110
                      for y in (885, 985, 1085)):
                 self.key("Down")
             else:
@@ -751,6 +751,7 @@ def main():
                 assert page.locator("#setup-relay-url").is_visible()
                 page.keyboard.press("Escape")
                 assert not page.locator("#network-card").is_visible()
+            page.set_viewport_size({"width": 1500, "height": 1000})
             page.locator("#flash").click()
             if not page.locator("#setup-relay-enabled").is_checked() or token in page.url:
                 raise RuntimeError("The launch link did not import the private relay")
