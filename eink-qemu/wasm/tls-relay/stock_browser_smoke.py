@@ -280,6 +280,15 @@ class StockBrowser:
             )
             if home(text):
                 return
+            if ("history" in text and "scan" in text and "switch" in text and "wi-fi" in text
+                    and "picsimlabwifi" not in text and "scanning" not in text
+                    and ImageStat.Stat(image.crop((817,280,829,293))).mean[0] > 170
+                    and ImageStat.Stat(image.crop((859,280,872,293))).mean[0] < 80
+                    and ImageStat.Stat(image.crop((440,270,515,295))).mean[0] < 80):
+                print("Wi-Fi switch selected and off; enabling it", flush=True)
+                self.key("Confirm")
+                self.page.wait_for_timeout(5500)
+                continue
             if "history" in text and "picsimlabwifi" in text and "test2.4g" in text and "scan" not in text:
                 self.key("Back", hold_ms=450)
                 self.page.wait_for_timeout(3500)
