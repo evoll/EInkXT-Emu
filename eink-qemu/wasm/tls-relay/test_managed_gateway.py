@@ -21,6 +21,9 @@ class GatewayTest(unittest.IsolatedAsyncioTestCase):
             gateway.settings(dict(MANAGED_TOKEN="x" * 64, MANAGED_UPSTREAM="ws://other.invalid"))
 
     async def test_flow_and_destinations(self):
+        hosts = gateway.managed_hosts({"RELAY_HOSTS": "github.com"})
+        self.assertEqual(hosts, gateway.HOSTS)
+        self.assertEqual(gateway.managed_hosts({"MANAGED_GITHUB": "0"}), hosts)
         requests = []
         ack = asyncio.Event()
         origin = "https://evoll.github.io"
@@ -34,7 +37,7 @@ class GatewayTest(unittest.IsolatedAsyncioTestCase):
                 ack.set()
 
         async def edge(ws):
-            await gateway.bridge(ws, endpoint, secret, origin)
+            await gateway.bridge(ws, endpoint, secret, origin, hosts)
 
         async with serve(upstream, "127.0.0.1", 0, origins=[origin]) as server, \
                    serve(edge, "127.0.0.1", 0) as front:
@@ -55,6 +58,25 @@ class GatewayTest(unittest.IsolatedAsyncioTestCase):
                 await ws.send('{"ack":1}')
                 await asyncio.wait_for(ack.wait(), 2)
             self.assertEqual(requests, [dict(hello, token=secret)])
+
+            hosts = gateway.managed_hosts({"MANAGED_GITHUB": "1"})
+            for host in ("github.com.invalid", "user.github.io", "api.github.com:443", "127.0.0.1"):
+                async with connect(url, proxy=None) as ws:
+                    await ws.send(json.dumps(dict(hello, host=host)))
+                    with self.assertRaises(ConnectionClosedError):
+                        await ws.recv()
+            self.assertEqual(len(requests), 1)
+            for host in ("api.github.com", "github.com", "release-assets.githubusercontent.com",
+                         "objects.githubusercontent.com", "raw.githubusercontent.com", hello["host"]):
+                ack.clear()
+                async with connect(url, proxy=None) as ws:
+                    await ws.send(json.dumps(dict(hello, host=host)))
+                    self.assertEqual(await ws.recv(), '{"ready":true,"flow":1}')
+                    self.assertEqual(requests[-1], dict(hello, host=host, token=secret))
+                    await ws.send(b"opaque")
+                    self.assertEqual(await ws.recv(), b"opaque")
+                    await ws.send('{"ack":1}')
+                    await asyncio.wait_for(ack.wait(), 2)
 
     async def test_redirect_is_never_followed(self):
         error = ValueError()
