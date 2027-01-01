@@ -267,7 +267,7 @@ class StockBrowser:
             return "bookshelf" in text and "settings" in text
         deadline = time.monotonic() + 390
         while time.monotonic() < deadline:
-            image, _, text = self.wait_screen(
+            image, labels, text = self.wait_screen(
                 "first-boot", lambda t: home(t) or
                 ("language" in t and "english" in t) or
                 ("history" in t and "picsimlabwifi" in t and "test2.4g" in t) or "system update" in t or "first use" in t or "scan to open" in t or
@@ -317,8 +317,15 @@ class StockBrowser:
             elif "wi-fi" in text and "scan" in text and "history" in text and "back" in text:
                 if "connecting" in text or "scanning" in text:
                     self.page.wait_for_timeout(4000)
+                elif "picsimlabwifi" in text:
+                    if self.selected(image, labels, "picsimlabwifi"):
+                        self.key("Confirm")
+                        self.page.wait_for_timeout(6500)
+                    else:
+                        self.key("Down")
+                        self.page.wait_for_timeout(1900)
                 else:
-                    self.key("Back", hold_ms=450)
+                    self.page.wait_for_timeout(3000)
             elif ("quick start" in text or "hold back to skip" in text) and "hold back" in text and "skip" in text:
                 self.key("Back", hold_ms=2500)
             elif "scan to set up" in text and "skip" in text:
