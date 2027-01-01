@@ -130,5 +130,6 @@ export interface Backend {
 
   watchDrops(handlers: DropHandlers): Promise<void>;
   /** Opens a project link outside the page; absent where the browser does that itself. */
+  stageRelease?(tag: string, run: number): Promise<string>;
   openUrl?(url: string): Promise<void>;
 }
