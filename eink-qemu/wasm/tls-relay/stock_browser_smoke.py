@@ -749,6 +749,11 @@ class StockBrowser:
                               r"end-to-end TLS via configured relay for ([A-Za-z0-9.-]+)", console)))}
                 (self.evidence / "result.json").write_text(json.dumps(result, indent=2) + "\n")
                 print(json.dumps(result), flush=True)
+                if getattr(self, "recovered", False):
+                    if not re.search(r"up.to.date", text) or "20261229" not in text:
+                        raise RuntimeError("Recovered guest version or update state unverified")
+                    print("Confirmed post-recovery Licorice 20261229 update check", flush=True)
+                    return
                 if at_about:
                     if "Guru Meditation" in console:
                         raise RuntimeError("Firmware panic observed")
