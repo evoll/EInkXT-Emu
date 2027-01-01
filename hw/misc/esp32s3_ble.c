@@ -123,6 +123,10 @@ static void ble_write(void *opaque, hwaddr addr, uint64_t value, unsigned size)
                 timer_del(&s->timer);
                 timer_del(&s->sleep_timer);
                 s->pending = s->scheduled = s->event = 0;
+                /* A controller restart must permit a fresh transition
+                 * from disabled to wake-only. Flush the pending event
+                 * without disabling the configured event FIFO. */
+                s->regs[R_INT_ENABLE / 4] = 0;
                 ble_update_irq(s);
             }
             break;
@@ -130,6 +134,10 @@ static void ble_write(void *opaque, hwaddr addr, uint64_t value, unsigned size)
             /* The low-power counter is not modeled. When the driver enters
              * wake-only mode from a disabled mask, bound sleep to 25 ms of
              * virtual time. A software wake or clock correction cancels it. */
+            if (value == s->regs[R_INT_ENABLE / 4]) {
+                /* A repeated mask write is not a new sleep transition. */
+                return;
+            }
             timer_del(&s->sleep_timer);
             if (value == IRQ_WAKE && !s->regs[R_INT_ENABLE / 4]) {
                 timer_mod_ns(&s->sleep_timer,
