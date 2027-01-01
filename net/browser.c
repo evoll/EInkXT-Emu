@@ -38,26 +38,36 @@ static void browser_poll(void *opaque)
 {
     NetBrowserState *s = opaque;
     uint8_t buf[BROWSER_FRAME_MAX];
-    bool connected = MAIN_THREAD_EM_ASM_INT({
-        return Module.browserNetwork.connected;
-    });
-
-    if (connected != s->connected) {
-        s->connected = connected;
-        s->nc.link_down = !connected;
-        info_report("Browser Wi-Fi %s", connected ? "connected" :
-                    "disconnected; stop and start the emulator to reconnect");
-    }
-    for (int i = 0; connected && i < 64 && qemu_can_send_packet(&s->nc); i++) {
+    /*
+     * MAIN_THREAD_EM_ASM_INT synchronously proxies to the browser thread.
+     * Sample link state and dequeue in the same trip, including idle polls.
+     * Never consume a frame while the guest is paused or backpressured.
+     */
+    for (int i = 0; i < 64; i++) {
+        int ready = qemu_can_send_packet(&s->nc);
         int len = MAIN_THREAD_EM_ASM_INT({
+            if (!Module.browserNetwork.connected) {
+                return -1;
+            }
+            if (!$1) {
+                return 0;
+            }
             const packet = Module.browserNetwork.take();
             if (!packet) {
                 return 0;
             }
             HEAPU8.set(packet, Number($0));
             return packet.length;
-        }, buf);
-        if (!len) {
+        }, buf, ready);
+        bool connected = len >= 0;
+
+        if (connected != s->connected) {
+            s->connected = connected;
+            s->nc.link_down = !connected;
+            info_report("Browser Wi-Fi %s", connected ? "connected" :
+                        "disconnected; stop and start the emulator to reconnect");
+        }
+        if (len <= 0) {
             break;
         }
         qemu_send_packet(&s->nc, buf, len);
