@@ -35,6 +35,20 @@ class WifiHarness(boot.StockBootHarness):
 
 
 class WifiDMA(WifiHarness):
+    def test_idf_wifi_mac_reset_before_cpu_restart(self):
+        reset = 0x60026018  # SYSCON_WIFI_RST_EN_REG
+        for _ in range(2):
+            self.link_rx(DESC)
+            self.post(bytes(4095))
+            self.write(reset, 1 << 1)
+            self.assertEqual(self.read(WIFI + 0x88), DESC)
+            self.assertTrue(self.read(WIFI + 0xc3c) & 0x80)
+            self.write(reset, self.read(reset) | (1 << 2))
+            self.assertEqual(self.read(reset), 6)
+            self.write(reset, 0)
+            self.assertEqual(self.read(WIFI + 0x88), 0)
+            self.assertEqual(self.read(WIFI + 0xc3c), 0)
+
     def test_reset_clears_pending_dma_interrupt(self):
         self.post(bytes(4095))
         self.assertTrue(self.read(WIFI + 0xc3c) & 0x80)

@@ -11,6 +11,8 @@ Run `python -m unittest discover -s eink-qemu/wasm/tls-relay` from the repositor
 
 ## Existing VPS behind a tunnel
 
+The web build selects `wss://relay.awg-home.ru/managed/` when the user enables the built-in service. Route that exact path to the adapter below. DNS alone does not connect this path to the adapter. Keep the token-authenticated custom relay on its original path.
+
 A managed tunnel can provide the separate public edge while the adapter runs on the VPS alongside the original relay. Keep both services bound to loopback. Do not publish a DNS-only record pointing at the VPS. The one public hostname for the tunnel is visible to the client.
 
 For the systemd layout in the README, first verify that the existing relay is working and its environment file is root-only. The local adapter reads RELAY_TOKEN and RELAY_PORT from that same file. It cannot forward that token to a configurable host. Leave MANAGED_UPSTREAM and MANAGED_TOKEN unset. Use a single MANAGED_ORIGIN matching an allowed RELAY_ORIGINS entry if the default Pages origin is unsuitable.
