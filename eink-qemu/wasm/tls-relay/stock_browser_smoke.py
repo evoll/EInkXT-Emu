@@ -87,6 +87,8 @@ class StockBrowser:
         return self.page.locator("#console").inner_text().replace(self.token, "[redacted]")
 
     def snapshot(self, step):
+        if "Guru Meditation" in self.console():
+            raise RuntimeError("Firmware panic observed in " + step)
         self.sequence += 1
         stem = self.evidence / f"{self.sequence:03d}-{step}"
         raw = self.canvas.screenshot(timeout=15000)
@@ -626,7 +628,7 @@ class StockBrowser:
                         self.key("Confirm")
                         confirmed = True
                         break
-            elif ("system update successful" in text or
+            elif ((confirmed and conversion_started and "language" in text and "english" in text) or "system update successful" in text or
                   ("bookshelf" in text and "settings" in text)):
                 self.page.wait_for_timeout(10000)
                 self.setup()
