@@ -281,7 +281,8 @@ class StockBrowser:
             if home(text):
                 return
             if ("history" in text and "scan" in text and "switch" in text and "wi-fi" in text
-                    and "picsimlabwifi" not in text and "scanning" not in text
+                    and "picsimlabwifi" not in text and "scanning" not in text and "2.4g" not in text
+                    and ImageStat.Stat(image.crop((840,280,850,293))).mean[0] < 80
                     and ImageStat.Stat(image.crop((817,280,829,293))).mean[0] > 170
                     and ImageStat.Stat(image.crop((859,280,872,293))).mean[0] < 80
                     and ImageStat.Stat(image.crop((440,270,515,295))).mean[0] < 80):
