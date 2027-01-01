@@ -270,12 +270,16 @@ class StockBrowser:
             image, _, text = self.wait_screen(
                 "first-boot", lambda t: home(t) or
                 ("language" in t and "english" in t) or
-                "system update" in t or "first use" in t or "scan to open" in t or
+                ("history" in t and "picsimlabwifi" in t and "test2.4g" in t) or "system update" in t or "first use" in t or "scan to open" in t or
                 "scan to set up" in t or "quick start" in t or "hold back to skip" in t or ("wi-fi" in t and "scan" in t and "history" in t),
                 timeout=150,
             )
             if home(text):
                 return
+            if "history" in text and "picsimlabwifi" in text and "test2.4g" in text and "scan" not in text:
+                self.key("Back", hold_ms=450)
+                self.page.wait_for_timeout(3500)
+                continue
             if "system update" in text:
                 if "system busy" in text:
                     print("First network check reported busy", flush=True)
@@ -319,6 +323,7 @@ class StockBrowser:
                 self.key("Back", hold_ms=2500)
             elif "scan to set up" in text and "skip" in text:
                 self.key("Confirm")
+                self.page.wait_for_timeout(5500)
             elif "first use" in text or "scan to open" in text:
                 self.key("Back")
             else:
@@ -766,6 +771,7 @@ def main():
                 page.keyboard.press("Escape")
                 assert not page.locator("#network-card").is_visible()
             page.set_viewport_size({"width": 1500, "height": 1000})
+            assert page.locator('meta[name="einkxt-gateway"]').count() == 0
             page.locator("#flash").click()
             if not page.locator("#setup-relay-enabled").is_checked() or token in page.url:
                 raise RuntimeError("The launch link did not import the private relay")
