@@ -10,6 +10,16 @@ import managed_gateway as gateway
 
 
 class GatewayTest(unittest.IsolatedAsyncioTestCase):
+    def test_local_token_cannot_be_forwarded_to_an_external_host(self):
+        env = dict(MANAGED_LOCAL="1", RELAY_TOKEN="a" * 64)
+        self.assertEqual(gateway.settings(env)[:2], ("ws://127.0.0.1:8765/", "a" * 64))
+        for override in [dict(RELAY_PORT="8766"), dict(RELAY_PORT="8765@other"),
+                         dict(MANAGED_UPSTREAM="wss://other.invalid/"), dict(RELAY_TOKEN="")]:
+            with self.assertRaises(SystemExit):
+                gateway.settings(env | override)
+        with self.assertRaises(SystemExit):
+            gateway.settings(dict(MANAGED_TOKEN="x" * 64, MANAGED_UPSTREAM="ws://other.invalid"))
+
     async def test_flow_and_destinations(self):
         requests = []
         ack = asyncio.Event()

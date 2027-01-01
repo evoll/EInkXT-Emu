@@ -1,0 +1,24 @@
+[Unit]
+Description=EInkXT managed relay adapter
+After=network-online.target einkxt-relay.service
+Requires=einkxt-relay.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=einkxt-relay
+Group=einkxt-relay
+Environment=MANAGED_LOCAL=1
+EnvironmentFile=/etc/einkxt-relay.env
+WorkingDirectory=/opt/einkxt-relay
+ExecStart=/opt/einkxt-relay/.venv/bin/python /opt/einkxt-relay/managed_gateway.py
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target
