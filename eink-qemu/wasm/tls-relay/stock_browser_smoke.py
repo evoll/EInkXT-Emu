@@ -357,8 +357,8 @@ class StockBrowser:
             return None
         rows = (265, 370, 475)
         selected = [i for i, y in enumerate(rows)
-                    if ImageStat.Stat(image.crop((58, y, 66, y + 60))).mean[0] < 120
-                    and ImageStat.Stat(image.crop((894, y, 902, y + 60))).mean[0] < 120]
+                    if all(min(ImageStat.Stat(image.crop((x, y, x + 3, y + 60))).mean[0]
+                               for x in span) < 110 for span in (range(57, 68), range(890, 903)))]
         if len(selected) != 1:
             return None
         i = selected[0]
@@ -648,11 +648,12 @@ class StockBrowser:
             self.page.wait_for_timeout(2000)
         raise RuntimeError("No verified stock OTA migration to Licorice")
 
-    def update_check(self):
-        self.setup()
-        self.select("settings", icon=True)
-        self.wait_screen("settings", lambda t: "settings" in t and "bookshelf" not in t)
-        self.select("about")
+    def update_check(self, at_about=False):
+        if not at_about:
+            self.setup()
+            self.select("settings", icon=True)
+            self.wait_screen("settings", lambda t: "settings" in t and "bookshelf" not in t)
+            self.select("about")
         self.wait_screen("about", lambda t: "about" in t and "system update" in t)
         before = self.console().count("end-to-end TLS via configured relay for ")
         self.select("system update")
@@ -671,7 +672,7 @@ class StockBrowser:
                 # Association and DHCP can take several seconds in guest time.
                 self.page.wait_for_timeout(4000)
                 continue
-            if negative.search(text):
+            if negative.search(text) or "system busy" in text:
                 raise RuntimeError("Stock firmware reports an update-check failure")
             console = self.console()
             offered = re.search(r"system update\s+(20\d{6})\s+20\d\d-\d\d-\d\dt\S+\s+\d+(?:\.\d+)?\s*mb\s+new features", text)
@@ -681,6 +682,10 @@ class StockBrowser:
                               r"end-to-end TLS via configured relay for ([A-Za-z0-9.-]+)", console)))}
                 (self.evidence / "result.json").write_text(json.dumps(result, indent=2) + "\n")
                 print(json.dumps(result), flush=True)
+                if at_about:
+                    if "Guru Meditation" in console:
+                        raise RuntimeError("Firmware panic observed")
+                    return
                 if not offered or "press ok to update" not in text:
                     raise RuntimeError("No explicit installation prompt")
                 version = offered.group(1)
@@ -761,7 +766,7 @@ def main():
                 smoke.xtos_upgrade()
                 if "Guru Meditation" in smoke.console():
                     raise RuntimeError("Firmware panic observed during OTA")
-                smoke.update_check()
+                smoke.update_check(at_about=True)
             else:
                 smoke.update_check()
         finally:
