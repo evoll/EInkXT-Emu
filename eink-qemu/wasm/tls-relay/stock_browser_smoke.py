@@ -811,6 +811,10 @@ def main():
                 if "Guru Meditation" in smoke.console():
                     raise RuntimeError("Firmware panic observed during OTA")
                 smoke.update_check(at_about=True)
+                if "Guru Meditation" in smoke.console() or "Host not enabled" in smoke.console():
+                    raise RuntimeError("Unexpected post-OTA controller errors")
+                if smoke.console().count("synthetic Power held") != 1:
+                    raise RuntimeError("Unexpected cold start during guest OTA")
             else:
                 smoke.update_check()
         finally:
