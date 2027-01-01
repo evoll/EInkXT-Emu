@@ -53,7 +53,8 @@ class NginxRoutes(unittest.IsolatedAsyncioTestCase):
                 serve(private, "127.0.0.1", 0, origins=[ORIGIN]) as upstream, \
                 serve(managed, "127.0.0.1", 0, origins=[ORIGIN]) as adapter:
             port = upstream.sockets[0].getsockname()[1]
-            endpoint = f"ws://127.0.0.1:{port}/"
+            endpoint, _, _ = managed_gateway.settings(dict(
+                MANAGED_LOCAL="1", RELAY_PORT=str(port), RELAY_TOKEN=token, MANAGED_ORIGIN=ORIGIN))
             with tempfile.TemporaryDirectory() as tmp, patch.object(server, "connect_public", local_destination):
                 await self.exercise(Path(tmp), port, adapter.sockets[0].getsockname()[1], token, nonce)
         self.assertEqual(destinations, [HOST, HOST])

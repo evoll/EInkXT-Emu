@@ -64,15 +64,27 @@ async def bridge(client, endpoint, secret, origin):
         await asyncio.gather(*tasks, return_exceptions=True)
 
 
-async def main():
-    endpoint = os.environ.get("MANAGED_UPSTREAM", "")
-    secret = os.environ.get("MANAGED_TOKEN", "")
-    origin = os.environ.get("MANAGED_ORIGIN", "https://evoll.github.io")
+def settings(env):
+    endpoint = env.get("MANAGED_UPSTREAM", "")
+    secret = env.get("MANAGED_TOKEN", "")
+    local = env.get("MANAGED_LOCAL") == "1"
+    if local:
+        port = env.get("RELAY_PORT", "8765")
+        if endpoint or secret or not re.fullmatch(r"[1-9][0-9]{0,4}", port) or int(port) > 65535 or port == "8766":
+            raise SystemExit("Local mode requires a distinct local RELAY_PORT and no MANAGED_UPSTREAM or MANAGED_TOKEN")
+        endpoint = f"ws://127.0.0.1:{port}/"
+        secret = env.get("RELAY_TOKEN", "")
+    origin = env.get("MANAGED_ORIGIN", "https://evoll.github.io")
     url = urlsplit(endpoint)
-    if (url.scheme != "wss" or not url.hostname or url.username is not None or
+    if ((not local and url.scheme != "wss") or not url.hostname or url.username is not None or
             url.query or url.fragment or not re.fullmatch(r"[!-~]{32,256}", secret) or
             secret.startswith("REPLACE_") or not re.fullmatch(r"https://[a-zA-Z0-9.-]+", origin)):
         raise SystemExit("Check MANAGED_UPSTREAM, MANAGED_TOKEN and MANAGED_ORIGIN")
+    return endpoint, secret, origin
+
+
+async def main():
+    endpoint, secret, origin = settings(os.environ)
     limit = asyncio.Semaphore(12)
 
     async def handler(client):
