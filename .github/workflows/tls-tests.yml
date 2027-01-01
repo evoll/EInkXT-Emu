@@ -1,20 +1,82 @@
-name: Private and managed WSS loopback
+name: Classic OTA verification
 on:
   push:
     branches: [audit/ota-wifi43]
 permissions:
   contents: read
+  actions: read
 jobs:
-  loopback:
+  stock-browser-diagnostic:
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v6
-      - run: |
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Wait for the PR 52 package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in {1..105}; do
+            if gh api repos/$GITHUB_REPOSITORY/actions/runs/53216355941/artifacts --jq '.artifacts[].name' | grep -Eq '^EInkXT-Emu-.*-wasm$'; then exit 0; fi
+            status=$(gh api repos/$GITHUB_REPOSITORY/actions/runs/53216355941 --jq '.conclusion')
+            if [[ "$status" == failure || "$status" == cancelled ]]; then exit 1; fi
+            sleep 30
+          done
+          exit 1
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: EInkXT-Emu-*-wasm
+          merge-multiple: true
+          run-id: 53216355941
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/stock-web
+      - name: Isolate test from hosted gateways
+        run: sed -i '/<meta name="einkxt-gateway"/d' "$RUNNER_TEMP/stock-web/index.html"
+      - name: Install browser diagnostic dependencies
+        run: |
           sudo apt-get update
-          sudo apt-get install -y nginx
-          cd eink-qemu/wasm/tls-relay
-          python3 -m venv "$RUNNER_TEMP/venv"
-          source "$RUNNER_TEMP/venv/bin/activate"
-          pip install -r requirements.txt
-          EINKXT_TEST_NGINX=1 python -m unittest -v test_nginx_managed test_managed_gateway
+          sudo apt-get install -y tesseract-ocr
+          python -m pip install -r eink-qemu/wasm/tls-relay/requirements.txt playwright==1.62.0 pillow==13.0.0
+          if ! command -v google-chrome && ! command -v chromium; then
+            python -m playwright install --with-deps chromium
+            printf 'STOCK_BROWSER=%s\n' "$(python -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); print(p.chromium.executable_path); p.stop()')" >> "$GITHUB_ENV"
+          fi
+      - name: Obtain the unmodified Licorice update reported by the tester
+        run: |
+          curl --fail --location --silent --show-error --retry 2 --connect-timeout 20 --max-time 180 --max-filesize 33554432 \
+            'https://fw.cdn-xteink.com/firmware/encrypted/ESP32S3_X4_CLA_SSD1677/721488df-7101-4e43-ac0d-97e729111e5d/ota_type_0/V7.2.5-X4CLA-EN-PROD-1125_194736.xota' \
+            -o "$RUNNER_TEMP/V7.2.5-X4CLA-EN-PROD-1125_194736.xota"
+          sha256sum "$RUNNER_TEMP/V7.2.5-X4CLA-EN-PROD-1125_194736.xota"
+      - name: Check stock update over a loopback TLS relay
+        run: |
+          mkdir -p "$RUNNER_TEMP/stock-browser-evidence"
+          export RELAY_TOKEN="$(openssl rand -hex 32)"
+          echo "::add-mask::$RELAY_TOKEN"
+          export RELAY_ORIGINS=http://127.0.0.1:8000
+          PYTHONPATH=eink-qemu/wasm/tls-relay python -c '
+          import asyncio, codespace_web, os, pathlib
+          async def run():
+              async with await codespace_web.start(pathlib.Path(os.environ["RUNNER_TEMP"])/"stock-web", os.environ["RELAY_ORIGINS"], os.environ["RELAY_TOKEN"], 8000):
+                  await asyncio.Future()
+          asyncio.run(run())' &
+          http_pid=$!
+          trap 'kill "$http_pid" 2>/dev/null || true' EXIT
+          for i in {1..20}; do
+            if curl -fsS http://127.0.0.1:8000/ >/dev/null; then break; fi
+            sleep 1
+          done
+          browser=()
+          if [[ -n "${STOCK_BROWSER:-}" ]]; then browser=(--browser "$STOCK_BROWSER"); fi
+          python eink-qemu/wasm/tls-relay/stock_browser_smoke.py \
+            --url 'http://127.0.0.1:8000/?device=x4classic&turbo=1&ghosting=0' \
+            --upgrade-from-xtos --firmware "$RUNNER_TEMP/V7.2.5-X4CLA-EN-PROD-1125_194736.xota" \
+            --evidence "$RUNNER_TEMP/stock-browser-evidence" "${browser[@]}"
+      - name: Save guest diagnostic evidence only
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: stock-browser-diagnostic
+          path: ${{ runner.temp }}/stock-browser-evidence/
+          if-no-files-found: warn

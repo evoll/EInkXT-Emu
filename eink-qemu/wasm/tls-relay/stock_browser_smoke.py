@@ -292,6 +292,7 @@ class StockBrowser:
                 timeout=150,
             )
             if home(text):
+                print("Completed setup, confirmed pairing returns:", reentries, flush=True)
                 return
             if ("history" in text and "scan" in text and "switch" in text and "wi-fi" in text
                     and "picsimlabwifi" not in text and "scanning" not in text and "2.4g" not in text
@@ -362,7 +363,8 @@ class StockBrowser:
                 self.key("Back", hold_ms=2500)
             elif "scan to set up" in text and "skip" in text:
                 # Let the QR screen finish rendering before leaving pairing.
-                self.page.wait_for_timeout(5000)
+                self.page.wait_for_timeout(750)
+                print('Leaving pairing for Wi-Fi', reentries, flush=True)
                 self.key("Confirm")
                 self.wait_screen("entering-scanner", lambda t: "history" in t and "scan" in t or "system update" in t, timeout=60)
                 self.page.wait_for_timeout(3500)
@@ -851,6 +853,8 @@ def main():
                     raise RuntimeError("Firmware panic observed during OTA")
                 if smoke.console().count("synthetic Power held") != 1 + int(getattr(smoke, "recovered", False)):
                     raise RuntimeError("Unexpected cold start during guest OTA")
+                if getattr(smoke, "recovered", False):
+                    raise RuntimeError("Recovered panic still counts as a regression")
             else:
                 smoke.update_check()
         finally:
