@@ -14,13 +14,13 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - name: Wait for the PR 46 package
+      - name: Wait for the PR 47 package
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           for i in {1..80}; do
-            if gh api repos/$GITHUB_REPOSITORY/actions/runs/53109398910/artifacts --jq '.artifacts[].name' | grep -Eq '^EInkXT-Emu-.*-wasm$'; then exit 0; fi
-            status=$(gh api repos/$GITHUB_REPOSITORY/actions/jobs/164459897969 --jq '.conclusion')
+            if gh api repos/$GITHUB_REPOSITORY/actions/runs/53109577786/artifacts --jq '.artifacts[].name' | grep -Eq '^EInkXT-Emu-.*-wasm$'; then exit 0; fi
+            status=$(gh api repos/$GITHUB_REPOSITORY/actions/jobs/164460451489 --jq '.conclusion')
             if [[ "$status" == failure || "$status" == cancelled ]]; then exit 1; fi
             sleep 30
           done
@@ -29,7 +29,7 @@ jobs:
         with:
           pattern: EInkXT-Emu-*-wasm
           merge-multiple: true
-          run-id: 53109398910
+          run-id: 53109577786
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/stock-web
       - name: Isolate test from hosted gateways

@@ -321,7 +321,7 @@ class StockBrowser:
             elif "wi-fi" in text and "scan" in text and "history" in text and "back" in text:
                 if "connecting" in text or "scanning" in text:
                     self.page.wait_for_timeout(4000)
-                elif "picsimlabwifi" in text and reentries < 8:
+                elif "picsimlabwifi" in text and reentries < 0:
                     reentries += 1
                     print("Wi-Fi setup reentry", reentries, flush=True)
                     self.key("Back", hold_ms=450)
