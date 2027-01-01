@@ -172,6 +172,9 @@ typedef struct Esp32s3SocState {
     DeviceState *eth;
     SsiPsramState *psram;
 
+    MemoryRegion core_rst_en;
+    uint32_t core_rst_mask;
+    DeviceState *wifi_mac;
     uint32_t requested_reset;
 } Esp32s3SocState;
 
@@ -193,6 +196,37 @@ static void remove_cpu_watchpoints(XtensaCPU* xcs)
         }
     }
 }
+
+/* ESP-IDF pulses SYSCON_WIFI_RST_EN before restarting the CPUs. A CPU
+ * reset on its own must leave the shared peripherals running. */
+#define S3_SYSCON_WIFI_RST_EN 0x18
+#define S3_WIFIMAC_RST BIT(2)
+
+static uint64_t esp32s3_core_rst_read(void *opaque, hwaddr addr, unsigned size)
+{
+    Esp32s3SocState *s = opaque;
+
+    return s->core_rst_mask;
+}
+
+static void esp32s3_core_rst_write(void *opaque, hwaddr addr, uint64_t value,
+                                   unsigned size)
+{
+    Esp32s3SocState *s = opaque;
+    uint32_t asserted = value & ~s->core_rst_mask;
+
+    s->core_rst_mask = value;
+    if ((asserted & S3_WIFIMAC_RST) && s->wifi_mac) {
+        device_cold_reset(s->wifi_mac);
+    }
+}
+
+static const MemoryRegionOps esp32s3_core_rst_ops = {
+    .read = esp32s3_core_rst_read,
+    .write = esp32s3_core_rst_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = { .min_access_size = 4, .max_access_size = 4 },
+};
 
 static void esp32s3_dig_reset(void *opaque, int n, int level)
 {
@@ -253,6 +287,7 @@ static void esp32s3_soc_reset(DeviceState *dev)
         s->requested_reset = ESP32S3_SOC_RESET_ALL;
     }
     if (s->requested_reset & ESP32S3_SOC_RESET_PERIPH) {
+        s->core_rst_mask = 0;
         device_cold_reset(DEVICE(&s->intmatrix));
         if (s->usb_otg) {
             device_cold_reset(DEVICE(s->usb_otg));
@@ -522,6 +557,11 @@ static void esp32s3_soc_realize(DeviceState *dev, Error **errp)
     MemoryRegion *apbctrl_mem = g_new(MemoryRegion, 1);
     memory_region_init_ram(apbctrl_mem, NULL, "esp32s3.apbctrl", 0x400 /* bytes */, &error_fatal);
     memory_region_add_subregion(sys_mem, apb_ctrl_regs, apbctrl_mem);
+    memory_region_init_io(&s->core_rst_en, OBJECT(s), &esp32s3_core_rst_ops, s,
+                          "esp32s3.core_rst_en", 4);
+    memory_region_add_subregion_overlap(sys_mem,
+                                       apb_ctrl_regs + S3_SYSCON_WIFI_RST_EN,
+                                       &s->core_rst_en, 1);
     uint32_t apb_ctrl_date_reg_val = 0x16042000 | 0x80000000;  /* MSB indicates ECO3 silicon revision */
     uint32_t qemu_sig = RGB_QEMU_ORIGIN;
     physical_memory_write(apb_ctrl_regs + 0x7c, &apb_ctrl_date_reg_val, 4);
@@ -1157,6 +1197,7 @@ static void esp32s3_machine_init(MachineState *machine)
             for (int i = 0; i < 6; i++) {
                 ESP32_WIFI(d)->macaddr[i] = m[5 - i];
             }
+            ss->wifi_mac = d;
             qdev_set_nic_properties(d, nd);
             sysbus_realize_and_unref(SYS_BUS_DEVICE(d), &error_fatal);
             memory_region_add_subregion_overlap(sys_mem, 0x60033000,

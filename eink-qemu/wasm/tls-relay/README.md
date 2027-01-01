@@ -70,7 +70,7 @@ HTTP routes (see below).
 
 ## Browser
 
-In the emulator firmware card, open **TLS relay**, enable **Use an end-to-end TLS relay**, enter the `wss://` endpoint
+Open **Network settings** beside Wi-Fi and enable **Use an end-to-end TLS relay**. For a custom relay, clear **Use built-in relay** and enter the `wss://` endpoint
 and a 32–256 character printable ASCII access token (no spaces), then Start.
 The settings are kept only in the open page; turn the checkbox off to return to
 browser Fetch. Autofilled fields do not enable the relay. If an explicitly
