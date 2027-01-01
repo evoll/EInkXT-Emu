@@ -288,7 +288,7 @@ class StockBrowser:
                     and ImageStat.Stat(image.crop((440,270,515,295))).mean[0] < 80):
                 print("Wi-Fi switch selected and off; enabling it", flush=True)
                 self.key("Confirm")
-                self.page.wait_for_timeout(5500)
+                self.wait_screen("radio-start", lambda t: "picsimlabwifi" in t and "scan again" in t, timeout=90)
                 continue
             if "history" in text and "picsimlabwifi" in text and "test2.4g" in text and "scan" not in text:
                 self.key("Back", hold_ms=450)
@@ -332,9 +332,10 @@ class StockBrowser:
                 if "connecting" in text or "scanning" in text:
                     self.page.wait_for_timeout(4000)
                 elif "picsimlabwifi" in text and reentries < 8:
-                    reentries += 1
-                    print("Wi-Fi setup reentry", reentries, flush=True)
                     self.key("Back", hold_ms=450)
+                    self.wait_screen("leaving-scanner", lambda t: "scan to set up" in t and "skip" in t, timeout=60)
+                    reentries += 1
+                    print("Confirmed return to pairing", reentries, flush=True)
                 elif "picsimlabwifi" in text:
                     if self.selected(image, labels, "picsimlabwifi"):
                         self.key("Confirm")
@@ -348,7 +349,8 @@ class StockBrowser:
                 self.key("Back", hold_ms=2500)
             elif "scan to set up" in text and "skip" in text:
                 self.key("Confirm")
-                self.page.wait_for_timeout(5500)
+                self.wait_screen("entering-scanner", lambda t: "history" in t and "scan" in t or "system update" in t, timeout=60)
+                self.page.wait_for_timeout(3500)
             elif "first use" in text or "scan to open" in text:
                 self.key("Back")
             else:
