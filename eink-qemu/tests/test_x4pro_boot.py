@@ -655,6 +655,27 @@ class ClassicBleWake(StockBootHarness):
         self.command('clock_step 25000000')
         self.assertEqual(self.read(fifo), config | 0x20 | (self.wake << 10))
 
+    def test_cancelled_software_wake_does_not_leak_into_next_sleep(self):
+        sleep_ctrl = 0x60031048
+        self.write(self.mask, self.wake)
+        self.write(sleep_ctrl, 1 << 4)
+        # Stop and restart before the next controller half-slot.
+        self.write(self.mask, 0)
+        self.write(self.mask, self.wake)
+        self.command('clock_step 1000000')
+        self.assertEqual(self.read(self.raw), 0)
+        self.command('clock_step 24000000')
+        self.assertEqual(self.read(self.status), self.wake)
+
+    def test_cancel_wake_preserves_clock_correction(self):
+        self.write(self.mask, self.wake | 1)
+        self.write(0x60031048, 1 << 4)
+        self.write(0x60031044, 1 << 31)
+        self.write(self.mask, 1)
+        self.command('clock_step 1000000')
+        self.assertEqual(self.read(self.raw), 1)
+        self.assertEqual(self.read(self.status), 1)
+
     def test_disabling_sleep_cancels_wakeup(self):
         self.write(self.mask, self.wake)
         self.write(self.mask, 0)

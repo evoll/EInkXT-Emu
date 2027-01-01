@@ -139,6 +139,16 @@ static void ble_write(void *opaque, hwaddr addr, uint64_t value, unsigned size)
                 return;
             }
             timer_del(&s->sleep_timer);
+            /* A software wake is queued for the next half-slot. Retiring
+             * the wake mask must also cancel this synthetic completion,
+             * even when a clock correction shares its timer. Leave any
+             * already latched raw interrupts for the guest to acknowledge. */
+            if (!(value & IRQ_WAKE)) {
+                s->scheduled &= ~IRQ_WAKE;
+                if (!s->scheduled) {
+                    timer_del(&s->timer);
+                }
+            }
             if (value == IRQ_WAKE && !s->regs[R_INT_ENABLE / 4]) {
                 timer_mod_ns(&s->sleep_timer,
                              qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + 25000000);
