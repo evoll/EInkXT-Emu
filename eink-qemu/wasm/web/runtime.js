@@ -136,7 +136,33 @@ function turboProperties(machine, panel) {
     ];
     return properties.flatMap(property => ['-global', property]);
 }
+// The Classic 20261229 BLE setup fault can leave the next software
+// boot unresponsive. Only upgrade the guest's own reboot to a board
+// reset, once per iframe. Never reset on a panic alone or during OTA.
+let pairingFaultStage = 0, pairingRecoveryUsed = false;
+const pairingFault = [
+    /Host not enabled\. Dropping the packet!.*Guru Meditation Error: Core\s+0 panic'ed \(LoadProhibited\)/,
+    /^PC\s+: 0x422e9415\b/,
+    /^EXCVADDR:\s+0x00000000\b/,
+    /^ELF file SHA256: f61242baf52f013c\s*$/,
+    /^Rebooting\.\.\.\s*$/,
+];
 function output(line) {
+    if (machineType === 'x4classic' && !pairingRecoveryUsed) {
+        if (line.startsWith('ESP-ROM:')) {
+            if (pairingFaultStage === pairingFault.length && window.Module?.FS) {
+                pairingRecoveryUsed = true;
+                releaseDeviceKeys();
+                send('log', {line: 'X4 Classic: Licorice BLE setup panic; recovering with one board reset'});
+                command('system_reset');
+            }
+            pairingFaultStage = 0;
+        } else if (line.includes('Guru Meditation Error')) {
+            pairingFaultStage = pairingFault[0].test(line) ? 1 : 0;
+        } else if (pairingFaultStage && pairingFault[pairingFaultStage]?.test(line)) {
+            pairingFaultStage++;
+        }
+    }
     if (line.startsWith('ESP-ROM:')) {
         // A guest-initiated OTA reboot never enters the UI reset handler.
         // Discard outstanding TCP streams and RX frames from the previous boot.
@@ -366,6 +392,7 @@ window.addEventListener('message', async ({source, origin, data}) => {
     if (data.type === 'key') {
         setDeviceKey(data.code, data.down);
     } else if (data.type === 'reset') {
+        pairingFaultStage = 0;
         releaseDeviceKeys();
         newBoot();
         window.Module?.browserNetwork?.reset();

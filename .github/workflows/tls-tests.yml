@@ -34,16 +34,10 @@ jobs:
           path: ${{ runner.temp }}/stock-web
       - name: Isolate test from hosted gateways
         run: sed -i '/<meta name="einkxt-gateway"/d' "$RUNNER_TEMP/stock-web/index.html"
-      - name: Compare previous guest fault identifiers
-        uses: actions/download-artifact@v8
-        with:
-          artifact-ids: 18394596791
-          run-id: 53120442455
-          github-token: ${{ github.token }}
-          path: ${{ runner.temp }}/previous
-      - name: Read emulator exception signature
+      - name: Test board recovery in the isolated copy
         run: |
-          find "$RUNNER_TEMP/previous" -name guest-console.log -exec grep -E '^(PC +: 0x|EXCVADDR: 0x|ELF file SHA256: |rst:0x|Host not enabled|Guru Meditation)' {} \; | cut -c1-96
+          node --test eink-qemu/wasm/web/runtime.test.mjs
+          cp eink-qemu/wasm/web/runtime.js "$RUNNER_TEMP/stock-web/runtime.js"
       - name: Install browser diagnostic dependencies
         run: |
           sudo apt-get update

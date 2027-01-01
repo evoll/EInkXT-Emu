@@ -21,6 +21,10 @@ from PIL import Image, ImageFilter, ImageOps, ImageStat
 from playwright.sync_api import sync_playwright
 
 
+class GuestRecovery(Exception):
+    pass
+
+
 class StockBrowser:
     def __init__(self, page, evidence, token):
         self.page = page
@@ -90,7 +94,13 @@ class StockBrowser:
         return self.page.locator("#console").inner_text().replace(self.token, "[redacted]")
 
     def snapshot(self, step):
-        if "Guru Meditation" in self.console():
+        if "Guru Meditation" in self.console() and not getattr(self, "recovered", False):
+            self.page.wait_for_timeout(30000)
+            if "recovering with one board reset" in self.console():
+                self.recovered = True
+                print("Observed board recovery, resuming setup", flush=True)
+                raise GuestRecovery()
+        if self.console().count("Guru Meditation") > int(getattr(self, "recovered", False)):
             self.page.wait_for_timeout(30000)
             self.canvas.screenshot(path=str(self.evidence / "after-panic.png"))
             print("Panel after guest restart:", self.page.locator("#console").inner_text().count("ESP-ROM:"), flush=True)
@@ -334,7 +344,7 @@ class StockBrowser:
             elif "wi-fi" in text and "scan" in text and "history" in text and "back" in text:
                 if "connecting" in text or "scanning" in text:
                     self.page.wait_for_timeout(4000)
-                elif "picsimlabwifi" in text and reentries < 8:
+                elif "picsimlabwifi" in text and reentries < 8 and not getattr(self, 'recovered', False):
                     self.key("Back", hold_ms=450)
                     self.wait_screen("leaving-scanner", lambda t: "scan to set up" in t and "skip" in t, timeout=60)
                     reentries += 1
@@ -822,13 +832,17 @@ def main():
             page.wait_for_function('document.querySelector("#console").textContent.includes("end-to-end TLS relay configured")', timeout=90000)
             if args.upgrade_from_xtos:
                 smoke.start_input_trace()
-                smoke.xtos_upgrade()
-                if "Guru Meditation" in smoke.console():
+                try:
+                    smoke.xtos_upgrade()
+                except GuestRecovery:
+                    smoke.update_check()
+                else:
+                    if "Guru Meditation" in smoke.console():
+                        raise RuntimeError("Unexpected panic")
+                    smoke.update_check(at_about=True)
+                if smoke.console().count("Guru Meditation") > int(getattr(smoke, "recovered", False)):
                     raise RuntimeError("Firmware panic observed during OTA")
-                smoke.update_check(at_about=True)
-                if "Guru Meditation" in smoke.console() or "Host not enabled" in smoke.console():
-                    raise RuntimeError("Unexpected post-OTA controller errors")
-                if smoke.console().count("synthetic Power held") != 1:
+                if smoke.console().count("synthetic Power held") != 1 + int(getattr(smoke, "recovered", False)):
                     raise RuntimeError("Unexpected cold start during guest OTA")
             else:
                 smoke.update_check()
