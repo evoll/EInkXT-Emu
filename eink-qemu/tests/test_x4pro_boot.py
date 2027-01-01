@@ -611,6 +611,43 @@ class StockBootPeripherals(StockBootHarness):
                 self.assertEqual(self.read(desc), config)
 
 
+class ClassicBleWake(StockBootHarness):
+    machine = "x4classic"
+    control, mask, status, raw, ack = (0x60031000, 0x6003100c, 0x60031010,
+                                      0x60031014, 0x60031018)
+    wake = 1 << 3
+
+    def test_mask_rewrite_preserves_original_wake_deadline(self):
+        self.write(self.mask, self.wake)
+        self.command('clock_step 24000000')
+        self.write(self.mask, self.wake)
+        self.assertEqual(self.read(self.status), 0)
+        self.command('clock_step 1000000')
+        self.assertEqual(self.read(self.status), self.wake)
+        self.write(self.ack, self.wake)
+        self.write(self.mask, self.wake)
+        self.command('clock_step 25000000')
+        self.assertEqual(self.read(self.raw), 0)
+
+    def test_soft_reset_allows_clean_reentry(self):
+        self.write(self.mask, self.wake)
+        self.command('clock_step 10000000')
+        self.write(self.control, (1 << 31) | 0x100)
+        self.assertEqual(self.read(self.control), 0x100)
+        self.assertEqual(self.read(self.mask), 0)
+        self.write(self.mask, self.wake)
+        self.command('clock_step 15000000')
+        self.assertEqual(self.read(self.raw), 0)
+        self.command('clock_step 10000000')
+        self.assertEqual(self.read(self.status), self.wake)
+
+    def test_disabling_sleep_cancels_wakeup(self):
+        self.write(self.mask, self.wake)
+        self.write(self.mask, 0)
+        self.command('clock_step 30000000')
+        self.assertEqual(self.read(self.raw), 0)
+
+
 class LicoriceClockBoot(StockBootHarness):
     nvs_tz_min = -300
     nvs_dst = 1
