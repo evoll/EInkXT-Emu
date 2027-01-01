@@ -8,3 +8,19 @@ Use a **separate edge host** if the upstream address must stay private. A browse
 4. Use **Network settings → Test connection to Xteink**, then test an actual update. The probe checks the transport only. The firmware verifies the server certificate. Avoid debug frame logging and rotate any private credentials previously published.
 
 Run `python -m unittest discover -s eink-qemu/wasm/tls-relay` from the repository root. The adapter tests use loopback sockets and a simulated upstream.
+
+## Existing VPS behind a tunnel
+
+A managed tunnel can provide the separate public edge while the adapter runs on the VPS alongside the original relay. Keep both services bound to loopback. Do not publish a DNS-only record pointing at the VPS. The one public hostname for the tunnel is visible to the client.
+
+For the systemd layout in the README, first verify that the existing relay is working and its environment file is root-only. The local adapter reads RELAY_TOKEN and RELAY_PORT from that same file. It cannot forward that token to a configurable host. Leave MANAGED_UPSTREAM and MANAGED_TOKEN unset. Use a single MANAGED_ORIGIN matching an allowed RELAY_ORIGINS entry if the default Pages origin is unsuitable.
+
+```sh
+sudo install -m 644 managed_gateway.py /opt/einkxt-relay/
+sudo install -m 644 einkxt-managed.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now einkxt-managed.service
+sudo systemctl status einkxt-managed.service
+```
+
+For Cloudflare Tunnel configure a published application route for the chosen hostname with HTTP service `http://127.0.0.1:8766`. Preserve the path `/managed/`. Apply WebSocket upgrade rate limits at the edge before exposing it. Keep the existing private service separate. Test the public route from the allowed site before advertising availability. To remove the adapter, remove the public route and run `sudo systemctl disable --now einkxt-managed.service`. The original relay remains available.
