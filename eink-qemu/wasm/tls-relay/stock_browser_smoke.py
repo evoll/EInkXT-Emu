@@ -265,7 +265,8 @@ class StockBrowser:
     def setup(self):
         def home(text):
             return "bookshelf" in text and "settings" in text
-        deadline = time.monotonic() + 390
+        reentries = 0
+        deadline = time.monotonic() + 480
         while time.monotonic() < deadline:
             image, labels, text = self.wait_screen(
                 "first-boot", lambda t: home(t) or
@@ -317,6 +318,10 @@ class StockBrowser:
             elif "wi-fi" in text and "scan" in text and "history" in text and "back" in text:
                 if "connecting" in text or "scanning" in text:
                     self.page.wait_for_timeout(4000)
+                elif "picsimlabwifi" in text and reentries < 8:
+                    reentries += 1
+                    print("Wi-Fi setup reentry", reentries, flush=True)
+                    self.key("Back", hold_ms=450)
                 elif "picsimlabwifi" in text:
                     if self.selected(image, labels, "picsimlabwifi"):
                         self.key("Confirm")
