@@ -138,6 +138,9 @@ function turboProperties(machine, panel) {
 }
 function output(line) {
     if (line.startsWith('ESP-ROM:')) {
+        // A guest-initiated OTA reboot never enters the UI reset handler.
+        // Discard outstanding TCP streams and RX frames from the previous boot.
+        window.Module?.browserNetwork?.reset();
         newBoot();
         preflightReleased = false;
     }
@@ -182,8 +185,33 @@ function nextPause() {
     paused = next.action;
     command('stop\ninfo status');
 }
+// Only track the fixed-size MEMFS card, never change the shared MEMFS ops.
+// Unsupported backends continue taking full snapshots on every autosave.
+let trackedCard = null, cardVersion = 0, savedVersion = -1;
+function trackCard(fs) {
+    try {
+        const node = fs.lookupPath('/sd.img').node;
+        const ops = node.stream_ops;
+        if (typeof ops?.write !== 'function') return;
+        const tracked = Object.create(ops);
+        for (const name of ['write', 'allocate', 'msync']) {
+            if (typeof ops[name] !== 'function') continue;
+            tracked[name] = function (...args) {
+                ++cardVersion;
+                return ops[name].apply(this, args);
+            };
+        }
+        node.stream_ops = tracked;
+        trackedCard = tracked;
+    } catch { /* Full snapshots remain available. */ }
+}
 function snapshot(action) {
     whilePaused(() => {
+        if (action === 'autosave' && trackedCard && savedVersion === cardVersion &&
+            Module.FS.lookupPath('/sd.img').node.stream_ops === trackedCard) {
+            send('autosave-idle');
+            return 'cont';
+        }
         if (action === 'stop') Module.browserNetwork?.close();
         const bytes = Module.FS.readFile('/sd.img');
         // QEMU's vm_stop drains and flushes block devices before reporting
@@ -193,7 +221,7 @@ function snapshot(action) {
             try { flash = Module.FS.readFile('/flash.bin'); }
             catch (err) { send('log', {line: `SPI flash snapshot failed: ${err.message}`}); }
         }
-        parent.postMessage({type: 'snapshot', action, bytes, flash}, location.origin,
+        parent.postMessage({type: 'snapshot', action, bytes, flash, version: cardVersion}, location.origin,
             flash ? [bytes.buffer, flash.buffer] : [bytes.buffer]);
         return action === 'stop' ? null : 'cont';
     });
@@ -295,6 +323,7 @@ function sdOperation({id, op, args}) {
             reply.reset = sdChanged(op, error);
         }
         if (reply.reset) {
+            ++cardVersion;
             // Save the edited card before the reset lets firmware write again.
             reply.image = Module.FS.readFile('/sd.img');
             transfer.push(reply.image.buffer);
@@ -341,6 +370,8 @@ window.addEventListener('message', async ({source, origin, data}) => {
         newBoot();
         window.Module?.browserNetwork?.reset();
         command('system_reset');
+    } else if (data.type === 'sd-saved') {
+        if (data.version === cardVersion) savedVersion = cardVersion;
     } else if (data.type === 'download' || data.type === 'stop' || data.type === 'autosave') {
         snapshot(data.type);
     } else if (data.type === 'sd') {
@@ -420,6 +451,7 @@ window.addEventListener('message', async ({source, origin, data}) => {
                 monitorDevice(Module.FS);
                 Module.FS.writeFile('/flash.bin', new Uint8Array(flash), {canOwn: true});
                 Module.FS.writeFile('/sd.img', new Uint8Array(sd), {canOwn: true});
+                trackCard(Module.FS);
                 Module.FS.writeFile((machine === 'x3' || machine === 'x4') ? '/esp32c3-rom.bin' : '/esp32s3_rev0_rom.bin', new Uint8Array(rom));
             }],
             onRuntimeInitialized: () => {

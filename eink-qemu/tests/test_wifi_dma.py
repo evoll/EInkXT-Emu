@@ -35,6 +35,20 @@ class WifiHarness(boot.StockBootHarness):
 
 
 class WifiDMA(WifiHarness):
+    def test_reset_clears_pending_dma_interrupt(self):
+        self.post(bytes(4095))
+        self.assertTrue(self.read(WIFI + 0xc3c) & 0x80)
+        self.write(0x60008000, 1 << 31)  # RTC_CNTL_OPTIONS0.SW_SYS_RESET
+        self.qmp('query-status')
+        self.assertEqual(self.read(WIFI + 0xc3c), 0)
+        self.post(bytes(4095))
+        self.assertTrue(self.read(WIFI + 0xc3c) & 0x80)
+        self.qmp('system_reset')
+        self.qmp('query-status')
+        self.assertEqual(self.read(WIFI + 0xc3c), 0)
+        self.post(bytes(4095))
+        self.assertTrue(self.read(WIFI + 0xc3c) & 0x80)
+
     def test_oversized_tx_descriptor_is_dropped(self):
         self.post(bytes(4095))
         self.assertIn('Wi-Fi TX frame too long', self.errors())

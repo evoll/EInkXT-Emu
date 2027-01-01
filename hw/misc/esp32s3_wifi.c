@@ -283,8 +283,17 @@ static void esp32s3_wifi_reset_enter(Object *obj, ResetType type)
 
     s->dma_inlink_address=0;
     s->dma_inlink_ptr=0;
+    s->raw_interrupt = 0;
     memset(s->mem,0,sizeof(s->mem));
     Esp32_WLAN_reset_ap(s);
+}
+
+static void esp32s3_wifi_reset_hold(Object *obj, ResetType type)
+{
+    Esp32WifiState *s = ESP32_WIFI(obj);
+
+    /* The interrupt line belongs to another device. Drive it in hold. */
+    qemu_irq_lower(s->irq);
 }
 
 static void esp32s3_wifi_realize(DeviceState *dev, Error **errp)
@@ -318,6 +327,7 @@ static void esp32s3_wifi_class_init(ObjectClass *klass, const void *data)
     device_class_set_props(dc, esp32s3_wifi_properties);
     ResettableClass *rc = RESETTABLE_CLASS(klass);
     rc->phases.enter = esp32s3_wifi_reset_enter;
+    rc->phases.hold = esp32s3_wifi_reset_hold;
 }
 
 

@@ -995,6 +995,15 @@ test('configured TLS relay forwards encrypted bytes without terminating TLS', as
         callbacks.onData(5, wire.subarray(0, 7));
         await new Promise(resolve => setTimeout(resolve, 150));
         assert.deepEqual(aborted, [2, 3, 4, 5], 'incomplete ClientHello must time out');
+        callbacks.onOpen(6, 2);
+        callbacks.onData(6, wire);
+        socket.readyState = 1; socket.onopen();
+        const old = socket;
+        network.reset();
+        assert.equal(old.readyState, 3);
+        assert.equal(old.onmessage, null);
+        assert.equal(network.take(), undefined);
+        assert.deepEqual(aborted, [2, 3, 4, 5, 6]);
 
     } finally { network?.close(); globalThis.WebSocket = original; }
 });

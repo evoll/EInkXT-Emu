@@ -47,19 +47,27 @@ test('firmware card consumes Escape before other document listeners, wherever fo
   assert.equal(seen.at(-1), false); // Closed cards leave Escape to the device or another control.
 });
 
-test('bridge setup returns focus to the visible firmware button after hiding its card', async (t) => {
+test('bridge setup returns focus to the visible network button after hiding its card', async (t) => {
   const document = installDocument(t);
   const { attachSetup } = await import('../desktop/src/setup.ts?bridge-focus');
-  const chip = document.getElementById('flash'), card = document.getElementById('setup-card');
+  const chip = document.getElementById('network'), card = document.getElementById('network-card');
   let returnTarget;
   attachSetup({ manageBridge: trigger => { returnTarget = trigger; } });
+  chip.dispatchEvent(new Event('click'));
+  assert.equal(card.hidden, false);
+  assert.equal(document.activeElement, card);
+  const event = Object.assign(new Event('keydown', {cancelable: true}), {key: 'Escape'});
+  document.dispatchEvent(event);
+  assert.ok(event.defaultPrevented);
+  assert.equal(document.activeElement, chip);
+  assert.equal(card.hidden, true);
   chip.dispatchEvent(new Event('click'));
   document.getElementById('setup-bridge-manage').dispatchEvent(new Event('click'));
   assert.equal(card.hidden, true);
   assert.equal(returnTarget, chip);
 });
 
-test('firmware card distinguishes unusable bridge selections from ready connections', async (t) => {
+test('network card distinguishes unusable bridge selections from ready connections', async (t) => {
   const document = installDocument(t);
   const { paintBridgeInspection } = await import('../desktop/src/setup.ts?bridge-status');
   const inspection = { support:'ready', platform:'windows', adapters:[],

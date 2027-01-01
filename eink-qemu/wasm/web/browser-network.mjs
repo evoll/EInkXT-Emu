@@ -515,7 +515,7 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
     catch (error) {
         relayError = error.message;
         tlsRelay = null;
-        log('Browser Wi-Fi: ' + relayError + '. HTTPS blocked. Stop and fix or disable TLS relay in the firmware menu.');
+        log('Browser Wi-Fi: ' + relayError + '. HTTPS blocked. Stop and fix or disable TLS relay in Network settings.');
     }
     const sessions = new Map(), frames = [];
     let bytes = 0, closed = false, stack, timer, stockFile = null, bridgeFile = null, lastClockReply = null;
@@ -618,7 +618,7 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
     timer = setInterval(pump, 10);
     async function write(id, session, data) {
         for (let offset = 0; offset < data.length;) {
-            if (!sessions.has(id) || closed) throw new Error('Connection closed');
+            if (sessions.get(id) !== session || closed) throw new Error('Connection closed');
             const part = data.subarray(offset, offset + 4096);
             stack.HEAPU8.set(part, scratch);
             const written = stack._net_write(id, scratch, part.length);
@@ -961,9 +961,9 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
             } finally { if (reader) await reader.cancel().catch(() => {}); }
             if (!noBody && length !== null && received !== length) throw new Error('Truncated download');
             if (chunked) await write(id, session, encoder.encode('0\r\n\r\n'));
-            stack._net_end(id);
+            if (sessions.get(id) === session) stack._net_end(id);
         } catch (error) {
-            if (!sessions.has(id) || closed) return;
+            if (sessions.get(id) !== session || closed) return;
             log(`Browser Wi-Fi download failed: ${error.message}`);
             if (sentHeaders) stack._net_abort(id);
             else {
@@ -972,7 +972,7 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
                     await write(id, session, encoder.encode(`HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\nContent-Length: ${body.length}\r\n\r\n`));
                     await write(id, session, body);
                     stack._net_end(id);
-                } catch { stack._net_abort(id); }
+                } catch { if (sessions.get(id) === session) stack._net_abort(id); }
             }
         }
     }
@@ -986,6 +986,7 @@ export async function createBrowserNetwork({assets = new URL('./wifi-assets/', i
         },
         take() { const frame = frames.shift(); if (frame) bytes -= frame.length; return frame; },
         reset() {
+            if (closed) return;
             lastClockReply = null;
             bridgeFile = null;
             for (const id of [...sessions.keys()]) stack._net_abort(id);

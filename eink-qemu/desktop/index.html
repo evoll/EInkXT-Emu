@@ -106,39 +106,6 @@
               </div>
               <p id="setup-elf-note" class="setup-note" hidden></p>
             </section>
-            <section id="setup-wifi" class="setup-section" data-only="tauri">
-              <h3 id="setup-wifi-label">Wi-Fi network mode</h3>
-              <div class="segmented" role="radiogroup" aria-labelledby="setup-wifi-label">
-                <button type="button" role="radio" data-wifi-mode="nat">NAT <span class="setup-note">default</span></button>
-                <button type="button" role="radio" data-wifi-mode="bridge">Bridged</button>
-              </div>
-              <p id="setup-wifi-nat" class="setup-note">Internet access without host setup. Applies at Start when Wi-Fi is on.</p>
-              <p id="setup-network-override" class="setup-note" hidden></p>
-              <div id="setup-wifi-bridge" hidden>
-                <p class="setup-note"><strong>Experimental:</strong> managed bridge setup changes host networking. Recovery and platform testing are still incomplete.</p>
-                <p id="setup-bridge-status" class="setup-note">Choose a host connection, then join PICSimLabWifi in the firmware.</p>
-                <button id="setup-bridge-manage" type="button">Set up bridge</button>
-              </div>
-            </section>
-            <details id="setup-relay" class="setup-panel" data-only="browser">
-              <summary><svg class="icon chevron" aria-hidden="true"><use href="#i-chevron"/></svg><span>TLS relay</span><span id="setup-relay-status" class="setup-note">Browser Fetch</span></summary>
-              <div class="setup-section setup-relay-fields">
-                <label><input id="setup-relay-enabled" type="checkbox" autocomplete="off"> Use an end-to-end TLS relay</label>
-                <p class="setup-note">Leave off for normal browser Wi-Fi. Licorice update checks need a running relay that forwards the original server certificate.</p>
-                <div id="setup-relay-credentials" hidden>
-                <div class="setup-section">
-                <p class="setup-note"><a href="https://github.com/evoll/EInkXT-Emu/blob/main/eink-qemu/wasm/tls-relay/README.md#github-codespaces" target="_blank" rel="noopener noreferrer">Launch with GitHub Codespaces</a> to open a private emulator with a configured relay. For a separate relay, enter its details below.</p>
-                <label for="setup-relay-url">WebSocket endpoint</label>
-                <input id="setup-relay-url" type="url" autocomplete="off" spellcheck="false">
-                <label for="setup-relay-token">Access token</label>
-                <input id="setup-relay-token" type="password" autocomplete="new-password" spellcheck="false">
-                <button type="button" id="setup-relay-test">Test connection to Xteink</button>
-                <p id="setup-relay-result" class="setup-note" role="status"></p>
-                <p class="setup-note">Changes apply at Start. Credentials stay in this tab. Turn off the relay to use browser Fetch.</p>
-                </div>
-                </div>
-              </div>
-            </details>
             <details id="setup-panel" class="setup-panel">
               <summary><svg class="icon chevron" aria-hidden="true"><use href="#i-chevron"/></svg><span id="setup-panel-label">Display panel</span><span id="setup-panel-value" class="setup-note"></span></summary>
               <div class="segmented" role="radiogroup" aria-labelledby="setup-panel-label">
@@ -162,13 +129,52 @@
               <p>Gives the emulated reader an open Wi-Fi network, <b>PICSimLabWifi</b>, <span data-only="tauri">with internet access through NAT by default.
                 Join it from the firmware's own Wi-Fi settings.</span><span data-only="browser">whose HTTP and HTTPS downloads
                 your browser fetches. Join it from the firmware's own Wi-Fi settings.</span></p>
-              <p data-only="tauri">Choose NAT or Bridged in the firmware card. Bridged mode requires host network setup.</p>
+              <p data-only="tauri">Choose NAT or Bridged in Network settings. Bridged mode requires host network setup.</p>
               <p data-only="browser">Sites must allow cross-origin downloads, and HTTPS needs firmware that
                 accepts the emulator's local certificate (firmware that checks certificates rejects it). Files this page bundles, such as CrossPoint Reader's
                 font catalog when it was packaged, are served from the page itself. Official Xteink XOTA downloads
                 blocked by CORS may use the project's restricted bridge at crs-proxy.awg-home.ru.
                 The bridge receives the request URL and client IP and streams the encrypted file.</p>
               <p class="fine">Off, the reader finds no networks. Applies when the emulator starts. <span data-only="browser"><code>?wifi=off</code> opens the page with it off.</span></p>
+            </div>
+          </div>
+          <div class="network-option">
+            <button type="button" class="toggle" id="network" title="Network settings" aria-label="Network settings" aria-haspopup="dialog" aria-controls="network-card" aria-expanded="false">
+              <svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="9" cy="18" r="2"/></svg>
+            </button>
+            <div class="setup-card" id="network-card" role="dialog" aria-label="Network settings" tabindex="-1" hidden>
+            <section id="setup-wifi" class="setup-section" data-only="tauri">
+              <h3 id="setup-wifi-label">Wi-Fi network mode</h3>
+              <div class="segmented" role="radiogroup" aria-labelledby="setup-wifi-label">
+                <button type="button" role="radio" data-wifi-mode="nat">NAT <span class="setup-note">default</span></button>
+                <button type="button" role="radio" data-wifi-mode="bridge">Bridged</button>
+              </div>
+              <p id="setup-wifi-nat" class="setup-note">Internet access without host setup. Applies at Start when Wi-Fi is on.</p>
+              <p id="setup-network-override" class="setup-note" hidden></p>
+              <div id="setup-wifi-bridge" hidden>
+                <p class="setup-note"><strong>Experimental:</strong> managed bridge setup changes host networking. Recovery and platform testing are still incomplete.</p>
+                <p id="setup-bridge-status" class="setup-note">Choose a host connection, then join PICSimLabWifi in the firmware.</p>
+                <button id="setup-bridge-manage" type="button">Set up bridge</button>
+              </div>
+            </section>
+              <section id="setup-relay" class="setup-section setup-relay-fields" data-only="browser">
+                <h3>TLS relay · <span id="setup-relay-status">Browser Fetch</span></h3>
+                <label><input id="setup-relay-enabled" type="checkbox" autocomplete="off"> Use an end-to-end TLS relay</label>
+                <p class="setup-note">Licorice needs the original server certificate. The relay sees the destination and your IP address. Changes apply at Start.</p>
+                <div id="setup-relay-credentials" class="setup-section" hidden>
+                  <label><input id="setup-relay-built-in" type="checkbox" autocomplete="off" checked> Use built-in relay</label>
+                  <p id="relay-missing" class="setup-note" hidden>This site has no managed gateway. Use a custom relay or <a href="https://github.com/evoll/EInkXT-Emu/blob/main/eink-qemu/wasm/tls-relay/README.md#github-codespaces" target="_blank" rel="noopener noreferrer">launch in Codespaces</a>.</p>
+                  <div class="setup-section" id="relay-custom" hidden>
+                    <label for="setup-relay-url">WebSocket endpoint</label>
+                    <input id="setup-relay-url" type="url" autocomplete="off" spellcheck="false">
+                    <label for="setup-relay-token">Access token</label>
+                    <input id="setup-relay-token" type="password" autocomplete="new-password" spellcheck="false">
+                    <p class="setup-note">Credentials stay in this tab.</p>
+                  </div>
+                  <button type="button" id="setup-relay-test">Test connection to Xteink</button>
+                  <p id="setup-relay-result" class="setup-note" role="status"></p>
+                </div>
+              </section>
             </div>
           </div>
           <div class="option">

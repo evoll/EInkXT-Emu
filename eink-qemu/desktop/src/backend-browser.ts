@@ -81,12 +81,29 @@ function relayFields() {
   const enabled = document.querySelector<HTMLInputElement>('#setup-relay-enabled')!;
   return {url, token, enabled};
 }
+// A managed gateway authenticates upstream on the server. Its public
+// WebSocket address is visible in developer tools, just like any other URL.
+let builtinRelay: {url: string; token: string} | null = null;
 function relaySettings(wifi: boolean) {
   const {url, token, enabled} = relayFields();
-  return relayForBoot(wifi, enabled.checked, url.value, token.value);
+  if (!wifi || !enabled.checked) return null;
+  if (document.querySelector<HTMLInputElement>('#setup-relay-built-in')!.checked) return builtinRelay;
+  return relayForBoot(true, true, url.value, token.value);
 }
 function initRelayFields() {
   const {url, token, enabled} = relayFields();
+  const builtin = document.querySelector<HTMLInputElement>('#setup-relay-built-in')!;
+  const publicGateway = document.querySelector<HTMLMetaElement>('meta[name="einkxt-gateway"]')?.content;
+  if (publicGateway) {
+    try {
+      const endpoint = new URL(publicGateway);
+      if (endpoint.protocol === 'wss:' && !endpoint.username && !endpoint.password &&
+          !endpoint.search && !endpoint.hash && endpoint.pathname === '/managed/') {
+        // Public per-tab session identifier. The upstream secret never enters the browser.
+        builtinRelay = {url: endpoint.href, token: crypto.randomUUID()};
+      }
+    } catch { /* An absent or invalid deployment must not block Wi-Fi. */ }
+  }
   const imported = importRelayLink(location.href);
   // The optional loopback launcher injects an ephemeral, same-machine
   // endpoint into this document. Never discover services or contact ports
@@ -97,15 +114,16 @@ function initRelayFields() {
     /^[a-f0-9]{64}$/.test(meta.dataset.token ?? '');
   enabled.checked = !!imported || !!bundled;
   if (meta && bundled && !imported) {
-    url.value = 'ws://127.0.0.1:' + meta.content + '/';
-    token.value = meta.dataset.token!;
+    builtinRelay = {url: 'ws://127.0.0.1:' + meta.content + '/', token: meta.dataset.token!};
   }
   meta?.remove();
+  builtin.checked = !!builtinRelay && !imported;
+  document.getElementById('relay-missing')!.hidden = !!builtinRelay || !!imported;
   if (imported) {
     url.value = imported.url;
     token.value = imported.token;
     history.replaceState(history.state, '', imported.cleanHref);
-    document.querySelector<HTMLDetailsElement>('#setup-relay')!.open = true;
+
   }
   const test = document.querySelector<HTMLButtonElement>('#setup-relay-test')!;
   const result = document.getElementById('setup-relay-result')!;
@@ -114,17 +132,23 @@ function initRelayFields() {
     probe?.abort();
     probe = undefined;
     result.textContent = '';
-    test.disabled = !(enabled.checked && url.value.trim() && token.value);
+    const config = relaySettings(true);
+    test.disabled = !config?.url || !config.token;
+    document.getElementById('relay-custom')!.hidden = builtin.checked;
+    builtin.dataset.unavailable = String(!builtinRelay);
+    if (!builtinRelay) builtin.disabled = true;
     document.getElementById('setup-relay-credentials')!.hidden = !enabled.checked;
     document.getElementById('setup-relay-status')!.textContent =
-      !enabled.checked ? 'Browser Fetch' : url.value.trim() && token.value ? 'Configured' : 'Incomplete';
+      !enabled.checked ? 'Browser Fetch' : builtin.checked ? 'Built-in' : !test.disabled ? 'Custom' : 'Incomplete';
   };
   test.addEventListener('click', async () => {
+    const config = relaySettings(true);
+    if (!config) return;
     const current = probe = new AbortController();
     test.disabled = true;
     result.textContent = 'Connecting…';
     try {
-      await testRelay(url.value.trim(), token.value, current.signal);
+      await testRelay(config.url, config.token, current.signal);
       if (probe === current) result.textContent = 'Relay connected to api-prod.xteink.cc:443. Firmware checks TLS at boot or on demand.';
     } catch {
       if (probe === current) result.textContent = 'Cannot reach Xteink through this relay. Check the endpoint, token and allowed hosts.';
@@ -132,6 +156,7 @@ function initRelayFields() {
       if (probe === current) test.disabled = false;
     }
   });
+  builtin.addEventListener('change', paint);
   enabled.addEventListener('change', paint);
   url.addEventListener('input', paint);
   token.addEventListener('input', paint);
@@ -355,7 +380,7 @@ const savedNote = () => 'SD card saved in this browser.' +
   (session.state === 'running' ? ' Device changes save every 10 seconds; Stop saves now.' : ' Safe to refresh.');
 /** Saves `bytes` as the card; `force` replaces whatever is saved (a card the
     user chose). Resolves when this save is done or has failed. */
-function saveSD(bytes: Uint8Array, force = false): Promise<void> {
+function saveSD(bytes: Uint8Array, force = false, committed?: () => void): Promise<void> {
   const attempt = ++saving;
   if (!force && stale) {
     cardNote(STALE_NOTE, true);
@@ -365,6 +390,7 @@ function saveSD(bytes: Uint8Array, force = false): Promise<void> {
   const save = saves.then(async () => {
     try {
       revision = await sdStore.save(bytes, revision, force);
+      committed?.();
       if (force) stale = false;
       if (attempt === saving) cardNote(savedNote(), false, false, true);
     } catch (error) {
@@ -619,11 +645,17 @@ function onMessage({ source, origin, data }: MessageEvent) {
       else call.reject(new AppError(data.error?.code ?? 'EIO', data.error?.message ?? 'Guest-memory read failed.'));
       break;
     }
+    case 'autosave-idle':
+      snapshotPending = false;
+      break;
     case 'snapshot': {
       const bytes = data.bytes as Uint8Array;
       sdSyncInfo(bytes);
       if (data.action === 'autosave') {
-        saveSD(bytes).finally(() => { snapshotPending = false; });
+        const owner = frame;
+        saveSD(bytes, false, () => {
+          if (owner === frame) post({type: 'sd-saved', version: data.version});
+        }).finally(() => { if (owner === frame) snapshotPending = false; });
       } else if (data.action === 'download') {
         void saveSD(bytes);
         saveBlob(bytes, 'sd.img');

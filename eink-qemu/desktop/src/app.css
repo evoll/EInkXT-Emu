@@ -290,3 +290,13 @@ button.toggle[aria-pressed="true"]:hover:enabled { background: var(--brand-tint)
 .card-recent button { max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .card-recent[hidden] { display: none; }
+
+.network-option { position: relative; }
+#network-card { left: auto; right: 0; width: min(372px, calc(100vw - 32px)); max-height: calc(100dvh - 106px); overflow: auto; }
+#network[aria-expanded="true"] { border-color: var(--meter); color: var(--brand-text); }
+#network-card label { display: flex; align-items: center; gap: 7px; }
+#network-card input[type=checkbox] { margin: 0; padding: 0; accent-color: var(--brand-text); }
+@media (max-width: 960px) {
+  .network-option { position: static; flex: 1; }
+  #network-card { left: 0; right: auto; max-height: calc(100dvh - 190px); width: min(100%, 400px); }
+}
