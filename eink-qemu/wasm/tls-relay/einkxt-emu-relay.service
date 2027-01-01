@@ -1,15 +1,15 @@
 [Unit]
-Description=EInkXT browser TLS relay
+Description=EInkXT-Emu browser TLS relay
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
-User=einkxt-relay
-Group=einkxt-relay
-EnvironmentFile=/etc/einkxt-relay.env
-WorkingDirectory=/opt/einkxt-relay
-ExecStart=/opt/einkxt-relay/.venv/bin/python /opt/einkxt-relay/server.py
+User=einkxt-emu-relay
+Group=einkxt-emu-relay
+EnvironmentFile=/etc/einkxt-emu-relay.env
+WorkingDirectory=/opt/einkxt-emu-relay
+ExecStart=/opt/einkxt-emu-relay/.venv/bin/python /opt/einkxt-emu-relay/server.py
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true

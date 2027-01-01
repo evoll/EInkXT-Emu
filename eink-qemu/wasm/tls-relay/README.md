@@ -27,30 +27,44 @@ end-to-end transport even when the ordinary browser Wi-Fi switch is on.
 
 ## Linux VPS
 
-Copy this directory to the server. The following example assumes a Debian-like
-system with Python 3.11+, Nginx and an existing HTTPS virtual host.
+Copy this directory to the server and run the commands below from that directory.
+The following fresh-install example assumes a Debian-like system with Python
+3.11+, Nginx and an existing HTTPS virtual host. The service, system account,
+installation directory and environment file use the name `einkxt-emu-relay`.
+Do not overwrite an existing environment file when upgrading; preserve the
+existing token and allowlist. If migrating an earlier installation, stop the
+old service before starting the new service on the same loopback port.
 
 ```sh
-sudo useradd --system --no-create-home --shell /usr/sbin/nologin einkxt-relay
-sudo install -d -m 755 /opt/einkxt-relay
-sudo install -m 644 server.py requirements.txt /opt/einkxt-relay/
-sudo python3 -m venv /opt/einkxt-relay/.venv
-sudo /opt/einkxt-relay/.venv/bin/pip install -r /opt/einkxt-relay/requirements.txt
-sudo install -m 600 relay.env.example /etc/einkxt-relay.env
-sudoedit /etc/einkxt-relay.env
-sudo install -m 644 einkxt-relay.service /etc/systemd/system/
+sudo useradd --system --user-group --no-create-home --shell /usr/sbin/nologin einkxt-emu-relay
+sudo install -d -m 755 /opt/einkxt-emu-relay
+sudo install -m 644 server.py requirements.txt /opt/einkxt-emu-relay/
+sudo python3 -m venv /opt/einkxt-emu-relay/.venv
+sudo /opt/einkxt-emu-relay/.venv/bin/pip install -r /opt/einkxt-emu-relay/requirements.txt
+sudo install -m 600 relay.env.example /etc/einkxt-emu-relay.env
+sudoedit /etc/einkxt-emu-relay.env
+sudo install -m 644 einkxt-emu-relay.service /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable --now einkxt-relay
-sudo systemctl status einkxt-relay
+sudo systemctl enable --now einkxt-emu-relay
+sudo systemctl status einkxt-emu-relay
 ```
 
 Generate a secret with `openssl rand -hex 32` and set RELAY_TOKEN in the
-environment file before starting. Adjust RELAY_HOSTS to the actual destinations
+environment file before starting. Keep the token out of public Pages assets,
+logs and repository files. Adjust RELAY_HOSTS to the actual destinations
 and redirects you trust. No wildcard hosts or private IP addresses are accepted.
 Keep port 8765 on loopback. Add the provided Nginx location to the HTTPS server
 block, adapting the port if necessary, then run `sudo nginx -t` and
 `sudo systemctl reload nginx`. Configure rate and bandwidth limits at the
-reverse proxy for public deployments.
+reverse proxy for public deployments. The `enable --now` command starts the
+service immediately and enables it after reboot; systemd restarts it five
+seconds after a failure. Check `systemctl is-enabled einkxt-emu-relay`,
+`systemctl is-active einkxt-emu-relay` and
+`sudo journalctl -u einkxt-emu-relay -n 50 --no-pager` after deployment.
+The Nginx path `/einkxt-ws/` is unchanged. For example, with your HTTPS host,
+use `wss://<your-relay-host>/einkxt-ws/` in the browser settings.
+The standalone relay does not provide the private launcher's stock resource
+HTTP routes (see below).
 
 ## Browser
 
@@ -80,10 +94,12 @@ These probes do not serve TLS connections from Actions to browser guests.
 ## GitHub Codespaces
 
 [Open a Codespace](https://codespaces.new/evoll/EInkXT-Emu) on main. Keep port
-8765 **Private**. After container setup, run this in the Codespace terminal.
+8765 **Private**. If reusing a Codespace created with an older environment,
+rebuild its dev container first so the new virtual environment is created.
+After container setup, run this in the Codespace terminal.
 
 ```sh
-"$HOME/.venvs/einkxt-relay/bin/python" eink-qemu/wasm/tls-relay/codespace_web.py
+"$HOME/.venvs/einkxt-emu-relay/bin/python" eink-qemu/wasm/tls-relay/codespace_web.py
 ```
 
 The launcher uses the signed-in GitHub CLI to download the newest successful
@@ -120,7 +136,7 @@ the launcher in a request header and sent only to its matching CDN over HTTPS.
 2. In its terminal run
 
    ```sh
-   "$HOME/.venvs/einkxt-relay/bin/python" eink-qemu/wasm/tls-relay/codespaces.py
+   "$HOME/.venvs/einkxt-emu-relay/bin/python" eink-qemu/wasm/tls-relay/codespaces.py
    ```
 
 3. In the Ports panel, set port 8765 to **Public** for this experiment.
@@ -129,7 +145,7 @@ the launcher in a request header and sent only to its matching CDN over HTTPS.
 4. In a second terminal run
 
    ```sh
-   "$HOME/.venvs/einkxt-relay/bin/python" eink-qemu/wasm/tls-relay/codespaces.py --url
+   "$HOME/.venvs/einkxt-emu-relay/bin/python" eink-qemu/wasm/tls-relay/codespaces.py --url
    ```
 
    Open the printed URL in the browser. It contains the token in the fragment.
@@ -137,7 +153,8 @@ the launcher in a request header and sent only to its matching CDN over HTTPS.
    emulator is hosted at a different HTTPS URL, and `RELAY_ORIGINS` to its
    origin before starting the relay.
 
-The script stores the token in `~/.config/einkxt-relay/token` with mode 0600.
+The script stores the token in `~/.config/einkxt-emu-relay/token` with mode 0600.
+After upgrading from an earlier launcher, generate a fresh link for the new token location.
 Delete that file and restart the relay to rotate it. Stop the relay with Ctrl-C
 and return the port to Private after testing. Codespaces can stop on idle and
 has a maximum lifetime of 12 hours. Forwarding and WebSocket connectivity
