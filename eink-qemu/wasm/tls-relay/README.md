@@ -5,7 +5,7 @@ For a separate public edge with server-side credentials see [Managed relay](MANA
 This directory contains the relay, dependency pin, systemd service, environment
 example and an Nginx location. The relay forwards TLS bytes to explicitly
 allowlisted public hosts on port 443. It does not decrypt guest traffic.
-The browser's default Fetch transport remains available without the relay.
+The web build enables the built-in relay by default when a valid gateway is configured. Browser Fetch remains available by clearing the relay checkbox.
 
 ## Run the web emulator locally with automatic TLS forwarding
 
@@ -70,7 +70,7 @@ HTTP routes (see below).
 
 ## Browser
 
-Open **Network settings** beside Wi-Fi and enable **Use an end-to-end TLS relay**. For a custom relay, clear **Use built-in relay** and enter the `wss://` endpoint
+Open **Network settings** beside Wi-Fi. **Use an end-to-end TLS relay** and **Use built-in relay** start checked on the hosted web build. The managed route supports the Xteink allowlist. For GitHub downloads use browser Fetch or a suitable custom relay. For a custom relay, clear **Use built-in relay** and enter the `wss://` endpoint
 and a 32–256 character printable ASCII access token (no spaces), then Start.
 The settings are kept only in the open page; turn the checkbox off to return to
 browser Fetch. Autofilled fields do not enable the relay. If an explicitly
