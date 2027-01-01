@@ -346,4 +346,4 @@ with a 10 ms simulated guest poll interval and verify every downloaded byte.
 ## Optional end-to-end TLS
 
 For firmware that rejects the local certificate, see [TLS relay](tls-relay.md).
-The relay must be deployed and explicitly configured before use.
+A configured built-in relay is enabled by default. Clear the TLS relay checkbox in Network settings before Start to use browser Fetch.

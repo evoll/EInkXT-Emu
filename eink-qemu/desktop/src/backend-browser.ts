@@ -11,7 +11,7 @@ import type { AttachHandlers, Backend, DropHandlers, FileRef, Screen } from './b
 import { firmwareStore, type KeptFirmware } from './firmware-store';
 import { deviceOf } from './devices';
 import { forwardKeyboard } from './keyboard';
-import { importRelayLink, relayForBoot, testRelay } from './relay-config';
+import { importRelayLink, initialRelaySelection, relayForBoot, testRelay } from './relay-config';
 import { BrowserHeapReader } from './heap-browser';
 import {
   AppError, type CardInfo, type FirmwareInfo, type HeapPast, type HeapSnapshot, type MadeCard, type SdListing, type SessionInfo,
@@ -112,12 +112,13 @@ function initRelayFields() {
   const bundled = location.hostname === '127.0.0.1' && meta &&
     /^[1-9][0-9]{0,4}$/.test(meta.content) && Number(meta.content) <= 65535 &&
     /^[a-f0-9]{64}$/.test(meta.dataset.token ?? '');
-  enabled.checked = !!imported || !!bundled;
   if (meta && bundled && !imported) {
     builtinRelay = {url: 'ws://127.0.0.1:' + meta.content + '/', token: meta.dataset.token!};
   }
   meta?.remove();
-  builtin.checked = !!builtinRelay && !imported;
+  const selection = initialRelaySelection(!!builtinRelay, !!imported);
+  enabled.checked = selection.enabled;
+  builtin.checked = selection.builtin;
   document.getElementById('relay-missing')!.hidden = !!builtinRelay || !!imported;
   if (imported) {
     url.value = imported.url;

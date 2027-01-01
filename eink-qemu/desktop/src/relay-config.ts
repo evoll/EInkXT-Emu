@@ -1,5 +1,11 @@
+/** Called once when the web frontend loads. Only trusted deployment
+ * configuration or an explicit link can enable a relay automatically. */
+export function initialRelaySelection(hasBuiltin: boolean, hasImportedLink: boolean) {
+  return {enabled: hasBuiltin || hasImportedLink, builtin: hasBuiltin && !hasImportedLink};
+}
+
 /** Browser autofill can populate password inputs even in a closed panel.
- * Only explicit opt-in (or an imported relay link) selects TLS forwarding. */
+ * Custom credentials are used only when the relay is enabled. */
 export function relayForBoot(wifi: boolean, enabled: boolean, url: string, token: string) {
   return wifi && enabled ? {url: url.trim(), token} : null;
 }

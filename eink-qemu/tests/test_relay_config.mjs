@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {importRelayLink, relayForBoot, testRelay} from '../desktop/src/relay-config.ts';
+import {initialRelaySelection, importRelayLink, relayForBoot, testRelay} from '../desktop/src/relay-config.ts';
 
 test('legacy relay parameters are removed without changing other settings', () => {
     const input = new URL('https://example.org/emu/?wifi=on#other=a%2Bb');
@@ -60,4 +60,12 @@ test('relay test waits for authenticated target readiness and releases the socke
     controller.abort();
     await assert.rejects(cancelled);
     assert.ok(sockets[2].closed);
+});
+
+test('web defaults to an available managed or bundled relay, preserving link priority', () => {
+    assert.deepEqual(initialRelaySelection(true, false), {enabled: true, builtin: true});
+    assert.deepEqual(initialRelaySelection(false, false), {enabled: false, builtin: false});
+    for (const available of [false, true]) {
+        assert.deepEqual(initialRelaySelection(available, true), {enabled: true, builtin: false});
+    }
 });
