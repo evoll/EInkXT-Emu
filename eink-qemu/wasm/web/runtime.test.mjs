@@ -379,3 +379,34 @@ test('guest boot banners clear network state without a UI reset', () => {
     context.output('ESP-ROM:esp32s3-20210327');
     assert.equal(resets, 2);
 });
+
+test('only the confirmed Classic BLE reboot requests one board reset', () => {
+    const trace = [
+        "Host not enabled. Dropping the packet!Guru Meditation Error: Core  0 panic'ed (LoadProhibited). Exception was unhandled.",
+        'PC      : 0x422e9415  PS      : 0x00060f30',
+        'EXCVADDR: 0x00000000  LBEG    : 0x40056f5c',
+        'ELF file SHA256: f61242baf52f013c',
+        'Rebooting...',
+    ];
+    const rom = 'ESP-ROM:esp32s3-20210327';
+    for (const board of ['x4pro', 'x4classic']) {
+        const window = {addEventListener() {}, Module: {FS: {}}};
+        const commands = [];
+        const ctx = vm.createContext({window, TextDecoder, clearTimeout() {},
+            parent: {postMessage() {}}, location: {origin: 'http://localhost'},
+            document: {querySelector: () => ({}), addEventListener() {}}});
+        vm.runInContext(readFileSync(new URL('./runtime.js', import.meta.url), 'utf8'), ctx);
+        vm.runInContext("machineType = '" + board + "'", ctx);
+        ctx.command = cmd => commands.push(cmd);
+        for (let omitted = 0; omitted < trace.length; omitted++) {
+            trace.filter((_, i) => i !== omitted).forEach(ctx.output);
+            ctx.output(rom);
+        }
+        trace.forEach(ctx.output);
+        assert.deepEqual(commands, []);
+        ctx.output(rom);
+        trace.forEach(ctx.output);
+        ctx.output(rom);
+        assert.deepEqual(commands, board === 'x4classic' ? ['system_reset'] : []);
+    }
+});
