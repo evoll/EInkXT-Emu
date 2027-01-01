@@ -124,9 +124,9 @@ static void ble_write(void *opaque, hwaddr addr, uint64_t value, unsigned size)
                 timer_del(&s->sleep_timer);
                 s->pending = s->scheduled = s->event = 0;
                 /* A controller restart must permit a fresh transition
-                 * from disabled to wake-only, with an empty event FIFO. */
+                 * from disabled to wake-only. Flush the pending event
+                 * without disabling the configured event FIFO. */
                 s->regs[R_INT_ENABLE / 4] = 0;
-                s->regs[R_EVENT_FIFO / 4] = 0;
                 ble_update_irq(s);
             }
             break;

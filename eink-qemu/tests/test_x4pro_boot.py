@@ -641,6 +641,20 @@ class ClassicBleWake(StockBootHarness):
         self.command('clock_step 10000000')
         self.assertEqual(self.read(self.status), self.wake)
 
+    def test_soft_reset_flushes_event_but_retains_fifo_configuration(self):
+        fifo = 0x600312d8
+        config = 0x8000001e
+        self.write(fifo, config)
+        self.write(self.mask, self.wake)
+        self.command('clock_step 25000000')
+        self.assertEqual(self.read(fifo), config | 0x20 | (self.wake << 10))
+        self.write(self.control, 1 << 31)
+        self.assertEqual(self.read(fifo), config)
+        self.assertEqual(self.read(self.raw), 0)
+        self.write(self.mask, self.wake)
+        self.command('clock_step 25000000')
+        self.assertEqual(self.read(fifo), config | 0x20 | (self.wake << 10))
+
     def test_disabling_sleep_cancels_wakeup(self):
         self.write(self.mask, self.wake)
         self.write(self.mask, 0)
