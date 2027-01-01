@@ -26,3 +26,14 @@ sudo systemctl status einkxt-managed.service
 ```
 
 For Cloudflare Tunnel configure a published application route for the chosen hostname with HTTP service `http://127.0.0.1:8766`. Preserve the path `/managed/`. Apply WebSocket upgrade rate limits at the edge before exposing it. Keep the existing private service separate. Test the public route from the allowed site before advertising availability. To remove the adapter, remove the public route and run `sudo systemctl disable --now einkxt-managed.service`. The original relay remains available.
+
+## Existing HTTPS host with Nginx
+
+The Pages build uses `wss://relay.awg-home.ru/managed/`. Pointing a DNS record directly at a VPS exposes its IP. Use the tunnel option above if the origin must be private. A direct deployment requires a valid TLS certificate for the public hostname. The permanent token stays in the server environment. A public adapter still needs abuse controls.
+
+1. Install the local adapter with the systemd instructions above. Leave the existing private listener and its token in place. The private service must allow the Pages origin and Xteink hosts.
+2. Copy `nginx-managed-limits.conf` and `nginx-managed-location.conf` to `/etc/nginx/snippets/`. Include the limits file once in the Nginx `http` block. Include the location file inside the matching HTTPS `server` block. Keep the existing private location. The public path must preserve the trailing slash and reach port 8766. The private path uses port 8765 and requires a user-provided token.
+3. Validate with `sudo nginx -t && sudo systemctl reload nginx`. The example limits each client IP to six concurrent connections and two upgrades per second with a burst allowance of twelve. Behind an edge proxy configure trusted client IP handling first or enforce limits at the edge.
+4. To roll back, remove both includes, validate and reload Nginx, then stop the adapter. The original private relay can still be selected using Custom in Network settings.
+
+The opt-in integration check runs a temporary Nginx instance and both WebSocket services on loopback with a test certificate and a fake destination. Run `EINKXT_TEST_NGINX=1 python -m unittest test_nginx_managed` from this directory on Linux with Nginx, OpenSSL and the pinned Python dependencies installed. No public host is contacted.
