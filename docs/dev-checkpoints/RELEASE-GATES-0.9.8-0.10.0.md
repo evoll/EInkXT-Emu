@@ -44,3 +44,39 @@ SMP memory ordering tests, guest-time input acknowledgement, deterministic
 record/replay, panel golden comparisons and CLI/MCP capabilities. Record
 source commits, register-level tests, cross-platform status and real firmware
 validation for each port. Preserve existing networking, heap and SD features.
+
+## Evidence refresh (2027-01-02)
+
+Audited main at `63e0f12090fb5e4dda4eb888dc6eca69ac6f3110`.
+
+- [Main platform CI](https://github.com/evoll/EInkXT-Emu/actions/runs/53219664149)
+  passed Windows, Linux x86/ARM64, WASM and Pages. macOS was intentionally
+  skipped on the ordinary branch build.
+- [TLS tests](https://github.com/evoll/EInkXT-Emu/actions/runs/53306258930)
+  passed; [browser Classic OTA regression](https://github.com/evoll/EInkXT-Emu/actions/runs/53216423714)
+  exercised the 7.2.5 to Licorice 20261229 flow using a loopback relay.
+  The user also confirmed a real VPS-relayed OTA and subsequent update check,
+  but reported a panic on the first reboot and sluggish interaction. Repeat
+  the complete scenario against the deployed managed relay on current Pages.
+- The current reserve CI environment has both provider secrets and a release
+  tag-only rule. [Read-only token check](https://github.com/evoll/EInkXT-Emu/actions/runs/52832692907)
+  succeeded. Offline on the audited revision: 107 external fallback tests,
+  15 CI contract tests, 7 retry-plan tests and 14 release asset tests passed
+  (143 total). These use fixtures, not a live macOS build or upload.
+- Directly rechecked the actual [Codemagic build 6](https://codemagic.io/app/6b321ff6e6bf091fcb09dd4b/build/6b34b6ce6164454f230aab9f):
+  finished in 35m 56s on M2, revision `da6ba4864b279f73a0abc1016f243d6f942fae41`.
+  Downloaded its 94,031,186-byte ZIP and verified all seven packages against
+  the original manifest using current `codemagic_artifacts.py` and `artifacts.py`.
+  The old branch identity is intentionally ineligible for release upload.
+  At audit time Codemagic showed 250 of 250 free minutes left, pay-as-you-go
+  disabled; CircleCI Free showed 23,219 of 30,000 credits remaining, or
+  about 116 minutes at 200 credits/min, under the 120-minute reservation floor.
+  Recheck both quotas before dispatch.
+- The published 0.9.8 release still points to an earlier revision
+  (`2395ac5debf82fb2b01664d1cdb45cc0b12a96a1`) and has no macOS packages.
+  Do not dispatch a reserve build from that old tag as proof for current main.
+- Outstanding release blockers: real Windows installed-app NAT and physical
+  bridge checks, real current Pages OTA/reboot/input/RTC validation for both
+  stock profiles, current macOS package build and late upload validation.
+  The production fallback must remain free-only and exact-tag gated; do not
+  manufacture a hosted runner failure or rewrite the release just for testing.
