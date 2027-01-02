@@ -41,9 +41,11 @@ Configure the GitHub environment `external-macos-ci` with
 `CODEMAGIC_API_TOKEN` and `CIRCLECI_TOKEN`. Allow only project release tags
 (e.g. tag pattern `[0-9]*.[0-9]*.[0-9]*`), not branches. The credential-consuming
 jobs use `deployment: false` to avoid creating deployment records while retaining
-environment access controls. Before migrating from `external-macos-ci-test`,
-provision both secrets and the tag rule in the new environment; retain the old
-environment until migration is verified. Do not expose the tokens
+environment access controls. The dedicated environment is the only supported
+credential source for this workflow. The read-only token verification run
+[52832692907](https://github.com/evoll/EInkXT-Emu/actions/runs/52832692907)
+confirmed both provider identities in that environment; this does not prove a
+live release build or upload. Do not expose the tokens
 to ordinary builds, pull requests or the publishing job. Disable automatic
 provider triggers in their project settings. Codemagic has no webhook
 trigger definition; CircleCI ignores all branches, accepts version tags
